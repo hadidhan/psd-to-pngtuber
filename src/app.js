@@ -1,0 +1,198 @@
+// ===== Compositing =====
+const BLEND={'norm':'source-over','pass':'source-over','mul ':'multiply','scrn':'screen','over':'overlay','dark':'darken','lite':'lighten','div ':'color-dodge','idiv':'color-burn','hLit':'hard-light','sLit':'soft-light','diff':'difference','smud':'exclusion','hue ':'hue','sat ':'saturation','colr':'color','lum ':'luminosity','lddg':'lighter'};
+const warned=new Set();
+function op(b){if(!BLEND[b]&&!warned.has(b)){warned.add(b);note('Blending mode "'+b.trim()+'" is not supported and was treated as Normal. Check the parts that use it.')}return BLEND[b]||'source-over'}
+let W=0,H=0;
+function mk(){const c=document.createElement('canvas');c.width=W;c.height=H;return c}
+function free(c){c.width=0;c.height=0}
+function layerCanvas(L){
+  if(!L._cv){const px=layerRGBA(L);if(!px)return null;const c=document.createElement('canvas');c.width=L.w;c.height=L.h;
+    c.getContext('2d').putImageData(new ImageData(px,L.w,L.h),0,0);L._cv=c;delete L.data}
+  return L._cv;
+}
+// draw node content (ignoring its own opacity/blend) onto ctx at full canvas
+function drawContent(n,ctx){
+  if(n.type==='layer'){const c=layerCanvas(n);if(c)ctx.drawImage(c,n.left,n.top)}
+  else drawList(n.children,ctx);
+}
+function drawList(list,ctx,forceFirst){
+  for(let i=0;i<list.length;i++){
+    const n=list[i];if(n.clip&&i>0)continue;
+    const clips=[];for(let j=i+1;j<list.length&&list[j].clip;j++)clips.push(list[j]);
+    if(n.hidden&&!(forceFirst&&i===0))continue;
+    drawNode(n,clips.filter(c=>!c.hidden),ctx);
+  }
+}
+function drawNode(n,clips,ctx){
+  if(n.type==='layer'&&!clips.length){
+    const c=layerCanvas(n);if(!c)return;
+    ctx.save();ctx.globalAlpha=n.opacity;ctx.globalCompositeOperation=op(n.blend);ctx.drawImage(c,n.left,n.top);ctx.restore();return;
+  }
+  const T=mk(),t=T.getContext('2d');drawContent(n,t);
+  if(clips.length){
+    const base=mk();base.getContext('2d').drawImage(T,0,0);
+    for(const c of clips){
+      const C=mk(),cx=C.getContext('2d');drawContent(c,cx);
+      cx.globalCompositeOperation='destination-in';cx.drawImage(base,0,0);
+      t.save();t.globalAlpha=c.opacity;const o=op(c.blend);t.globalCompositeOperation=o==='source-over'?'source-atop':o;t.drawImage(C,0,0);t.restore();free(C);
+    }
+    free(base);
+  }
+  ctx.save();ctx.globalAlpha=n.opacity;ctx.globalCompositeOperation=op(n.blend);ctx.drawImage(T,0,0);ctx.restore();free(T);
+}
+// ===== Parts =====
+function hasGroup(g){return g.children.some(c=>c.type==='group')}
+function collect(root,mode){
+  const parts=[];
+  const walk=(list,path)=>{
+    for(let i=0;i<list.length;i++){
+      const n=list[i];if(n.clip&&i>0)continue;
+      const clips=[];for(let j=i+1;j<list.length&&list[j].clip;j++)clips.push(list[j]);
+      const deeper=n.type==='group'&&(mode==='layer'||(mode==='deep'&&hasGroup(n)));
+      if(deeper){walk(n.children,path.concat(n.name));continue}
+      if(n.hidden)continue;
+      if(n.type==='group'&&!n.children.length)continue;
+      if(n.type==='layer'&&n.w*n.h<=0)continue;
+      parts.push({node:n,clips,name:n.name,path,hiddenInCsp:n.hidden||path.length&&false});
+    }
+  };
+  walk(root.children,[]);
+  return parts;
+}
+const RX={
+  mouth:/(mouth|mulut|bibir|\blips?\b|口)/i, eye:/(\beyes?\b|eye|mata|目)/i, brow:/(brow|alis|lash|bulu ?mata)/i,
+  open:/(open|buka|terbuka|melek|mangap|nganga|開)/i,
+  closed:/(clos|shut|tutup|tertutup|merem|pejam|mingkem|閉)/i,
+  talk:/(bicara|ngomong|talk|speak|\[t\])/i, idle:/(\bdiam\b|\bidle\b|\[i\])/i,
+  blink:/(blink|kedip|merem|pejam|\[b\])/i, awake:/(melek|\[o\])/i};
+function guess(name){
+  const n=name.toLowerCase();let talk=0,blink=0;
+  const isMouth=RX.mouth.test(n),isEye=RX.eye.test(n)&&!RX.brow.test(n);
+  if(RX.talk.test(n)||(isMouth&&RX.open.test(n)))talk=2;
+  else if(RX.idle.test(n)||(isMouth&&RX.closed.test(n)))talk=1;
+  if(RX.blink.test(n)||(isEye&&RX.closed.test(n)))blink=2;
+  else if(RX.awake.test(n)||(isEye&&RX.open.test(n)))blink=1;
+  return {talk,blink,isMouth,isEye};
+}
+// If only one side of a pair was recognised, give the other mouth/eye parts the opposite state.
+function pairUp(rows){
+  const fix=(key,flag)=>{
+    const set=rows.filter(r=>r[key]),has1=set.some(r=>r[key]===1),has2=set.some(r=>r[key]===2);
+    if(has1===has2)return;
+    for(const r of rows)if(!r[key]&&r[flag]&&r.on){r[key]=has1?2:1;r.auto=true}
+  };
+  fix('talk','isMouth');fix('blink','isEye');
+}
+// ===== ZIP (store) =====
+const CRC=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
+function crc32(u){let c=0xFFFFFFFF;for(let i=0;i<u.length;i++)c=CRC[(c^u[i])&255]^(c>>>8);return (c^0xFFFFFFFF)>>>0}
+function zip(files){
+  const enc=new TextEncoder(),chunks=[],cen=[];let off=0;
+  for(const f of files){
+    const nm=enc.encode(f.name),d=f.data,crc=crc32(d);
+    const h=new DataView(new ArrayBuffer(30));
+    h.setUint32(0,0x04034b50,true);h.setUint16(4,20,true);h.setUint16(6,0x0800,true);h.setUint32(14,crc,true);h.setUint32(18,d.length,true);h.setUint32(22,d.length,true);h.setUint16(26,nm.length,true);
+    chunks.push(h.buffer,nm,d);
+    const c=new DataView(new ArrayBuffer(46));
+    c.setUint32(0,0x02014b50,true);c.setUint16(4,20,true);c.setUint16(6,20,true);c.setUint16(8,0x0800,true);c.setUint32(16,crc,true);c.setUint32(20,d.length,true);c.setUint32(24,d.length,true);c.setUint16(28,nm.length,true);c.setUint32(42,off,true);
+    cen.push(c.buffer,nm);off+=30+nm.length+d.length;
+  }
+  const cs=cen.reduce((a,b)=>a+b.byteLength,0);
+  const e=new DataView(new ArrayBuffer(22));e.setUint32(0,0x06054b50,true);e.setUint16(8,files.length,true);e.setUint16(10,files.length,true);e.setUint32(12,cs,true);e.setUint32(16,off,true);
+  return new Blob([...chunks,...cen,e.buffer],{type:'application/zip'});
+}
+// ===== .save (PNGTuber Plus 1.4.x) =====
+function b64(u8){let s='';for(let i=0;i<u8.length;i+=0x8000)s+=String.fromCharCode.apply(null,u8.subarray(i,i+0x8000));return btoa(s)}
+function makeSave(rows,model){
+  const out={};const used=new Set();
+  rows.forEach((r,i)=>{
+    let id;do{id=Math.floor(Math.random()*4e9)+1e8}while(used.has(id));used.add(id);
+    out[String(i)]={animSpeed:0,clipped:false,costumeLayers:'[1, 1, 1, 1, 1, 1, 1, 1, 1, 1]',drag:0,frames:1,
+      identification:id,ignoreBounce:false,imageData:b64(r.png),offset:'Vector2(0, 0)',parentId:null,
+      path:'user://Model/'+model+'/'+r.file,pos:'Vector2(0, 0)',rLimitMax:180,rLimitMin:-180,rotDrag:0,
+      showBlink:r.blink,showTalk:r.talk,stretchAmount:0,toggle:'null',type:'sprite',xAmp:0,xFrq:0,yAmp:0,yFrq:0,zindex:r.z};
+  });
+  return JSON.stringify(out);
+}
+function safe(s){return (s||'layer').replace(/[\\/:*?"<>|\u0000-\u001f]/g,'_').replace(/\s+/g,' ').trim().slice(0,60)||'layer'}
+// ===== UI =====
+const $=s=>document.querySelector(s);
+let doc=null,rows=[],busy=false;
+function note(t){const li=document.createElement('li');li.textContent=t;$('#notes').append(li);$('#notes').hidden=false}
+function status(t){$('#status').textContent=t}
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+async function load(file){
+  if(busy)return;busy=true;$('#notes').innerHTML='';$('#notes').hidden=true;warned.clear();
+  try{
+    status('Reading '+file.name+' …');
+    const buf=await file.arrayBuffer();
+    doc=await parsePSD(buf);W=doc.W;H=doc.H;
+    $('#model').value=safe(file.name.replace(/\.(psd|psb)$/i,''));
+    $('#meta').textContent=doc.W+' × '+doc.H+' px · '+doc.layerCount+(doc.layerCount===1?' layer used':' layers used')+(doc.skipped?' · '+doc.skipped+(doc.skipped===1?' hidden layer/folder skipped':' hidden layers/folders skipped'):'');
+    await build();
+  }catch(e){console.error(e);status('Failed: '+e.message);}
+  busy=false;
+}
+async function build(){
+  const parts=collect(doc.root,$('#mode').value);
+  status('Building '+parts.length+' parts …');rows=[];
+  const list=$('#list');list.innerHTML='';
+  const total=parts.length;
+  for(let i=0;i<total;i++){
+    const p=parts[i];
+    const cv=mk(),ctx=cv.getContext('2d');drawNode(p.node,p.clips.filter(c=>!c.hidden),ctx);
+    const blob=await new Promise(r=>cv.toBlob(r,'image/png'));
+    const th=document.createElement('canvas');const s=Math.min(1,96/Math.max(W,H));th.width=Math.round(W*s);th.height=Math.round(H*s);
+    th.getContext('2d').drawImage(cv,0,0,th.width,th.height);free(cv);
+    const g=guess(p.path.concat(p.name).join(' '));
+    const paper=/^(paper|kertas|用紙)$/i.test(p.name.trim());
+    rows.push({name:p.name,path:p.path,blob,thumb:th.toDataURL(),talk:g.talk,blink:g.blink,isMouth:g.isMouth,isEye:g.isEye,on:!paper,hidden:p.node.hidden});
+    status('Building part '+(i+1)+' of '+total+' …');
+    await new Promise(r=>setTimeout(r,0));
+  }
+  pairUp(rows);
+  render();
+  status(rows.length+' parts ready. Review the table below, then download.');
+}
+function render(){
+  // show top layer first, like the CSP layer palette
+  const order=rows.map((r,i)=>i).reverse();
+  $('#list').innerHTML=order.map(i=>{const r=rows[i];return `<tr class="${r.on?'':'off'}">
+  <td><input type="checkbox" data-i="${i}" data-k="on" ${r.on?'checked':''} aria-label="Include ${esc(r.name)}"></td>
+  <td><img src="${r.thumb}" alt=""></td>
+  <td><input type="text" data-i="${i}" data-k="name" value="${esc(r.name)}" aria-label="Part name">
+    <small>${esc(r.path.join(' › '))}</small></td>
+  <td><select data-i="${i}" data-k="talk" aria-label="Mouth"><option value="0">Always</option><option value="1">When silent</option><option value="2">When talking</option></select></td>
+  <td><select data-i="${i}" data-k="blink" aria-label="Eyes"><option value="0">Always</option><option value="1">When eyes open</option><option value="2">When blinking</option></select></td></tr>`}).join('');
+  for(const s of document.querySelectorAll('#list select'))s.value=rows[s.dataset.i][s.dataset.k];
+  $('#out').hidden=!rows.length;
+  $('#count').textContent=rows.filter(r=>r.on).length+' of '+rows.length+' parts selected';
+}
+$('#list').addEventListener('change',e=>{const t=e.target,i=t.dataset.i,k=t.dataset.k;if(i==null)return;
+  const r=rows[i];if(k==='on'){r.on=t.checked;t.closest('tr').classList.toggle('off',!r.on);$('#count').textContent=rows.filter(r=>r.on).length+' of '+rows.length+' parts selected'}
+  else if(k==='name')r.name=t.value;else r[k]=+t.value});
+$('#mode').addEventListener('change',()=>{if(doc&&!busy){busy=true;build().finally(()=>busy=false)}});
+async function finalRows(){
+  const sel=rows.filter(r=>r.on);const out=[];const names=new Set();
+  for(let i=0;i<sel.length;i++){const r=sel[i];
+    let f=String(i+1).padStart(2,'0')+'_'+safe(r.name)+'.png';while(names.has(f))f=f.replace(/\.png$/,'_.png');names.add(f);
+    out.push({file:f,png:new Uint8Array(await r.blob.arrayBuffer()),talk:r.talk,blink:r.blink,z:i});}
+  return out;
+}
+function dl(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.append(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000)}
+$('#zipAll').addEventListener('click',async()=>{
+  const model=safe($('#model').value);const fr=await finalRows();if(!fr.length)return status('No parts selected.');
+  status('Creating ZIP …');
+  const files=fr.map(r=>({name:model+'/'+r.file,data:r.png}));
+  files.push({name:model+'.save',data:new TextEncoder().encode(makeSave(fr,model))});
+  dl(zip(files),model+'_PNGTuberPlus.zip');status('Done. The ZIP contains '+fr.length+' PNGs + '+model+'.save.');
+});
+$('#zipPng').addEventListener('click',async()=>{
+  const model=safe($('#model').value);const fr=await finalRows();if(!fr.length)return;
+  dl(zip(fr.map(r=>({name:model+'/'+r.file,data:r.png}))),model+'_PNG.zip');status('Done. The ZIP contains '+fr.length+' PNGs.');
+});
+const drop=$('#drop');
+$('#file').addEventListener('change',e=>{if(e.target.files[0])load(e.target.files[0])});
+['dragenter','dragover'].forEach(t=>drop.addEventListener(t,e=>{e.preventDefault();drop.classList.add('hot')}));
+['dragleave','drop'].forEach(t=>drop.addEventListener(t,e=>{e.preventDefault();drop.classList.remove('hot')}));
+drop.addEventListener('drop',e=>{const f=e.dataTransfer.files[0];if(f)load(f)});
