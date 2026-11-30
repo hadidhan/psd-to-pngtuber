@@ -5,6 +5,11 @@ function op(b){if(!BLEND[b]&&!warned.has(b)){warned.add(b);note('Blending mode "
 let W=0,H=0;
 function mk(){const c=document.createElement('canvas');c.width=W;c.height=H;return c}
 function free(c){c.width=0;c.height=0}
+// high-quality downscale: halve step by step, then draw to the exact size
+function shrink(src,tw,th){let c=src,w=src.width,h=src.height;
+  while(w/2>=tw&&h/2>=th){const n=document.createElement('canvas');n.width=Math.round(w/2);n.height=Math.round(h/2);
+    const x=n.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(c,0,0,n.width,n.height);if(c!==src)free(c);c=n;w=n.width;h=n.height}
+  const o=document.createElement('canvas');o.width=tw;o.height=th;const x=o.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(c,0,0,tw,th);if(c!==src)free(c);return o}
 function layerCanvas(L){
   if(!L._cv){const px=layerRGBA(L);if(!px)return null;const c=document.createElement('canvas');c.width=L.w;c.height=L.h;
     c.getContext('2d').putImageData(new ImageData(px,L.w,L.h),0,0);L._cv=c;delete L.data}
@@ -129,6 +134,7 @@ async function load(file){
     const buf=await file.arrayBuffer();
     doc=await parsePSD(buf);W=doc.W;H=doc.H;
     $('#model').value=safe(file.name.replace(/\.(psd|psb)$/i,''));
+    rows=[];sizeOptions();
     $('#meta').textContent=doc.W+' × '+doc.H+' px · '+doc.layerCount+(doc.layerCount===1?' layer used':' layers used')+(doc.skipped?' · '+doc.skipped+(doc.skipped===1?' hidden layer/folder skipped':' hidden layers/folders skipped'):'');
     await build();
   }catch(e){console.error(e);status('Failed: '+e.message);}
@@ -136,26 +142,34 @@ async function load(file){
 }
 async function build(){
   const parts=collect(doc.root,$('#mode').value);
-  status('Building '+parts.length+' parts …');rows=[];
+  status('Building '+parts.length+' parts …');
+  const prev=new Map(rows.map(r=>[r.key,r]));rows=[];
+  const sc=+$('#size').value||1,OW=Math.max(1,Math.round(W*sc)),OH=Math.max(1,Math.round(H*sc));
   const list=$('#list');list.innerHTML='';
   const total=parts.length;
   for(let i=0;i<total;i++){
     const p=parts[i];
     const cv=mk(),ctx=cv.getContext('2d');drawNode(p.node,p.clips.filter(c=>!c.hidden),ctx);
-    const blob=await new Promise(r=>cv.toBlob(r,'image/png'));
+    const oc=sc<1?shrink(cv,OW,OH):cv;
+    const blob=await new Promise(r=>oc.toBlob(r,'image/png'));if(oc!==cv)free(oc);
     const th=document.createElement('canvas');const s=Math.min(1,96/Math.max(W,H));th.width=Math.round(W*s);th.height=Math.round(H*s);
     th.getContext('2d').drawImage(cv,0,0,th.width,th.height);free(cv);
     const base=($('#mode').value==='layer'&&p.path.length)?p.path[p.path.length-1]+' - '+p.name:p.name;
     const g=guess(p.path.concat(p.name).join(' ')+' '+translateName(p.path.concat(p.name).join(' ')));
     const paper=/^(paper|kertas|用紙)$/i.test(p.name.trim());
-    rows.push({orig:base,name:nameFor(base),path:p.path,blob,thumb:th.toDataURL(),talk:g.talk,blink:g.blink,isMouth:g.isMouth,isEye:g.isEye,on:!paper,hidden:p.node.hidden});
+    const key=p.path.concat(p.name).join('\u0001')+'\u0001'+i;
+    const row={key,orig:base,name:nameFor(base),path:p.path,blob,thumb:th.toDataURL(),talk:g.talk,blink:g.blink,isMouth:g.isMouth,isEye:g.isEye,on:!paper,hidden:p.node.hidden};
+    const old=prev.get(key);if(old&&old.orig===base)Object.assign(row,{name:old.name,edited:old.edited,talk:old.talk,blink:old.blink,on:old.on,kept:true});
+    rows.push(row);
     status('Building part '+(i+1)+' of '+total+' …');
     await new Promise(r=>setTimeout(r,0));
   }
-  pairUp(rows);
+  if(!rows.some(r=>r.kept))pairUp(rows);
   render();
   status(rows.length+' parts ready. Review the table below, then download.');
 }
+function countText(){const on=rows.filter(r=>r.on),b=on.reduce((a,r)=>a+r.blob.size,0);
+  return on.length+' of '+rows.length+' parts selected · PNGs ≈ '+(b/1048576).toFixed(1)+' MB'}
 function render(){
   // show top layer first, like the CSP layer palette
   const order=rows.map((r,i)=>i).reverse();
@@ -168,13 +182,17 @@ function render(){
   <td><select data-i="${i}" data-k="blink" aria-label="Eyes"><option value="0">Always</option><option value="1">When eyes open</option><option value="2">When blinking</option></select></td></tr>`}).join('');
   for(const s of document.querySelectorAll('#list select'))s.value=rows[s.dataset.i][s.dataset.k];
   $('#out').hidden=!rows.length;
-  $('#count').textContent=rows.filter(r=>r.on).length+' of '+rows.length+' parts selected';
+  $('#count').textContent=countText();
 }
 $('#list').addEventListener('change',e=>{const t=e.target,i=t.dataset.i,k=t.dataset.k;if(i==null)return;
-  const r=rows[i];if(k==='on'){r.on=t.checked;t.closest('tr').classList.toggle('off',!r.on);$('#count').textContent=rows.filter(r=>r.on).length+' of '+rows.length+' parts selected'}
+  const r=rows[i];if(!r)return;if(k==='on'){r.on=t.checked;t.closest('tr').classList.toggle('off',!r.on);$('#count').textContent=countText()}
   else if(k==='name'){r.name=t.value;r.edited=true}else r[k]=+t.value});
 $('#tr').addEventListener('change',()=>{for(const r of rows)if(!r.edited)r.name=nameFor(r.orig);render()});
-$('#mode').addEventListener('change',()=>{if(doc&&!busy){busy=true;build().finally(()=>busy=false)}});
+$('#mode').addEventListener('change',()=>{if(doc&&!busy){rows=[];busy=true;build().finally(()=>busy=false)}});
+$('#size').addEventListener('change',()=>{if(doc&&!busy){busy=true;build().finally(()=>busy=false)}});
+function sizeOptions(){const sel=$('#size'),cur=sel.value||'1';
+  sel.innerHTML=[1,.75,.5,.375,.25].map(f=>`<option value="${f}">${+(f*100).toFixed(1)}% · ${Math.round(W*f)} × ${Math.round(H*f)} px</option>`).join('');
+  sel.value=cur;if(!sel.value)sel.value='1'}
 async function finalRows(){
   const sel=rows.filter(r=>r.on);const out=[];const names=new Set();
   for(let i=0;i<sel.length;i++){const r=sel[i];

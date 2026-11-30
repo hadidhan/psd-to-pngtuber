@@ -20,6 +20,9 @@ Open `index.html` (or the GitHub Pages link) in Chrome or Edge.
 
 Not supported: layer effects (e.g. border), 16-bit files, CMYK.
 
+## Output size
+Use **Output size** to export smaller PNGs (75%, 50%, 37.5%, 25% of the canvas) when the files are too heavy. Downscaling is done in steps for clean edges, and the total PNG size is shown next to the part count.
+
 ## Develop
 Source lives in `src/`. After editing, run `python3 build.py` to regenerate `index.html`.
 Test: `python3 tests/make_test_psd.py test.psd && node tests/parse_test.js test.psd`
