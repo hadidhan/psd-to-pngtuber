@@ -64,7 +64,8 @@ function translateName(name){
   const origToks=String(name||'').replace(/[_]+/g,' ').trim().split(/\s+/);
   const SMALL=/^(and|for|with|of)$/;
   const res=out.map((w,i)=>{if(i&&SMALL.test(w))return w;const o=origToks.find(x=>x.toLowerCase()===w.toLowerCase());
-    return o&&o!==o.toLowerCase()?o:w.split(' ').map(titleWord).join(' ')}).join(' ');
+    const mixed=o&&o!==o.toLowerCase()&&(o!==o.toUpperCase()||o.length<=2);
+    return mixed?o:w.toLowerCase().split(' ').map(titleWord).join(' ')}).join(' ');
   return res.replace(/\s+/g,' ').trim()||String(name||'');
 }
 if(typeof module!=='undefined')module.exports={translateName};
