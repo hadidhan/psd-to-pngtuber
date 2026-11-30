@@ -8,7 +8,7 @@
 :root{color-scheme:light dark;--bg:light-dark(#fbf8ef,#17150f);--card:light-dark(#fff,#221f17);--ink:light-dark(#1f1c14,#f3eedf);--mute:light-dark(#6c6656,#a9a28f);--line:light-dark(#e6dfcb,#3a352a);--acc:#f2c230;--acc2:light-dark(#2d5b3a,#9fd4ad)}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,"Segoe UI",sans-serif}
-main{max-width:1000px;margin:0 auto;padding:32px 18px 60px}
+main{max-width:1240px;margin:0 auto;padding:32px 18px 60px}
 h1{font-size:34px;line-height:1.1;margin:0 0 6px}
 p.lead{color:var(--mute);margin:0 0 22px;max-width:62ch}
 ol.how{margin:0 0 22px;padding-left:20px;color:var(--mute)}ol.how b{color:var(--ink)}
@@ -57,6 +57,7 @@ code{background:light-dark(#f1ecdd,#2d2920);padding:1px 5px;border-radius:4px;ov
 <div class="bar">
 <label>Model name<input id="model" type="text" value="Model"></label>
 <label class="chk"><input id="tr" type="checkbox" checked> Translate part names to English</label>
+<label class="chk"><input id="rig" type="checkbox" checked> Auto-rig (anchors, parents, simple motion)</label>
 <label>One part =
 <select id="mode"><option value="top">Each top-level folder or layer</option><option value="deep">Each innermost folder</option><option value="layer">Each layer (folders split)</option></select></label>
 <label>Output size<select id="size"><option value="1">100%</option></select></label>
@@ -64,11 +65,11 @@ code{background:light-dark(#f1ecdd,#2d2920);padding:1px 5px;border-radius:4px;ov
 <button id="zipPng" class="ghost">PNGs only</button>
 <span id="count"></span>
 </div>
-<table><thead><tr><th>Use</th><th>Preview</th><th>Part name</th><th>Mouth</th><th>Eyes</th></tr></thead><tbody id="list"></tbody></table>
+<table><thead><tr><th>Use</th><th>Preview</th><th>Part name</th><th>Mouth</th><th>Eyes</th><th>Parent</th><th>Motion</th></tr></thead><tbody id="list"></tbody></table>
 <div class="after"><h2>After downloading the ZIP</h2><ol>
 <li>In PNGTuber+ edit mode, press <b>Esc</b> to open its data folder, then open the <code>Model</code> folder.</li>
 <li>Extract the ZIP there. You get an image folder and a <code>.save</code> file with the same name, like your other models.</li>
-<li>Click <b>Load</b> and choose the <code>.save</code> file. All parts are stacked in the same order as your Clip Studio Paint layers. Set up parents, motion and physics as usual, then save.</li>
+<li>Click <b>Load</b> and choose the <code>.save</code> file. Parts are stacked in your Clip Studio Paint layer order, already parented with anchors at the joints and simple motion. Fine-tune in PNGTuber+, then save.</li>
 </ol></div>
 </section>
 </main>
@@ -273,6 +274,98 @@ function translateName(name){
 }
 if(typeof module!=='undefined')module.exports={translateName};
 
+// ===== Auto-rig: parents, pivots (anchors) and simple motion =====
+// Geometry is a low-res alpha grid per part; pivots are stored in full-canvas pixels.
+function partGeo(cv){
+  const k=Math.max(1,Math.ceil(Math.max(cv.width,cv.height)/256)),gw=Math.ceil(cv.width/k),gh=Math.ceil(cv.height/k);
+  const g=document.createElement('canvas');g.width=gw;g.height=gh;const x=g.getContext('2d',{willReadFrequently:true});
+  x.drawImage(cv,0,0,gw,gh);const a=x.getImageData(0,0,gw,gh).data;g.width=0;
+  const m=new Uint8Array(gw*gh);let n=0,sx=0,sy=0,x0=gw,y0=gh,x1=-1,y1=-1;
+  for(let y=0;y<gh;y++)for(let i=0;i<gw;i++){if(a[(y*gw+i)*4+3]>40){m[y*gw+i]=1;n++;sx+=i;sy+=y;if(i<x0)x0=i;if(i>x1)x1=i;if(y<y0)y0=y;if(y>y1)y1=y}}
+  if(!n)return {k,gw,gh,m,n:0};
+  return {k,gw,gh,m,n,cx:(sx/n+.5)*k,cy:(sy/n+.5)*k,box:[x0*k,y0*k,(x1+1)*k,(y1+1)*k]};
+}
+// centre of the band of a part's pixels nearest to a target point (a joint)
+function attach(g,tx,ty){
+  if(!g.n)return [tx,ty];
+  const k=g.k;let best=Infinity;const d=new Float32Array(g.m.length);
+  for(let i=0;i<g.m.length;i++){if(!g.m[i]){d[i]=Infinity;continue}
+    const x=(i%g.gw+.5)*k-tx,y=(Math.floor(i/g.gw)+.5)*k-ty;d[i]=Math.hypot(x,y);if(d[i]<best)best=d[i]}
+  const lim=best+3*k;let n=0,sx=0,sy=0;
+  for(let i=0;i<d.length;i++)if(d[i]<=lim){n++;sx+=(i%g.gw+.5)*k;sy+=(Math.floor(i/g.gw)+.5)*k}
+  return [sx/n,sy/n];
+}
+const CAT=[
+  ['neck',/\bneck\b/],
+  ['headwear',/\b(hat|cap|crown|headband|headwear|bandana|hood|helmet|glasses|goggles|mask|veil|hijab|tiara|halo)\b/],
+  ['hand',/\b(hands?|fingers?|fist|palm|gloves?|claws?|paws?)\b/],
+  ['arm',/\b(arms?|sleeves?|shoulders?|elbows?|forearms?|cuffs?)\b/],
+  ['leg',/\b(legs?|feet|foot|thighs?|knees?|calf|calves|shoes?|boots?|socks?)\b/],
+  ['tail',/\btails?\b/],
+  ['wing',/\bwings?\b/],
+  ['ear',/\b(ears?|antennae?)\b/],
+  ['horn',/\b(horns?|antlers?)\b/],
+  ['hair',/\b(hair|bangs|fringe|ahoge|ponytail|braids?|buns?|pigtails?|mane|locks?)\b/],
+  ['face',/\b(eyes?|mouth|eyebrows?|eyelashes|nose|cheeks?|blush|iris(es)?|pupils?|teeth|tongue|lips|fangs?|whiskers|expression|tears|sweat|scar|eye white)\b/],
+  ['dangle',/\b(earrings?|ribbons?|scarf|ties?|sash|cape|cloak|chains?|tassels?|straps?|charms?|pendant|necklace|bow)\b/],
+  ['prop',/\b(sword|staff|book|weapon|gun|cup|mic|microphone|wand|sabre|saber|cutlass|knife|dagger|shield|pipe|phone|hook)\b/],
+  ['body',/\b(body|torso|chest|belly)\b/],
+  ['cloth',/\b(shirt|coat|jacket|pants|trousers|skirt|belt|waist|dress|clothes|vest|apron|pouch|bag|robe|collar|holster|outfit)\b/]];
+const BG=/\b(paper|background|bg|backdrop)\b/;
+function classify(r){
+  const n=(translateName(r.orig)+' '+r.orig).toLowerCase().replace(/[_\-]+/g,' ');
+  const first=translateName(r.orig).toLowerCase().split(/\s+/)[0];
+  const side=/\b(left|kiri|l)\b/.test(n)?1:/\b(right|kanan|r)\b/.test(n)?-1:0;
+  if(BG.test(n))return {cat:'bg',side};
+  if(first==='head'||first==='face')return {cat:'head',side};
+  if(r.talk||r.blink)return {cat:'face',side};
+  for(const [c,rx] of CAT)if(rx.test(n))return {cat:c,side};
+  return {cat:'other',side};
+}
+function autoRig(rows){
+  const P=rows.filter(r=>r.geo&&r.geo.n);
+  for(const r of rows){Object.assign(r,classify(r));r.parentKey=null;r.motion='rigid';r.pivot=null}
+  const area=r=>r.geo&&r.geo.n?r.geo.n:0,big=a=>a.slice().sort((x,y)=>area(y)-area(x))[0];
+  const of=c=>P.filter(r=>r.cat===c);
+  const root=big(of('body'))||big(P.filter(r=>!['head','face','bg','hair'].includes(r.cat)))||big(P);
+  if(!root)return;
+  const head=big(of('head')),neck=big(of('neck'));
+  const rg=root.geo,[bx0,by0,bx1,by1]=rg.box;
+  root.cat='root';root.motion='breath';root.pivot=[(bx0+bx1)/2,by1];
+  const center=g=>[g.cx,g.cy];
+  const inHead=r=>head&&r.geo.n&&r.geo.cy<head.geo.box[3]&&r.geo.cx>head.geo.box[0]&&r.geo.cx<head.geo.box[2];
+  if(neck&&neck!==root){neck.parentKey=root.key;neck.pivot=attach(neck.geo,...center(rg))}
+  if(head&&head!==root){const par=neck&&neck!==root?neck:root;head.parentKey=par.key;head.pivot=attach(head.geo,...center(par.geo));head.motion='light'}
+  const arms=of('arm'),hands=of('hand');
+  for(const r of P){
+    if(r===root||r===head||r===neck)continue;
+    const H=head&&head!==r?head:root;
+    switch(r.cat){
+      case 'head':case 'face':case 'headwear':r.parentKey=H.key;break;
+      case 'hair':r.parentKey=H.key;r.pivot=[(r.geo.box[0]+r.geo.box[2])/2,r.geo.box[1]];r.motion='sway';break;
+      case 'ear':case 'horn':r.parentKey=H.key;r.pivot=attach(r.geo,...center(H.geo));r.motion=r.cat==='ear'?'light':'rigid';break;
+      case 'dangle':{const p=inHead(r)?H:root;r.parentKey=p.key;r.pivot=[(r.geo.box[0]+r.geo.box[2])/2,r.geo.box[1]];r.motion='light';break}
+      case 'arm':r.parentKey=root.key;r.pivot=attach(r.geo,rg.cx,by0+(by1-by0)*.2);r.motion='light';break;
+      case 'hand':{const a=arms.filter(x=>x.side===r.side||!r.side||!x.side).sort((x,y)=>dist(x,r)-dist(y,r))[0];
+        const p=a||root;r.parentKey=p.key;r.pivot=attach(r.geo,...(a?center(a.geo):center(rg)));r.motion='light';break}
+      case 'leg':r.parentKey=root.key;r.pivot=attach(r.geo,...center(rg));break;
+      case 'tail':case 'wing':r.parentKey=root.key;r.pivot=attach(r.geo,...center(rg));r.motion='sway';break;
+      case 'prop':{const h=hands.slice().sort((x,y)=>dist(x,r)-dist(y,r))[0];r.parentKey=(h||root).key;break}
+      case 'bg':break;
+      default:r.parentKey=(inHead(r)?H:root).key;
+    }
+  }
+}
+function dist(a,b){return Math.hypot(a.geo.cx-b.geo.cx,a.geo.cy-b.geo.cy)}
+// global pivot in full-canvas px (rigid parts share their parent's pivot)
+function pivotOf(r,byKey,seen=new Set()){
+  if(r.pivot)return r.pivot;
+  const p=byKey.get(r.parentKey);
+  if(p&&!seen.has(p.key)){seen.add(r.key);return pivotOf(p,byKey,seen)}
+  return [W/2,H/2];
+}
+const MOTION={rigid:{},light:{rot:1},sway:{rot:2},breath:{stretch:.25,breath:true}};
+
 // ===== Compositing =====
 const BLEND={'norm':'source-over','pass':'source-over','mul ':'multiply','scrn':'screen','over':'overlay','dark':'darken','lite':'lighten','div ':'color-dodge','idiv':'color-burn','hLit':'hard-light','sLit':'soft-light','diff':'difference','smud':'exclusion','hue ':'hue','sat ':'saturation','colr':'color','lum ':'luminosity','lddg':'lighter'};
 const warned=new Set();
@@ -384,13 +477,25 @@ function zip(files){
 // ===== .save (PNGTuber Plus 1.4.x) =====
 function b64(u8){let s='';for(let i=0;i<u8.length;i+=0x8000)s+=String.fromCharCode.apply(null,u8.subarray(i,i+0x8000));return btoa(s)}
 function makeSave(rows,model){
-  const out={};const used=new Set();
-  rows.forEach((r,i)=>{
-    let id;do{id=Math.floor(Math.random()*4e9)+1e8}while(used.has(id));used.add(id);
+  const sc=+$('#size').value||1,rigOn=$('#rig').checked;
+  const all=new Map(globalThis.__rows.map(x=>[x.key,x])),sel=new Map(rows.map(x=>[x.row.key,x]));
+  const ids=new Map();const used=new Set();
+  for(const r of rows){let id;do{id=Math.floor(Math.random()*4e9)+1e8}while(used.has(id));used.add(id);ids.set(r.row.key,id)}
+  // nearest selected ancestor
+  const parentOf=r=>{let p=all.get(r.row.parentKey),guard=0;while(p&&!sel.has(p.key)&&guard++<99)p=all.get(p.parentKey);return p&&sel.has(p.key)?sel.get(p.key):null};
+  const G=new Map();
+  for(const r of rows){const pv=pivotOf(r.row,all);G.set(r.row.key,[Math.round((pv[0]-W/2)*sc),Math.round((pv[1]-H/2)*sc)])}
+  // parents before children
+  const order=[],done=new Set();const visit=r=>{if(done.has(r))return;done.add(r);const p=rigOn?parentOf(r):null;if(p)visit(p);order.push(r)};rows.forEach(visit);
+  const out={};
+  order.forEach((r,i)=>{
+    const p=rigOn?parentOf(r):null,g=rigOn?G.get(r.row.key):[0,0],pg=p?G.get(p.row.key):[0,0];
+    const m=MOTION[rigOn?r.row.motion||'rigid':'rigid'],sign=r.row.side===-1?-1:1;
     out[String(i)]={animSpeed:0,clipped:false,costumeLayers:'[1, 1, 1, 1, 1, 1, 1, 1, 1, 1]',drag:0,frames:1,
-      identification:id,ignoreBounce:false,imageData:b64(r.png),offset:'Vector2(0, 0)',parentId:null,
-      path:'user://Model/'+model+'/'+r.file,pos:'Vector2(0, 0)',rLimitMax:180,rLimitMin:-180,rotDrag:0,
-      showBlink:r.blink,showTalk:r.talk,stretchAmount:0,toggle:'null',type:'sprite',xAmp:0,xFrq:0,yAmp:0,yFrq:0,zindex:r.z};
+      identification:ids.get(r.row.key),ignoreBounce:false,imageData:b64(r.png),offset:`Vector2(${-g[0]}, ${-g[1]})`,parentId:p?ids.get(p.row.key):null,
+      path:'user://Model/'+model+'/'+r.file,pos:`Vector2(${g[0]-pg[0]}, ${g[1]-pg[1]})`,rLimitMax:180,rLimitMin:-180,rotDrag:(m.rot||0)*sign,
+      showBlink:r.blink,showTalk:r.talk,stretchAmount:m.stretch||0,toggle:'null',type:'sprite',xAmp:0,xFrq:0,
+      yAmp:m.breath?Math.max(4,Math.round(H*sc*.007)):0,yFrq:m.breath?0.025:0,zindex:r.z};
   });
   return JSON.stringify(out);
 }
@@ -428,18 +533,21 @@ async function build(){
     const oc=sc<1?shrink(cv,OW,OH):cv;
     const blob=await new Promise(r=>oc.toBlob(r,'image/png'));if(oc!==cv)free(oc);
     const th=document.createElement('canvas');const s=Math.min(1,96/Math.max(W,H));th.width=Math.round(W*s);th.height=Math.round(H*s);
-    th.getContext('2d').drawImage(cv,0,0,th.width,th.height);free(cv);
+    th.getContext('2d').drawImage(cv,0,0,th.width,th.height);const geo=partGeo(cv);free(cv);
     const base=($('#mode').value==='layer'&&p.path.length)?p.path[p.path.length-1]+' - '+p.name:p.name;
     const g=guess(p.path.concat(p.name).join(' ')+' '+translateName(p.path.concat(p.name).join(' ')));
     const paper=/^(paper|kertas|用紙)$/i.test(p.name.trim());
     const key=p.path.concat(p.name).join('\u0001')+'\u0001'+i;
-    const row={key,orig:base,name:nameFor(base),path:p.path,blob,thumb:th.toDataURL(),talk:g.talk,blink:g.blink,isMouth:g.isMouth,isEye:g.isEye,on:!paper,hidden:p.node.hidden};
-    const old=prev.get(key);if(old&&old.orig===base)Object.assign(row,{name:old.name,edited:old.edited,talk:old.talk,blink:old.blink,on:old.on,kept:true});
+    const row={key,geo,orig:base,name:nameFor(base),path:p.path,blob,thumb:th.toDataURL(),talk:g.talk,blink:g.blink,isMouth:g.isMouth,isEye:g.isEye,on:!paper,hidden:p.node.hidden};
+    const old=prev.get(key);if(old&&old.orig===base)Object.assign(row,{name:old.name,edited:old.edited,talk:old.talk,blink:old.blink,on:old.on,kept:true,oldParent:old.parentKey,oldMotion:old.motion});
     rows.push(row);
     status('Building part '+(i+1)+' of '+total+' …');
     await new Promise(r=>setTimeout(r,0));
   }
   if(!rows.some(r=>r.kept))pairUp(rows);
+  rig();
+  for(const r of rows)if(r.kept){r.parentKey=r.oldParent;r.motion=r.oldMotion}
+  globalThis.__rows=rows;
   render();
   status(rows.length+' parts ready. Review the table below, then download.');
 }
@@ -454,14 +562,24 @@ function render(){
   <td><input type="text" data-i="${i}" data-k="name" value="${esc(r.name)}" aria-label="Part name">
     <small>${r.name!==r.orig?'From: '+esc(r.orig)+(r.path.length?' · ':''):''}${esc(r.path.join(' › '))}</small></td>
   <td><select data-i="${i}" data-k="talk" aria-label="Mouth"><option value="0">Always</option><option value="1">When silent</option><option value="2">When talking</option></select></td>
-  <td><select data-i="${i}" data-k="blink" aria-label="Eyes"><option value="0">Always</option><option value="1">When eyes open</option><option value="2">When blinking</option></select></td></tr>`}).join('');
-  for(const s of document.querySelectorAll('#list select'))s.value=rows[s.dataset.i][s.dataset.k];
+  <td><select data-i="${i}" data-k="blink" aria-label="Eyes"><option value="0">Always</option><option value="1">When eyes open</option><option value="2">When blinking</option></select></td>
+  <td><select data-i="${i}" data-k="parentKey" aria-label="Parent"><option value="">None</option>${order.filter(j=>j!==i).map(j=>`<option value="${esc(rows[j].key)}">${esc(rows[j].name)}</option>`).join('')}</select></td>
+  <td><select data-i="${i}" data-k="motion" aria-label="Motion"><option value="rigid">Rigid</option><option value="light">Light sway</option><option value="sway">Sway</option><option value="breath">Breathing</option></select></td></tr>`}).join('');
+  for(const s of document.querySelectorAll('#list select'))s.value=rows[s.dataset.i][s.dataset.k]??'';
   $('#out').hidden=!rows.length;
   $('#count').textContent=countText();
 }
 $('#list').addEventListener('change',e=>{const t=e.target,i=t.dataset.i,k=t.dataset.k;if(i==null)return;
   const r=rows[i];if(!r)return;if(k==='on'){r.on=t.checked;t.closest('tr').classList.toggle('off',!r.on);$('#count').textContent=countText()}
-  else if(k==='name'){r.name=t.value;r.edited=true}else r[k]=+t.value});
+  else if(k==='name'){r.name=t.value;r.edited=true;render()}
+  else if(k==='parentKey'){const v=t.value||null;
+    // refuse loops (a part cannot hang from its own child)
+    const byKey=new Map(rows.map(x=>[x.key,x]));let p=byKey.get(v),loop=false;while(p){if(p===r){loop=true;break}p=byKey.get(p.parentKey)}
+    if(loop){t.value=r.parentKey||'';status('That would make a loop: "'+r.name+'" is already above that part.');return}
+    r.parentKey=v}
+  else if(k==='motion')r.motion=t.value;else r[k]=+t.value});
+$('#rig').addEventListener('change',()=>{rig();render()});
+function rig(){if($('#rig').checked)autoRig(rows);else for(const r of rows){r.parentKey=null;r.motion='rigid';r.pivot=null}}
 $('#tr').addEventListener('change',()=>{for(const r of rows)if(!r.edited)r.name=nameFor(r.orig);render()});
 $('#mode').addEventListener('change',()=>{if(doc&&!busy){rows=[];busy=true;build().finally(()=>busy=false)}});
 $('#size').addEventListener('change',()=>{if(doc&&!busy){busy=true;build().finally(()=>busy=false)}});
@@ -472,7 +590,7 @@ async function finalRows(){
   const sel=rows.filter(r=>r.on);const out=[];const names=new Set();
   for(let i=0;i<sel.length;i++){const r=sel[i];
     let f=String(i+1).padStart(2,'0')+'_'+safe(r.name)+'.png';while(names.has(f))f=f.replace(/\.png$/,'_.png');names.add(f);
-    out.push({file:f,png:new Uint8Array(await r.blob.arrayBuffer()),talk:r.talk,blink:r.blink,z:i});}
+    out.push({file:f,png:new Uint8Array(await r.blob.arrayBuffer()),talk:r.talk,blink:r.blink,z:i,row:r});}
   return out;
 }
 function dl(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.append(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000)}

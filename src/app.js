@@ -109,13 +109,25 @@ function zip(files){
 // ===== .save (PNGTuber Plus 1.4.x) =====
 function b64(u8){let s='';for(let i=0;i<u8.length;i+=0x8000)s+=String.fromCharCode.apply(null,u8.subarray(i,i+0x8000));return btoa(s)}
 function makeSave(rows,model){
-  const out={};const used=new Set();
-  rows.forEach((r,i)=>{
-    let id;do{id=Math.floor(Math.random()*4e9)+1e8}while(used.has(id));used.add(id);
+  const sc=+$('#size').value||1,rigOn=$('#rig').checked;
+  const all=new Map(globalThis.__rows.map(x=>[x.key,x])),sel=new Map(rows.map(x=>[x.row.key,x]));
+  const ids=new Map();const used=new Set();
+  for(const r of rows){let id;do{id=Math.floor(Math.random()*4e9)+1e8}while(used.has(id));used.add(id);ids.set(r.row.key,id)}
+  // nearest selected ancestor
+  const parentOf=r=>{let p=all.get(r.row.parentKey),guard=0;while(p&&!sel.has(p.key)&&guard++<99)p=all.get(p.parentKey);return p&&sel.has(p.key)?sel.get(p.key):null};
+  const G=new Map();
+  for(const r of rows){const pv=pivotOf(r.row,all);G.set(r.row.key,[Math.round((pv[0]-W/2)*sc),Math.round((pv[1]-H/2)*sc)])}
+  // parents before children
+  const order=[],done=new Set();const visit=r=>{if(done.has(r))return;done.add(r);const p=rigOn?parentOf(r):null;if(p)visit(p);order.push(r)};rows.forEach(visit);
+  const out={};
+  order.forEach((r,i)=>{
+    const p=rigOn?parentOf(r):null,g=rigOn?G.get(r.row.key):[0,0],pg=p?G.get(p.row.key):[0,0];
+    const m=MOTION[rigOn?r.row.motion||'rigid':'rigid'],sign=r.row.side===-1?-1:1;
     out[String(i)]={animSpeed:0,clipped:false,costumeLayers:'[1, 1, 1, 1, 1, 1, 1, 1, 1, 1]',drag:0,frames:1,
-      identification:id,ignoreBounce:false,imageData:b64(r.png),offset:'Vector2(0, 0)',parentId:null,
-      path:'user://Model/'+model+'/'+r.file,pos:'Vector2(0, 0)',rLimitMax:180,rLimitMin:-180,rotDrag:0,
-      showBlink:r.blink,showTalk:r.talk,stretchAmount:0,toggle:'null',type:'sprite',xAmp:0,xFrq:0,yAmp:0,yFrq:0,zindex:r.z};
+      identification:ids.get(r.row.key),ignoreBounce:false,imageData:b64(r.png),offset:`Vector2(${-g[0]}, ${-g[1]})`,parentId:p?ids.get(p.row.key):null,
+      path:'user://Model/'+model+'/'+r.file,pos:`Vector2(${g[0]-pg[0]}, ${g[1]-pg[1]})`,rLimitMax:180,rLimitMin:-180,rotDrag:(m.rot||0)*sign,
+      showBlink:r.blink,showTalk:r.talk,stretchAmount:m.stretch||0,toggle:'null',type:'sprite',xAmp:0,xFrq:0,
+      yAmp:m.breath?Math.max(4,Math.round(H*sc*.007)):0,yFrq:m.breath?0.025:0,zindex:r.z};
   });
   return JSON.stringify(out);
 }
@@ -153,18 +165,21 @@ async function build(){
     const oc=sc<1?shrink(cv,OW,OH):cv;
     const blob=await new Promise(r=>oc.toBlob(r,'image/png'));if(oc!==cv)free(oc);
     const th=document.createElement('canvas');const s=Math.min(1,96/Math.max(W,H));th.width=Math.round(W*s);th.height=Math.round(H*s);
-    th.getContext('2d').drawImage(cv,0,0,th.width,th.height);free(cv);
+    th.getContext('2d').drawImage(cv,0,0,th.width,th.height);const geo=partGeo(cv);free(cv);
     const base=($('#mode').value==='layer'&&p.path.length)?p.path[p.path.length-1]+' - '+p.name:p.name;
     const g=guess(p.path.concat(p.name).join(' ')+' '+translateName(p.path.concat(p.name).join(' ')));
     const paper=/^(paper|kertas|用紙)$/i.test(p.name.trim());
     const key=p.path.concat(p.name).join('\u0001')+'\u0001'+i;
-    const row={key,orig:base,name:nameFor(base),path:p.path,blob,thumb:th.toDataURL(),talk:g.talk,blink:g.blink,isMouth:g.isMouth,isEye:g.isEye,on:!paper,hidden:p.node.hidden};
-    const old=prev.get(key);if(old&&old.orig===base)Object.assign(row,{name:old.name,edited:old.edited,talk:old.talk,blink:old.blink,on:old.on,kept:true});
+    const row={key,geo,orig:base,name:nameFor(base),path:p.path,blob,thumb:th.toDataURL(),talk:g.talk,blink:g.blink,isMouth:g.isMouth,isEye:g.isEye,on:!paper,hidden:p.node.hidden};
+    const old=prev.get(key);if(old&&old.orig===base)Object.assign(row,{name:old.name,edited:old.edited,talk:old.talk,blink:old.blink,on:old.on,kept:true,oldParent:old.parentKey,oldMotion:old.motion});
     rows.push(row);
     status('Building part '+(i+1)+' of '+total+' …');
     await new Promise(r=>setTimeout(r,0));
   }
   if(!rows.some(r=>r.kept))pairUp(rows);
+  rig();
+  for(const r of rows)if(r.kept){r.parentKey=r.oldParent;r.motion=r.oldMotion}
+  globalThis.__rows=rows;
   render();
   status(rows.length+' parts ready. Review the table below, then download.');
 }
@@ -179,14 +194,24 @@ function render(){
   <td><input type="text" data-i="${i}" data-k="name" value="${esc(r.name)}" aria-label="Part name">
     <small>${r.name!==r.orig?'From: '+esc(r.orig)+(r.path.length?' · ':''):''}${esc(r.path.join(' › '))}</small></td>
   <td><select data-i="${i}" data-k="talk" aria-label="Mouth"><option value="0">Always</option><option value="1">When silent</option><option value="2">When talking</option></select></td>
-  <td><select data-i="${i}" data-k="blink" aria-label="Eyes"><option value="0">Always</option><option value="1">When eyes open</option><option value="2">When blinking</option></select></td></tr>`}).join('');
-  for(const s of document.querySelectorAll('#list select'))s.value=rows[s.dataset.i][s.dataset.k];
+  <td><select data-i="${i}" data-k="blink" aria-label="Eyes"><option value="0">Always</option><option value="1">When eyes open</option><option value="2">When blinking</option></select></td>
+  <td><select data-i="${i}" data-k="parentKey" aria-label="Parent"><option value="">None</option>${order.filter(j=>j!==i).map(j=>`<option value="${esc(rows[j].key)}">${esc(rows[j].name)}</option>`).join('')}</select></td>
+  <td><select data-i="${i}" data-k="motion" aria-label="Motion"><option value="rigid">Rigid</option><option value="light">Light sway</option><option value="sway">Sway</option><option value="breath">Breathing</option></select></td></tr>`}).join('');
+  for(const s of document.querySelectorAll('#list select'))s.value=rows[s.dataset.i][s.dataset.k]??'';
   $('#out').hidden=!rows.length;
   $('#count').textContent=countText();
 }
 $('#list').addEventListener('change',e=>{const t=e.target,i=t.dataset.i,k=t.dataset.k;if(i==null)return;
   const r=rows[i];if(!r)return;if(k==='on'){r.on=t.checked;t.closest('tr').classList.toggle('off',!r.on);$('#count').textContent=countText()}
-  else if(k==='name'){r.name=t.value;r.edited=true}else r[k]=+t.value});
+  else if(k==='name'){r.name=t.value;r.edited=true;render()}
+  else if(k==='parentKey'){const v=t.value||null;
+    // refuse loops (a part cannot hang from its own child)
+    const byKey=new Map(rows.map(x=>[x.key,x]));let p=byKey.get(v),loop=false;while(p){if(p===r){loop=true;break}p=byKey.get(p.parentKey)}
+    if(loop){t.value=r.parentKey||'';status('That would make a loop: "'+r.name+'" is already above that part.');return}
+    r.parentKey=v}
+  else if(k==='motion')r.motion=t.value;else r[k]=+t.value});
+$('#rig').addEventListener('change',()=>{rig();render()});
+function rig(){if($('#rig').checked)autoRig(rows);else for(const r of rows){r.parentKey=null;r.motion='rigid';r.pivot=null}}
 $('#tr').addEventListener('change',()=>{for(const r of rows)if(!r.edited)r.name=nameFor(r.orig);render()});
 $('#mode').addEventListener('change',()=>{if(doc&&!busy){rows=[];busy=true;build().finally(()=>busy=false)}});
 $('#size').addEventListener('change',()=>{if(doc&&!busy){busy=true;build().finally(()=>busy=false)}});
@@ -197,7 +222,7 @@ async function finalRows(){
   const sel=rows.filter(r=>r.on);const out=[];const names=new Set();
   for(let i=0;i<sel.length;i++){const r=sel[i];
     let f=String(i+1).padStart(2,'0')+'_'+safe(r.name)+'.png';while(names.has(f))f=f.replace(/\.png$/,'_.png');names.add(f);
-    out.push({file:f,png:new Uint8Array(await r.blob.arrayBuffer()),talk:r.talk,blink:r.blink,z:i});}
+    out.push({file:f,png:new Uint8Array(await r.blob.arrayBuffer()),talk:r.talk,blink:r.blink,z:i,row:r});}
   return out;
 }
 function dl(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.append(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000)}

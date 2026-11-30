@@ -2,6 +2,7 @@
 s = open('src/shell.html', encoding='utf-8').read()
 s = s.replace('/*PARSER*/', open('src/parser.js', encoding='utf-8').read())
 s = s.replace('/*TRANSLATE*/', open('src/translate.js', encoding='utf-8').read())
+s = s.replace('/*RIG*/', open('src/rig.js', encoding='utf-8').read())
 s = s.replace('/*APP*/', open('src/app.js', encoding='utf-8').read())
 open('index.html', 'w', encoding='utf-8').write(s)
 print('index.html rebuilt')
