@@ -114,6 +114,7 @@ function makeSave(rows,model){
   });
   return JSON.stringify(out);
 }
+function nameFor(n){return $('#tr').checked?translateName(n):n}
 function safe(s){return (s||'layer').replace(/[\\/:*?"<>|\u0000-\u001f]/g,'_').replace(/\s+/g,' ').trim().slice(0,60)||'layer'}
 // ===== UI =====
 const $=s=>document.querySelector(s);
@@ -144,9 +145,10 @@ async function build(){
     const blob=await new Promise(r=>cv.toBlob(r,'image/png'));
     const th=document.createElement('canvas');const s=Math.min(1,96/Math.max(W,H));th.width=Math.round(W*s);th.height=Math.round(H*s);
     th.getContext('2d').drawImage(cv,0,0,th.width,th.height);free(cv);
-    const g=guess(p.path.concat(p.name).join(' '));
+    const base=($('#mode').value==='layer'&&p.path.length)?p.path[p.path.length-1]+' - '+p.name:p.name;
+    const g=guess(p.path.concat(p.name).join(' ')+' '+translateName(p.path.concat(p.name).join(' ')));
     const paper=/^(paper|kertas|用紙)$/i.test(p.name.trim());
-    rows.push({name:p.name,path:p.path,blob,thumb:th.toDataURL(),talk:g.talk,blink:g.blink,isMouth:g.isMouth,isEye:g.isEye,on:!paper,hidden:p.node.hidden});
+    rows.push({orig:base,name:nameFor(base),path:p.path,blob,thumb:th.toDataURL(),talk:g.talk,blink:g.blink,isMouth:g.isMouth,isEye:g.isEye,on:!paper,hidden:p.node.hidden});
     status('Building part '+(i+1)+' of '+total+' …');
     await new Promise(r=>setTimeout(r,0));
   }
@@ -161,7 +163,7 @@ function render(){
   <td><input type="checkbox" data-i="${i}" data-k="on" ${r.on?'checked':''} aria-label="Include ${esc(r.name)}"></td>
   <td><img src="${r.thumb}" alt=""></td>
   <td><input type="text" data-i="${i}" data-k="name" value="${esc(r.name)}" aria-label="Part name">
-    <small>${esc(r.path.join(' › '))}</small></td>
+    <small>${r.name!==r.orig?'From: '+esc(r.orig)+(r.path.length?' · ':''):''}${esc(r.path.join(' › '))}</small></td>
   <td><select data-i="${i}" data-k="talk" aria-label="Mouth"><option value="0">Always</option><option value="1">When silent</option><option value="2">When talking</option></select></td>
   <td><select data-i="${i}" data-k="blink" aria-label="Eyes"><option value="0">Always</option><option value="1">When eyes open</option><option value="2">When blinking</option></select></td></tr>`}).join('');
   for(const s of document.querySelectorAll('#list select'))s.value=rows[s.dataset.i][s.dataset.k];
@@ -170,7 +172,8 @@ function render(){
 }
 $('#list').addEventListener('change',e=>{const t=e.target,i=t.dataset.i,k=t.dataset.k;if(i==null)return;
   const r=rows[i];if(k==='on'){r.on=t.checked;t.closest('tr').classList.toggle('off',!r.on);$('#count').textContent=rows.filter(r=>r.on).length+' of '+rows.length+' parts selected'}
-  else if(k==='name')r.name=t.value;else r[k]=+t.value});
+  else if(k==='name'){r.name=t.value;r.edited=true}else r[k]=+t.value});
+$('#tr').addEventListener('change',()=>{for(const r of rows)if(!r.edited)r.name=nameFor(r.orig);render()});
 $('#mode').addEventListener('change',()=>{if(doc&&!busy){busy=true;build().finally(()=>busy=false)}});
 async function finalRows(){
   const sel=rows.filter(r=>r.on);const out=[];const names=new Set();

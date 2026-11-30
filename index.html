@@ -30,6 +30,7 @@ th{font-size:13px;color:var(--mute);font-weight:600}
 td img{width:64px;height:64px;object-fit:contain;display:block;border-radius:6px;background:repeating-conic-gradient(light-dark(#e9e4d6,#3a352a) 0 25%,transparent 0 50%) 0 0/12px 12px}
 td input[type=text]{width:100%}td small{display:block;color:var(--mute);margin-top:2px}
 tr.off td:not(:first-child){opacity:.4}
+label.chk{display:flex;align-items:center;gap:8px;min-height:44px;color:var(--ink);font-size:14px}
 input[type=checkbox]{width:22px;height:22px;accent-color:var(--acc2)}
 #count{color:var(--mute);font-size:14px}
 .after{margin-top:26px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 20px}
@@ -46,7 +47,7 @@ code{background:light-dark(#f1ecdd,#2d2920);padding:1px 5px;border-radius:4px;ov
 <li>In Clip Studio Paint, <b>make every layer you want to use visible</b>, including closed eyes and open mouth. Hidden layers and folders are skipped.</li>
 <li>Save with <b>File › Save duplicate › .psd</b>. Do not use Export (Single Layer), which flattens the image.</li>
 <li>Drop the PSD into the box below.</li>
-<li>Review the parts, correct any mouth or eye settings the auto-detection got wrong, then download the ZIP.</li>
+<li>Review the parts. Names are translated to English automatically and can be edited; correct any mouth or eye settings the auto-detection got wrong, then download the ZIP.</li>
 </ol>
 <label id="drop" for="file"><strong>Drop your PSD here</strong><span>or click to choose a file (.psd / .psb)</span>
 <input id="file" type="file" accept=".psd,.psb"></label>
@@ -55,6 +56,7 @@ code{background:light-dark(#f1ecdd,#2d2920);padding:1px 5px;border-radius:4px;ov
 <section id="out" hidden>
 <div class="bar">
 <label>Model name<input id="model" type="text" value="Model"></label>
+<label class="chk"><input id="tr" type="checkbox" checked> Translate part names to English</label>
 <label>One part =
 <select id="mode"><option value="top">Each top-level folder or layer</option><option value="deep">Each innermost folder</option><option value="layer">Each layer (folders split)</option></select></label>
 <button id="zipAll">Download ZIP for PNGTuber+</button>
@@ -198,6 +200,77 @@ function layerRGBA(L){
 }
 if(typeof module!=='undefined')module.exports={parsePSD,layerRGBA};
 
+// ===== Offline name translation (Indonesian / Japanese CSP defaults -> English) =====
+// Multi-word phrases are matched first. Paired body parts use the singular next to left/right/a number.
+const PHRASES=[
+  ['bulu mata','Eyelashes'],['air mata','Tears'],['kaus kaki','Socks'],['kaos kaki','Socks'],['sarung tangan','Gloves'],
+  ['lengan baju','Sleeve'],['garis tepi','Lineart'],['line art','Lineart'],['putih mata','Eye White'],['bola mata','Eyeball'],
+  ['anak rambut','Baby Hair'],['rambut depan','Hair Front'],['rambut belakang','Hair Back'],['rambut samping','Hair Side'],
+  ['kacamata','Glasses'],['ikat rambut','Hair Tie'],['jepit rambut','Hair Clip'],['tutup kepala','Headwear'],
+  ['latar belakang','Background'],['cahaya','Light'],['tanda tangan','Signature'],['ekspresi wajah','Expression']];
+const PAIRS={mata:['Eyes','Eye'],telinga:['Ears','Ear'],kuping:['Ears','Ear'],tangan:['Hands','Hand'],lengan:['Arms','Arm'],
+  kaki:['Legs','Leg'],sayap:['Wings','Wing'],tanduk:['Horns','Horn'],pipi:['Cheeks','Cheek'],alis:['Eyebrows','Eyebrow'],
+  bahu:['Shoulders','Shoulder'],paha:['Thighs','Thigh'],lutut:['Knees','Knee'],sepatu:['Shoes','Shoe'],anting:['Earrings','Earring'],
+  kuku:['Nails','Nail'],jari:['Fingers','Finger']};
+const WORDS={
+  // body & head
+  kepala:'Head',wajah:'Face',muka:'Face',leher:'Neck',rambut:'Hair',poni:'Bangs',hidung:'Nose',mulut:'Mouth',bibir:'Lips',
+  gigi:'Teeth',taring:'Fang',lidah:'Tongue',dagu:'Chin',dahi:'Forehead',jidat:'Forehead',badan:'Body',tubuh:'Body',dada:'Chest',
+  perut:'Belly',pinggang:'Waist',pinggul:'Hips',betis:'Calf',telapak:'Palm',ekor:'Tail',bulu:'Fur',surai:'Mane',cakar:'Claw',
+  moncong:'Snout',paruh:'Beak',sisik:'Scales',kumis:'Whiskers',jenggot:'Beard',
+  // clothing & props
+  baju:'Clothes',kemeja:'Shirt',kaos:'Shirt',kaus:'Shirt',jaket:'Jacket',mantel:'Coat',jubah:'Robe',rok:'Skirt',celana:'Pants',
+  gaun:'Dress',topi:'Hat',tudung:'Hood',kerudung:'Hijab',jilbab:'Hijab',hijab:'Hijab',kalung:'Necklace',gelang:'Bracelet',
+  cincin:'Ring',pita:'Ribbon',jepit:'Clip',mahkota:'Crown',syal:'Scarf',dasi:'Tie',kerah:'Collar',tas:'Bag',pedang:'Sword',
+  tongkat:'Staff',sabuk:'Belt',ikat:'Tie',bando:'Headband',masker:'Mask',topeng:'Mask',aksesoris:'Accessory',aksesori:'Accessory',
+  bunga:'Flower',daun:'Leaf',bintang:'Star',hati:'Heart',keringat:'Sweat',efek:'Effect',gelembung:'Bubble',api:'Fire',
+  // expression & state
+  ekspresi:'Expression',emosi:'Emotion',senyum:'Smile',tersenyum:'Smiling',marah:'Angry',sedih:'Sad',kaget:'Surprised',
+  terkejut:'Surprised',senang:'Happy',bahagia:'Happy',malu:'Shy',nangis:'Crying',menangis:'Crying',tawa:'Laugh',tertawa:'Laughing',
+  buka:'Open',terbuka:'Open',melek:'Open',tutup:'Closed',tertutup:'Closed',merem:'Closed',pejam:'Closed',terpejam:'Closed',
+  mingkem:'Closed',mangap:'Open',bicara:'Talking',berbicara:'Talking',ngomong:'Talking',diam:'Idle',kedip:'Blink',berkedip:'Blinking',
+  // position
+  depan:'Front',belakang:'Back',samping:'Side',kiri:'Left',kanan:'Right',atas:'Top',bawah:'Bottom',tengah:'Middle',
+  luar:'Outer',dalam:'Inner',ujung:'Tip',dasar:'Base',utama:'Main',
+  // art terms
+  lapisan:'Layer',warna:'Color',bayangan:'Shadow',bayang:'Shadow',arsiran:'Shading',sorotan:'Highlight',kilau:'Shine',
+  sketsa:'Sketch',latar:'Background',kertas:'Paper',garis:'Line',lineart:'Lineart',kulit:'Skin',
+  // colours
+  putih:'White',hitam:'Black',merah:'Red',biru:'Blue',hijau:'Green',kuning:'Yellow',ungu:'Purple',coklat:'Brown',cokelat:'Brown',
+  abu:'Gray','abu-abu':'Gray',oranye:'Orange',jingga:'Orange',emas:'Gold',perak:'Silver',
+  // little words
+  dan:'and',untuk:'for',yang:'',dengan:'with',
+  // Clip Studio Paint defaults (Japanese UI)
+  'レイヤー':'Layer','フォルダー':'Folder','用紙':'Paper','線画':'Lineart','下書き':'Sketch','影':'Shadow','目':'Eyes','口':'Mouth','髪':'Hair'};
+const SIDE=/^(kiri|kanan|left|right|l|r|\d+)$/i;
+function titleWord(w){return /^[a-z]/.test(w)?w[0].toUpperCase()+w.slice(1):w}
+function translateName(name){
+  let s=' '+String(name||'').toLowerCase().replace(/[_]+/g,' ').replace(/\s+/g,' ').trim()+' ';
+  for(const [a,b] of PHRASES)s=s.split(' '+a+' ').join(' \u0001'+b.replace(/ /g,'\u0002')+' ');
+  const toks=s.trim().split(' ').filter(Boolean);
+  const out=toks.map((t,i)=>{
+    if(t[0]==='\u0001')return t.slice(1).replace(/\u0002/g,' ');
+    const m=t.match(/^([^\p{L}\p{N}]*)([\p{L}\p{N}\-ー]+?)([^\p{L}\p{N}]*)$/u);
+    const pre=m?m[1]:'',w=m?m[2]:t,post=m?m[3]:'';
+    let tr;
+    if(PAIRS[w]){const nb=(toks[i+1]||'')+' '+(toks[i-1]||'');tr=SIDE.test(toks[i+1]||'')||SIDE.test(toks[i-1]||'')?PAIRS[w][1]:PAIRS[w][0]}
+    else if(w in WORDS)tr=WORDS[w];
+    else if(/^(\p{Script=Han}|\p{Script=Katakana}|\p{Script=Hiragana})+\d*$/u.test(w)){const k=w.replace(/\d+$/,'');tr=(WORDS[k]||k)+w.slice(k.length)}
+    else tr=w;
+    return tr?pre+tr+post:'';
+  }).filter(Boolean);
+  // part first, then qualifier: "Bayangan rambut" -> "Hair Shadow"
+  const ART=/^(Shadow|Shading|Highlight|Shine|Lineart|Line|Color|Sketch|Base|Light)$/i;
+  if(out.length>1&&ART.test(out[0])&&toks[0][0]!=='\u0001')out.push(out.shift());
+  // keep the user's own capitalisation where they used capitals; title-case the rest
+  const origToks=String(name||'').replace(/[_]+/g,' ').trim().split(/\s+/);
+  const SMALL=/^(and|for|with|of)$/;
+  const res=out.map((w,i)=>{if(i&&SMALL.test(w))return w;const o=origToks.find(x=>x.toLowerCase()===w.toLowerCase());
+    return o&&o!==o.toLowerCase()?o:w.split(' ').map(titleWord).join(' ')}).join(' ');
+  return res.replace(/\s+/g,' ').trim()||String(name||'');
+}
+if(typeof module!=='undefined')module.exports={translateName};
+
 // ===== Compositing =====
 const BLEND={'norm':'source-over','pass':'source-over','mul ':'multiply','scrn':'screen','over':'overlay','dark':'darken','lite':'lighten','div ':'color-dodge','idiv':'color-burn','hLit':'hard-light','sLit':'soft-light','diff':'difference','smud':'exclusion','hue ':'hue','sat ':'saturation','colr':'color','lum ':'luminosity','lddg':'lighter'};
 const warned=new Set();
@@ -314,6 +387,7 @@ function makeSave(rows,model){
   });
   return JSON.stringify(out);
 }
+function nameFor(n){return $('#tr').checked?translateName(n):n}
 function safe(s){return (s||'layer').replace(/[\\/:*?"<>|\u0000-\u001f]/g,'_').replace(/\s+/g,' ').trim().slice(0,60)||'layer'}
 // ===== UI =====
 const $=s=>document.querySelector(s);
@@ -344,9 +418,10 @@ async function build(){
     const blob=await new Promise(r=>cv.toBlob(r,'image/png'));
     const th=document.createElement('canvas');const s=Math.min(1,96/Math.max(W,H));th.width=Math.round(W*s);th.height=Math.round(H*s);
     th.getContext('2d').drawImage(cv,0,0,th.width,th.height);free(cv);
-    const g=guess(p.path.concat(p.name).join(' '));
+    const base=($('#mode').value==='layer'&&p.path.length)?p.path[p.path.length-1]+' - '+p.name:p.name;
+    const g=guess(p.path.concat(p.name).join(' ')+' '+translateName(p.path.concat(p.name).join(' ')));
     const paper=/^(paper|kertas|用紙)$/i.test(p.name.trim());
-    rows.push({name:p.name,path:p.path,blob,thumb:th.toDataURL(),talk:g.talk,blink:g.blink,isMouth:g.isMouth,isEye:g.isEye,on:!paper,hidden:p.node.hidden});
+    rows.push({orig:base,name:nameFor(base),path:p.path,blob,thumb:th.toDataURL(),talk:g.talk,blink:g.blink,isMouth:g.isMouth,isEye:g.isEye,on:!paper,hidden:p.node.hidden});
     status('Building part '+(i+1)+' of '+total+' …');
     await new Promise(r=>setTimeout(r,0));
   }
@@ -361,7 +436,7 @@ function render(){
   <td><input type="checkbox" data-i="${i}" data-k="on" ${r.on?'checked':''} aria-label="Include ${esc(r.name)}"></td>
   <td><img src="${r.thumb}" alt=""></td>
   <td><input type="text" data-i="${i}" data-k="name" value="${esc(r.name)}" aria-label="Part name">
-    <small>${esc(r.path.join(' › '))}</small></td>
+    <small>${r.name!==r.orig?'From: '+esc(r.orig)+(r.path.length?' · ':''):''}${esc(r.path.join(' › '))}</small></td>
   <td><select data-i="${i}" data-k="talk" aria-label="Mouth"><option value="0">Always</option><option value="1">When silent</option><option value="2">When talking</option></select></td>
   <td><select data-i="${i}" data-k="blink" aria-label="Eyes"><option value="0">Always</option><option value="1">When eyes open</option><option value="2">When blinking</option></select></td></tr>`}).join('');
   for(const s of document.querySelectorAll('#list select'))s.value=rows[s.dataset.i][s.dataset.k];
@@ -370,7 +445,8 @@ function render(){
 }
 $('#list').addEventListener('change',e=>{const t=e.target,i=t.dataset.i,k=t.dataset.k;if(i==null)return;
   const r=rows[i];if(k==='on'){r.on=t.checked;t.closest('tr').classList.toggle('off',!r.on);$('#count').textContent=rows.filter(r=>r.on).length+' of '+rows.length+' parts selected'}
-  else if(k==='name')r.name=t.value;else r[k]=+t.value});
+  else if(k==='name'){r.name=t.value;r.edited=true}else r[k]=+t.value});
+$('#tr').addEventListener('change',()=>{for(const r of rows)if(!r.edited)r.name=nameFor(r.orig);render()});
 $('#mode').addEventListener('change',()=>{if(doc&&!busy){busy=true;build().finally(()=>busy=false)}});
 async function finalRows(){
   const sel=rows.filter(r=>r.on);const out=[];const names=new Set();

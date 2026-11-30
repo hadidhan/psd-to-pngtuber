@@ -15,6 +15,8 @@ Open `index.html` (or the GitHub Pages link) in Chrome or Edge.
 - Folders, clipping layers, layer masks, opacity and common blend modes
 - Part grouping: top-level folders/layers, innermost folders, or every layer
 - Auto-detects open/closed eyes and mouth from layer names (English, Indonesian, Japanese)
+- Translates Indonesian (and default Japanese CSP) layer names to English offline, part first ("Rambut depan" → "Hair Front", "Bayangan rambut" → "Hair Shadow"); names stay editable and the toggle can be turned off
+- Files are numbered in layer order (`01_Body.png`, `02_Eyes Closed.png`) so they are easy to recognise in PNGTuber+; in "Each layer" mode the parent folder is added (`Hair Front - Lineart`)
 
 Not supported: layer effects (e.g. border), 16-bit files, CMYK.
 
