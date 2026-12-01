@@ -47,7 +47,7 @@ code{background:light-dark(#f1ecdd,#2d2920);padding:1px 5px;border-radius:4px;ov
 <li>In Clip Studio Paint, <b>make every layer you want to use visible</b>, including closed eyes and open mouth. Hidden layers and folders are skipped.</li>
 <li>Save with <b>File › Save duplicate › .psd</b>. Do not use Export (Single Layer), which flattens the image.</li>
 <li>Drop the PSD into the box below.</li>
-<li>Parents come from your folders (<b>Folder structure = parents</b>, the default). In each folder, the layer named <code>base</code> (or named like the folder) is the parent of everything else in that folder. A folder without a base is just a group: Left and Right inside it stay separate and hang from the base above.</li>
+<li>Parents come from your folders (<b>Folder structure = parents</b>, the default). In each folder, the layer named <code>base</code> (or named like the folder) is the parent of everything else in that folder. Nothing is merged: every layer is its own part (clipping layers stay with the layer they clip), so merge in CSP what should be one part. A folder without a base is just a group whose layers hang from the base above.</li>
 <li>Review the parts. Names are translated to English automatically and can be edited; correct any mouth or eye settings the auto-detection got wrong, then download the ZIP.</li>
 </ol>
 <label id="drop" for="file"><strong>Drop your PSD here</strong><span>or click to choose a file (.psd / .psb)</span>
@@ -61,7 +61,7 @@ code{background:light-dark(#f1ecdd,#2d2920);padding:1px 5px;border-radius:4px;ov
 <label class="chk"><input id="tr" type="checkbox" checked> Translate part names to English</label>
 <label class="chk"><input id="rig" type="checkbox" checked> Auto-rig (anchors, parents, simple motion)</label>
 <label>One part =
-<select id="mode"><option value="rig" selected>Folder structure = parents (subfolders split)</option><option value="top">Each top-level folder or layer (merged)</option><option value="deep">Each innermost folder</option><option value="layer">Each layer (folders split)</option></select></label>
+<select id="mode"><option value="rig" selected>Folder structure = parents (every layer separate)</option><option value="top">Each top-level folder or layer (merged)</option><option value="deep">Each innermost folder</option><option value="layer">Each layer (folders split)</option></select></label>
 <label>Output size<select id="size"><option value="1">100%</option></select></label>
 <button id="zipAll">Download ZIP for PNGTuber+</button>
 <button id="zipPng" class="ghost">PNGs only</button>

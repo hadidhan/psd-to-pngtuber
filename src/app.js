@@ -107,12 +107,12 @@ function collect(root,mode,remix){
             for(const x of cl)if(!x.hidden)parts.push({node:x,clips:[],name:x.name,path:path.concat(n.name),joints,eyeFolder:F,eyeRole:eyeRole(x.name)==='other'?'pupil':eyeRole(x.name),onSclera:true})}
           else parts.push({node:c,clips:cl,name:c.name,path:path.concat(n.name),joints,eyeFolder:F,eyeRole:role})}
         continue}
-      if(mode==='rig'&&isJoint(n)){walk(n.children,path.concat(n.name),joints.concat({id:++jid,name:n.name}));continue}
+      if(mode==='rig'&&n.type==='group'){walk(n.children,path.concat(n.name),joints.concat({id:++jid,name:n.name}));continue}
       const deeper=n.type==='group'&&(mode==='layer'||(mode==='deep'&&hasGroup(n))||(remix&&hasEye(n)));
       if(deeper){walk(n.children,path.concat(n.name),joints);continue}
       if(n.type==='group'&&!n.children.length)continue;
       if(n.type==='layer'&&n.w*n.h<=0)continue;
-      if((mode==='rig'||mode==='deep')&&n.type==='group'&&!hasGroup(n)&&shouldSplit(n)){
+      if(mode==='deep'&&n.type==='group'&&!hasGroup(n)&&shouldSplit(n)){
         for(const u of splitFolder(n))parts.push({node:u,clips:[],name:u.name,path:path.concat(n.name.replace(/\s*\[(split|merge)\]\s*/ig,' ').trim()),joints,isBase:false});
         continue}
       const J=joints[joints.length-1];
@@ -230,7 +230,7 @@ async function build(){
     th.getContext('2d').drawImage(cv,0,0,th.width,th.height);const geo=partGeo(cv);free(cv);
     const md=$('#mode').value,parentName=p.path[p.path.length-1];
     // "Left"/"Kiri"/"1" alone says nothing: add the folder name ("Ears" + "Kiri" -> "Ears Kiri" -> "Ears Left")
-    const bare=/^\s*(left|right|kiri|kanan|l|r|\d+|front|back|depan|belakang)\s*$/i.test(p.name);
+    const bare=/^\s*((left|right|kiri|kanan|l|r|\d+|front|back|depan|belakang)|(layer|lapisan|レイヤー)\s*\d*)\s*$/i.test(p.name);
     const base=(p.isBase&&p.name.trim().toLowerCase()==='base')?parentName:(md==='layer'&&p.path.length)?parentName+' - '+p.name:(bare&&parentName)?parentName+' '+p.name:p.name;
     const g=guess(p.path.concat(p.name).join(' ')+' '+translateName(p.path.concat(p.name).join(' ')));
     const paper=/^(paper|kertas|用紙)$/i.test(p.name.trim());
