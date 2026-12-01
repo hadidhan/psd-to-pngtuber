@@ -50,15 +50,31 @@ function hasGroup(g){return g.children.some(c=>c.type==='group')}
 const isBaseName=(n,folder)=>{const a=String(n).trim().toLowerCase();return a==='base'||a===String(folder).trim().toLowerCase()};
 // a folder is a joint when it holds subfolders or a base layer (named "base" or like the folder)
 const isJoint=g=>g.type==='group'&&(hasGroup(g)||g.children.some(c=>!c.hidden&&isBaseName(c.name,g.name)));
-function collect(root,mode){
-  const parts=[];let jid=0;
+// Remix eye folder: holds a sclera layer. Its layers stay separate (sclera clips the pupil/iris).
+const EYE_ROLE={sclera:/(sclera|eye ?white|white of|putih ?mata)/i,pupil:/(pupil|iris|irish|bola ?mata|eyeball)/i,lash:/(lash|bulu ?mata)/i};
+function eyeRole(n){const t=n+' '+translateName(n);for(const [k,rx] of Object.entries(EYE_ROLE))if(rx.test(t))return k;return 'other'}
+const hasEye=g=>g.type==='group'&&g.children.some(c=>!c.hidden&&(isEyeFolder(c)||hasEye(c)));
+const isEyeFolder=g=>g.type==='group'&&g.children.some(c=>!c.hidden&&eyeRole(c.name)==='sclera');
+function collect(root,mode,remix){
+  const parts=[];let jid=0,fid=0;
   const walk=(list,path,joints)=>{
     for(let i=0;i<list.length;i++){
       const n=list[i];if(n.clip&&i>0)continue;
       const clips=[];for(let j=i+1;j<list.length&&list[j].clip;j++)clips.push(list[j]);
       if(n.hidden)continue;
+      if(remix&&isEyeFolder(n)){
+        const F={id:'F'+(++fid),name:n.name};const L=n.children;
+        for(let a=0;a<L.length;a++){const c=L[a];if(c.clip&&a>0)continue;
+          const cl=[];for(let b=a+1;b<L.length&&L[b].clip;b++)cl.push(L[b]);
+          if(c.hidden||(c.type==='layer'&&c.w*c.h<=0))continue;
+          const role=eyeRole(c.name);
+          // layers clipped onto the sclera become their own parts (the pupil/iris), everything else merges as usual
+          if(role==='sclera'){parts.push({node:c,clips:[],name:c.name,path:path.concat(n.name),joints,eyeFolder:F,eyeRole:'sclera'});
+            for(const x of cl)if(!x.hidden)parts.push({node:x,clips:[],name:x.name,path:path.concat(n.name),joints,eyeFolder:F,eyeRole:eyeRole(x.name)==='other'?'pupil':eyeRole(x.name),onSclera:true})}
+          else parts.push({node:c,clips:cl,name:c.name,path:path.concat(n.name),joints,eyeFolder:F,eyeRole:role})}
+        continue}
       if(mode==='rig'&&isJoint(n)){walk(n.children,path.concat(n.name),joints.concat({id:++jid,name:n.name}));continue}
-      const deeper=n.type==='group'&&(mode==='layer'||(mode==='deep'&&hasGroup(n)));
+      const deeper=n.type==='group'&&(mode==='layer'||(mode==='deep'&&hasGroup(n))||(remix&&hasEye(n)));
       if(deeper){walk(n.children,path.concat(n.name),joints);continue}
       if(n.type==='group'&&!n.children.length)continue;
       if(n.type==='layer'&&n.w*n.h<=0)continue;
@@ -158,7 +174,7 @@ async function load(file){
   busy=false;
 }
 async function build(){
-  const parts=collect(doc.root,$('#mode').value);
+  const remix=$('#target').value==='remix';const parts=collect(doc.root,$('#mode').value,remix);
   status('Building '+parts.length+' parts …');
   const prev=new Map(rows.map(r=>[r.key,r]));rows=[];
   const sc=+$('#size').value||1,OW=Math.max(1,Math.round(W*sc)),OH=Math.max(1,Math.round(H*sc));
@@ -168,25 +184,65 @@ async function build(){
     const p=parts[i];
     const cv=mk(),ctx=cv.getContext('2d');drawNode(p.node,p.clips.filter(c=>!c.hidden),ctx);
     const oc=sc<1?shrink(cv,OW,OH):cv;
-    const blob=await new Promise(r=>oc.toBlob(r,'image/png'));if(oc!==cv)free(oc);
+    let crop=null,blob;
+    if(remix){crop=trimBox(oc);const t=document.createElement('canvas');t.width=crop.w;t.height=crop.h;t.getContext('2d').drawImage(oc,-crop.x,-crop.y);
+      blob=await new Promise(r=>t.toBlob(r,'image/png'));free(t)}
+    else blob=await new Promise(r=>oc.toBlob(r,'image/png'));
+    if(oc!==cv)free(oc);
     const th=document.createElement('canvas');const s=Math.min(1,96/Math.max(W,H));th.width=Math.round(W*s);th.height=Math.round(H*s);
     th.getContext('2d').drawImage(cv,0,0,th.width,th.height);const geo=partGeo(cv);free(cv);
     const md=$('#mode').value;const base=(p.isBase&&p.name.trim().toLowerCase()==='base')?p.path[p.path.length-1]:(md==='layer'&&p.path.length)?p.path[p.path.length-1]+' - '+p.name:p.name;
     const g=guess(p.path.concat(p.name).join(' ')+' '+translateName(p.path.concat(p.name).join(' ')));
     const paper=/^(paper|kertas|用紙)$/i.test(p.name.trim());
     const key=p.path.concat(p.name).join('\u0001')+'\u0001'+i;
-    const row={key,geo,joints:p.joints,isBase:p.isBase,orig:base,name:nameFor(base),path:p.path,blob,thumb:th.toDataURL(),talk:g.talk,blink:g.blink,isMouth:g.isMouth,isEye:g.isEye,on:!paper,hidden:p.node.hidden};
+    const row={key,geo,crop,eyeFolder:p.eyeFolder||null,eyeRole:p.eyeRole||null,joints:p.joints,isBase:p.isBase,orig:base,name:nameFor(base),path:p.path,blob,thumb:th.toDataURL(),talk:g.talk,blink:g.blink,isMouth:g.isMouth,isEye:g.isEye,on:!paper,hidden:p.node.hidden};
     const old=prev.get(key);if(old&&old.orig===base)Object.assign(row,{name:old.name,edited:old.edited,talk:old.talk,blink:old.blink,on:old.on,kept:true,oldParent:old.parentKey,oldMotion:old.motion});
     rows.push(row);
     status('Building part '+(i+1)+' of '+total+' …');
     await new Promise(r=>setTimeout(r,0));
   }
-  if(!rows.some(r=>r.kept))pairUp(rows);
+  for(const r of rows)if(r.eyeFolder)r.blink=0;
+  if(!rows.some(r=>r.kept))pairUp(rows.filter(r=>!r.eyeFolder));
   rig();
   for(const r of rows)if(r.kept){r.parentKey=r.oldParent;r.motion=r.oldMotion}
   globalThis.__rows=rows;
   render();
   status(rows.length+' parts ready. Review the table below, then download.');
+}
+// exact opaque bounds of a canvas (for Remix, which stores trimmed images)
+function trimBox(c){const w=c.width,h=c.height,d=c.getContext('2d',{willReadFrequently:true}).getImageData(0,0,w,h).data;
+  let x0=w,y0=h,x1=-1,y1=-1;
+  for(let y=0;y<h;y++){const o=y*w*4;for(let x=0;x<w;x++)if(d[o+x*4+3]){if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y}}
+  if(x1<0)return {x:0,y:0,w:1,h:1};return {x:x0,y:y0,w:x1-x0+1,h:y1-y0+1}}
+// ---- Remix export ----
+async function remixFile(sel){
+  const sc=+$('#size').value||1,OW=Math.round(W*sc),OH=Math.round(H*sc),rigOn=$('#rig').checked;
+  const all=new Map(rows.map(r=>[r.key,r])),on=new Set(sel.map(r=>r.key)),folders=globalThis.__eyeFolders||new Map();
+  const used=new Set(sel.filter(r=>r.eyeFolder).map(r=>r.eyeFolder.id));
+  const resolve=k=>{let g=0;while(k&&g++<99){if(k[0]==='@'){const id=k.slice(1);if(used.has(id))return k;k=(folders.get(id)||{}).parentKey}
+    else{if(on.has(k))return k;k=(all.get(k)||{}).parentKey}}return null};
+  const world=pv=>[Math.floor((pv[0]+.5)*sc)-OW/2,Math.floor((pv[1]+.5)*sc)-OH/2];
+  const nodes=[];const idx=new Map(rows.map((r,i)=>[r.key,i]));
+  for(const r of sel){
+    const c=r.crop,center=[c.x+c.w/2-OW/2,c.y+c.h/2-OH/2];
+    let pk=r.eyeFolder?resolve(r.parentKey):(rigOn?resolve(r.parentKey):null);
+    const st={},sign=r.side===-1?-1:1;
+    if(r.talk){st.should_talk=true;if(r.talk===2)st.open_mouth=true}
+    if(r.blink){st.should_blink=true;if(r.blink===2)st.open_eyes=false}
+    if(rigOn&&!r.eyeFolder){if(r.motion==='light')st.rdragStr=I(2*sign);if(r.motion==='sway')st.rdragStr=I(4*sign);
+      if(r.isMainHead){st.follow_type2=I(0);st.rot_min=F(0.1);st.rot_max=F(-0.1)}}
+    if(r.eyeRole==='sclera')st.clip=I(2);
+    if(r.eyeRole==='pupil'){const s2=sel.find(x=>x.eyeFolder&&x.eyeFolder.id===r.eyeFolder.id&&x.eyeRole==='sclera')||r;
+      const mx=Math.max(2,Math.round(s2.crop.w*.06)),my=Math.max(2,Math.round(s2.crop.h*.09));
+      Object.assign(st,{follow_type:I(0),pos_x_min:F(-mx),pos_x_max:F(mx),pos_y_min:F(-my),pos_y_max:F(my)})}
+    nodes.push({key:r.key,name:r.name,parentKey:pk,anchor:world(pivotOf(r,all)),center,png:new Uint8Array(await r.blob.arrayBuffer()),state:st,ord:idx.get(r.key)});
+  }
+  for(const id of used){const F=folders.get(id),kids=nodes.filter(n=>{const r=all.get(n.key);return r.eyeFolder&&r.eyeFolder.id===id});
+    const sclera=kids.find(n=>all.get(n.key).eyeRole==='sclera')||kids[0];
+    nodes.push({key:'@'+id,name:F.name,parentKey:rigOn?resolve(F.parentKey):null,anchor:sclera.center,center:sclera.center,
+      state:{folder:true,should_blink:true},ord:Math.min(...kids.map(n=>n.ord))-.5})}
+  nodes.sort((a,b)=>a.ord-b.ord).forEach((n,i)=>n.abs=i);
+  return makeRemix(nodes);
 }
 function countText(){const on=rows.filter(r=>r.on),b=on.reduce((a,r)=>a+r.blob.size,0);
   return on.length+' of '+rows.length+' parts selected · PNGs ≈ '+(b/1048576).toFixed(1)+' MB'}
@@ -200,8 +256,8 @@ function render(){
     <small>${r.name!==r.orig?'From: '+esc(r.orig)+(r.path.length?' · ':''):''}${esc(r.path.join(' › '))}</small></td>
   <td><select data-i="${i}" data-k="talk" aria-label="Mouth"><option value="0">Always</option><option value="1">When silent</option><option value="2">When talking</option></select></td>
   <td><select data-i="${i}" data-k="blink" aria-label="Eyes"><option value="0">Always</option><option value="1">When eyes open</option><option value="2">When blinking</option></select></td>
-  <td><select data-i="${i}" data-k="parentKey" aria-label="Parent"><option value="">None</option>${order.filter(j=>j!==i).map(j=>`<option value="${esc(rows[j].key)}">${esc(rows[j].name)}</option>`).join('')}</select></td>
-  <td><select data-i="${i}" data-k="motion" aria-label="Motion"><option value="rigid">Rigid</option><option value="light">Light sway</option><option value="sway">Sway</option><option value="breath">Breathing</option></select></td></tr>`}).join('');
+  ${r.eyeFolder?`<td><small class="fixed">${r.eyeRole==='pupil'?'Sclera · follows mouse':'Eye folder “'+esc(r.eyeFolder.name)+'”'+(r.eyeRole==='sclera'?' · clips pupil':'')}</small></td>`:`<td><select data-i="${i}" data-k="parentKey" aria-label="Parent"><option value="">None</option>${order.filter(j=>j!==i).map(j=>`<option value="${esc(rows[j].key)}">${esc(rows[j].name)}</option>`).join('')}</select></td>`}
+  <td><select data-i="${i}" data-k="motion" aria-label="Motion"><option value="rigid">Rigid</option><option value="light">Light sway</option><option value="sway">Sway</option><option value="breath">Breathing (PNGTuber+)</option></select></td></tr>`}).join('');
   for(const s of document.querySelectorAll('#list select'))s.value=rows[s.dataset.i][s.dataset.k]??'';
   $('#out').hidden=!rows.length;
   $('#count').textContent=countText();
@@ -216,6 +272,10 @@ $('#list').addEventListener('change',e=>{const t=e.target,i=t.dataset.i,k=t.data
     r.parentKey=v}
   else if(k==='motion')r.motion=t.value;else r[k]=+t.value});
 $('#rig').addEventListener('change',()=>{rig();render()});
+$('#target').addEventListener('change',()=>{targetUI();if(doc&&!busy){busy=true;build().finally(()=>busy=false)}});
+function targetUI(){const rx=$('#target').value==='remix';$('#zipAll').textContent=rx?'Download .pngRemix':'Download ZIP for PNGTuber+';
+  $('#afterPT').hidden=rx;$('#afterRX').hidden=!rx}
+targetUI();
 function rig(){if($('#rig').checked)autoRig(rows,$('#mode').value==='rig');else for(const r of rows){r.parentKey=null;r.motion='rigid';r.pivot=null}}
 $('#tr').addEventListener('change',()=>{for(const r of rows)if(!r.edited)r.name=nameFor(r.orig);render()});
 $('#mode').addEventListener('change',()=>{if(doc&&!busy){rows=[];busy=true;build().finally(()=>busy=false)}});
@@ -232,6 +292,8 @@ async function finalRows(){
 }
 function dl(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.append(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000)}
 $('#zipAll').addEventListener('click',async()=>{
+  if($('#target').value==='remix'){const model=safe($('#model').value);const sel=rows.filter(r=>r.on);if(!sel.length)return status('No parts selected.');
+    status('Creating .pngRemix …');dl(await remixFile(sel),model+'.pngRemix');status('Done. '+model+'.pngRemix holds '+sel.length+' parts.');return}
   const model=safe($('#model').value);const fr=await finalRows();if(!fr.length)return status('No parts selected.');
   status('Creating ZIP …');
   const files=fr.map(r=>({name:model+'/'+r.file,data:r.png}));

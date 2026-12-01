@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>PSD to PNGTuber+</title>
+<title>PSD to PNGTuber+ / Remix</title>
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#fbf8ef,#17150f);--card:light-dark(#fff,#221f17);--ink:light-dark(#1f1c14,#f3eedf);--mute:light-dark(#6c6656,#a9a28f);--line:light-dark(#e6dfcb,#3a352a);--acc:#f2c230;--acc2:light-dark(#2d5b3a,#9fd4ad)}
 *{box-sizing:border-box;min-width:0}
@@ -28,7 +28,7 @@ table{width:100%;border-collapse:collapse;background:var(--card);border-radius:1
 td,th{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle;font-size:14px}
 th{font-size:13px;color:var(--mute);font-weight:600}
 td img{width:64px;height:64px;object-fit:contain;display:block;border-radius:6px;background:repeating-conic-gradient(light-dark(#e9e4d6,#3a352a) 0 25%,transparent 0 50%) 0 0/12px 12px}
-td input[type=text]{width:100%}td small{display:block;color:var(--mute);margin-top:2px}
+td input[type=text]{width:100%}td small.fixed{color:var(--ink)}td small{display:block;color:var(--mute);margin-top:2px}
 tr.off td:not(:first-child){opacity:.4}
 label.chk{display:flex;align-items:center;gap:8px;min-height:44px;color:var(--ink);font-size:14px}
 input[type=checkbox]{width:22px;height:22px;accent-color:var(--acc2)}
@@ -41,8 +41,8 @@ code{background:light-dark(#f1ecdd,#2d2920);padding:1px 5px;border-radius:4px;ov
 </head>
 <body>
 <main>
-<h1>PSD → per-layer PNGs + PNGTuber+ avatar</h1>
-<p class="lead">Every PNG is exported at full canvas size, so each part lands in the right position. The parts are packed into a ready-to-load PNGTuber+ <code>.save</code> file, so there is no need to add sprites one by one. Everything runs on this computer; nothing is uploaded.</p>
+<h1>PSD → PNGTuber+ and PNGTube Remix avatars</h1>
+<p class="lead">Turn a layered PSD into a ready-to-load, pre-rigged avatar: a PNGTuber+ <code>.save</code> (full-canvas PNGs) or a PNGTube Remix <code>.pngRemix</code> (trimmed images, eye folders with clipped pupils that follow the mouse). Everything runs on this computer; nothing is uploaded.</p>
 <ol class="how">
 <li>In Clip Studio Paint, <b>make every layer you want to use visible</b>, including closed eyes and open mouth. Hidden layers and folders are skipped.</li>
 <li>Save with <b>File › Save duplicate › .psd</b>. Do not use Export (Single Layer), which flattens the image.</li>
@@ -56,6 +56,7 @@ code{background:light-dark(#f1ecdd,#2d2920);padding:1px 5px;border-radius:4px;ov
 <ul id="notes" hidden></ul>
 <section id="out" hidden>
 <div class="bar">
+<label>Export for<select id="target"><option value="pt">PNGTuber+</option><option value="remix">PNGTube Remix</option></select></label>
 <label>Model name<input id="model" type="text" value="Model"></label>
 <label class="chk"><input id="tr" type="checkbox" checked> Translate part names to English</label>
 <label class="chk"><input id="rig" type="checkbox" checked> Auto-rig (anchors, parents, simple motion)</label>
@@ -67,10 +68,15 @@ code{background:light-dark(#f1ecdd,#2d2920);padding:1px 5px;border-radius:4px;ov
 <span id="count"></span>
 </div>
 <table><thead><tr><th>Use</th><th>Preview</th><th>Part name</th><th>Mouth</th><th>Eyes</th><th>Parent</th><th>Motion</th></tr></thead><tbody id="list"></tbody></table>
-<div class="after"><h2>After downloading the ZIP</h2><ol>
+<div class="after" id="afterPT"><h2>After downloading the ZIP</h2><ol>
 <li>In PNGTuber+ edit mode, press <b>Esc</b> to open its data folder, then open the <code>Model</code> folder.</li>
 <li>Extract the ZIP there. You get an image folder and a <code>.save</code> file with the same name, like your other models.</li>
 <li>Click <b>Load</b> and choose the <code>.save</code> file. Parts are stacked in your Clip Studio Paint layer order, already parented with anchors at the joints and simple motion. Fine-tune in PNGTuber+, then save.</li>
+</ol></div>
+<div class="after" id="afterRX" hidden><h2>After downloading the .pngRemix</h2><ol>
+<li>Open PNGTube Remix and load the <code>.pngRemix</code> file. Images are inside the file; no folder is needed.</li>
+<li>Eyes: put each eye set in a folder holding <code>Sclera</code>, <code>Pupil</code> or <code>Iris</code> (clipped to the sclera or not) and <code>Eyelash</code>. The folder blinks, the sclera clips the pupil and the pupil follows the mouse.</li>
+<li>Mouth open/closed and closed eyes are set from the Mouth and Eyes columns. The head turns slightly toward the mouse. Fine-tune and save in Remix.</li>
 </ol></div>
 </section>
 </main>
@@ -344,8 +350,15 @@ function classify(r){
   return {cat:'other',side};
 }
 function autoRig(rows,folderMode){
-  const P=rows.filter(r=>r.geo&&r.geo.n);
-  for(const r of rows){Object.assign(r,classify(r));r.parentKey=null;r.motion='rigid';r.pivot=null}
+  for(const r of rows){Object.assign(r,classify(r));r.parentKey=null;r.motion='rigid';r.pivot=null;r.isMainHead=false}
+  // Remix eye folders: fixed inner structure (sclera clips the pupil), anchors at each part's own centre
+  const folders=new Map();
+  for(const r of rows)if(r.eyeFolder){const F=r.eyeFolder;if(!folders.has(F.id))folders.set(F.id,{...F,parentKey:null,joints:r.joints||[]});
+    if(r.geo&&r.geo.n)r.pivot=attach(r.geo,r.geo.cx,r.geo.cy,null)}
+  for(const r of rows)if(r.eyeFolder){const sc=rows.find(x=>x.eyeFolder&&x.eyeFolder.id===r.eyeFolder.id&&x.eyeRole==='sclera');
+    r.parentKey=r.eyeRole==='pupil'&&sc?sc.key:'@'+r.eyeFolder.id}
+  globalThis.__eyeFolders=folders;
+  const P=rows.filter(r=>r.geo&&r.geo.n&&!r.eyeFolder);
   if(!P.length)return;
   const area=r=>r.geo&&r.geo.n?r.geo.n:0,big=a=>a.slice().sort((x,y)=>area(y)-area(x))[0];
   const of=c=>P.filter(r=>r.cat===c);
@@ -385,11 +398,14 @@ function autoRig(rows,folderMode){
       parent.set(r,p||null);if(!p)tops.push(r);
     }
     if(tops.length)root=big(tops);
+    for(const F of folders.values())F.parentKey=(baseUp(F.joints)||{}).key||null;
     // parts outside every folder fall back to the name rules
     for(const r of P)if(parent.get(r)===undefined)parent.set(r,r===root?null:nameParent(r));
     for(const r of tops)if(r!==root&&parent.get(r)===null&&r.cat!=='bg')parent.set(r,root);
   } else for(const r of P)parent.set(r,nameParent(r));
   for(const r of P){const p=parent.get(r);r.parentKey=p?p.key:null}
+  for(const F of folders.values())if(!F.parentKey)F.parentKey=((head&&head!==root?head:root)||{}).key||null;
+  if(head)head.isMainHead=true;
   const hasKids=new Set(P.map(r=>r.parentKey).filter(Boolean));
   // ---- anchors + motion (parents first, so a child can aim at its parent's joint) ----
   const depth=r=>{let d=0,q=byKey.get(r.parentKey);while(q&&d<99){d++;q=byKey.get(q.parentKey)}return d};
@@ -420,6 +436,66 @@ function pivotOf(r,byKey,seen=new Set()){
   return [W/2,H/2];
 }
 const MOTION={rigid:{},light:{rot:1},sway:{rot:2},breath:{stretch:.25,breath:true}};
+
+const REMIX_T={"sprite":["dict",[[["s","states"],["arr",[["dict",[[["sn","shared_movement"],true],[["sn","editing_for"],["i",0]],[["sn","xAmp"],["i",0]],[["sn","xFrq"],["i",0]],[["sn","yAmp"],["i",0]],[["sn","yFrq"],["i",0]],[["sn","dragSpeed"],["i",0]],[["sn","stretchAmount"],["i",0]],[["sn","rdragStr"],["i",0]],[["sn","rot_frq"],["f",0.0]],[["sn","rLimitMin"],["i",-180]],[["sn","rLimitMax"],["i",180]],[["sn","should_rot_speed"],["f",0.01]],[["sn","should_rotate"],false],[["sn","mouse_delay"],["f",0.1]],[["sn","look_at_mouse_pos"],["i",0]],[["sn","look_at_mouse_pos_y"],["i",0]],[["sn","mouse_rotation"],["f",0.0]],[["sn","mouse_rotation_max"],["f",0.0]],[["sn","mouse_scale_x"],["f",0.0]],[["sn","mouse_scale_y"],["f",0.0]],[["sn","drag_snap"],["f",0.0]],[["sn","index_change"],["i",0]],[["sn","index_change_y"],["i",0]],[["sn","pos_x_min"],["i",0]],[["sn","pos_x_max"],["i",0]],[["sn","pos_y_min"],["i",0]],[["sn","pos_y_max"],["i",0]],[["sn","rot_min"],["i",0]],[["sn","rot_max"],["i",0]],[["sn","scale_x_min"],["i",0]],[["sn","scale_x_max"],["i",0]],[["sn","scale_y_min"],["i",0]],[["sn","scale_y_max"],["i",0]],[["sn","pos_swap_x"],false],[["sn","pos_swap_y"],false],[["sn","scale_swap_x"],false],[["sn","scale_swap_y"],false],[["sn","pos_invert_x"],false],[["sn","pos_invert_y"],false],[["sn","scale_invert_x"],false],[["sn","scale_invert_y"],false],[["sn","mo_xAmp"],["i",0]],[["sn","mo_xFrq"],["i",0]],[["sn","mo_yAmp"],["i",0]],[["sn","mo_yFrq"],["i",0]],[["sn","mo_dragSpeed"],["i",0]],[["sn","mo_stretchAmount"],["i",0]],[["sn","mo_rdragStr"],["i",0]],[["sn","mo_rot_frq"],["f",0.0]],[["sn","mo_rLimitMin"],["i",-180]],[["sn","mo_rLimitMax"],["i",180]],[["sn","mo_should_rot_speed"],["f",0.01]],[["sn","mo_should_rotate"],false],[["sn","mo_mouse_delay"],["f",0.1]],[["sn","mo_look_at_mouse_pos"],["i",0]],[["sn","mo_look_at_mouse_pos_y"],["i",0]],[["sn","mo_mouse_rotation"],["f",0.0]],[["sn","mo_mouse_rotation_max"],["f",0.0]],[["sn","mo_mouse_scale_x"],["f",0.0]],[["sn","mo_mouse_scale_y"],["f",0.0]],[["sn","mo_drag_snap"],["f",0.0]],[["sn","mo_index_change"],["i",0]],[["sn","mo_index_change_y"],["i",0]],[["sn","mo_pos_x_min"],["i",0]],[["sn","mo_pos_x_max"],["i",0]],[["sn","mo_pos_y_min"],["i",0]],[["sn","mo_pos_y_max"],["i",0]],[["sn","mo_rot_min"],["i",0]],[["sn","mo_rot_max"],["i",0]],[["sn","mo_scale_x_min"],["i",0]],[["sn","mo_scale_x_max"],["i",0]],[["sn","mo_scale_y_min"],["i",0]],[["sn","mo_scale_y_max"],["i",0]],[["sn","mo_pos_swap_x"],false],[["sn","mo_pos_swap_y"],false],[["sn","mo_scale_swap_x"],false],[["sn","mo_scale_swap_y"],false],[["sn","mo_pos_invert_x"],false],[["sn","mo_pos_invert_y"],false],[["sn","mo_scale_invert_x"],false],[["sn","mo_scale_invert_y"],false],[["sn","scream_xAmp"],["i",0]],[["sn","scream_xFrq"],["i",0]],[["sn","scream_yAmp"],["i",0]],[["sn","scream_yFrq"],["i",0]],[["sn","scream_dragSpeed"],["i",0]],[["sn","scream_stretchAmount"],["i",0]],[["sn","scream_rdragStr"],["i",0]],[["sn","scream_rot_frq"],["f",0.0]],[["sn","scream_rLimitMin"],["i",-180]],[["sn","scream_rLimitMax"],["i",180]],[["sn","scream_should_rot_speed"],["f",0.01]],[["sn","scream_should_rotate"],false],[["sn","scream_mouse_delay"],["f",0.1]],[["sn","scream_look_at_mouse_pos"],["i",0]],[["sn","scream_look_at_mouse_pos_y"],["i",0]],[["sn","scream_mouse_rotation"],["f",0.0]],[["sn","scream_mouse_rotation_max"],["f",0.0]],[["sn","scream_mouse_scale_x"],["f",0.0]],[["sn","scream_mouse_scale_y"],["f",0.0]],[["sn","scream_drag_snap"],["f",0.0]],[["sn","scream_index_change"],["i",0]],[["sn","scream_index_change_y"],["i",0]],[["sn","scream_mouse_pos_min"],["i",0]],[["sn","scream_mouse_pos_max"],["i",0]],[["sn","scream_mouse_pos_y_min"],["i",0]],[["sn","scream_mouse_pos_y_max"],["i",0]],[["sn","scream_pos_x_min"],["i",0]],[["sn","scream_pos_x_max"],["i",0]],[["sn","scream_pos_y_min"],["i",0]],[["sn","scream_pos_y_max"],["i",0]],[["sn","scream_rot_min"],["i",0]],[["sn","scream_rot_max"],["i",0]],[["sn","scream_scale_x_min"],["i",0]],[["sn","scream_scale_x_max"],["i",0]],[["sn","scream_scale_y_min"],["i",0]],[["sn","scream_scale_y_max"],["i",0]],[["sn","scream_pos_swap_x"],false],[["sn","scream_pos_swap_y"],false],[["sn","scream_scale_swap_x"],false],[["sn","scream_scale_swap_y"],false],[["sn","scream_pos_invert_x"],false],[["sn","scream_pos_invert_y"],false],[["sn","scream_scale_invert_x"],false],[["sn","scream_scale_invert_y"],false],[["sn","blend_mode"],["s","Normal"]],[["sn","visible"],true],[["sn","colored"],["Color",[1.0,1.0,1.0,1.0]]],[["sn","tint"],["Color",[1.0,1.0,1.0,1.0]]],[["sn","z_index"],["i",0]],[["sn","open_eyes"],true],[["sn","open_mouth"],false],[["sn","should_blink"],false],[["sn","should_talk"],false],[["sn","animation_speed"],["i",1]],[["sn","hframes"],["i",1]],[["sn","scale"],["Vector2",[1.0,1.0]]],[["sn","folder"],false],[["sn","position"],["Vector2",[0.0,0.0]]],[["sn","rotation"],["f",0.0]],[["sn","offset"],["Vector2",[0.0,0.0]]],[["sn","ignore_bounce"],false],[["sn","clip"],["i",0]],[["sn","fade"],false],[["sn","fade_asset"],false],[["sn","fade_speed"],["f",1.0]],[["sn","fade_speed_asset"],["f",1.0]],[["sn","physics"],true],[["sn","advanced_lipsync"],false],[["sn","should_reset"],false],[["sn","should_reset_state"],false],[["sn","one_shot"],false],[["sn","rainbow"],false],[["sn","rainbow_self"],false],[["sn","rainbow_speed"],["f",0.01]],[["sn","follow_wa_tip"],false],[["sn","tip_point"],["i",0]],[["sn","follow_wa_mini"],["i",-180]],[["sn","follow_wa_max"],["i",180]],[["sn","follow_mouse_velocity"],false],[["sn","static_obj"],false],[["sn","is_cycle"],false],[["sn","cycle"],["i",0]],[["sn","pause_movement"],false],[["sn","follow_type"],["i",15]],[["sn","follow_type2"],["i",15]],[["sn","follow_type3"],["i",15]],[["sn","snap_pos"],false],[["sn","snap_rot"],false],[["sn","snap_scale"],false],[["sn","follow_range"],true],[["sn","follow_strength"],["f",0.155]],[["sn","rotation_threshold"],["f",0.01]],[["sn","hidden_item"],false],[["sn","follow_eye"],["i",0]],[["sn","gaze_eye"],["i",0]],[["sn","style_eye"],["i",0]],[["sn","udp_pos"],["i",0]],[["sn","udp_rot"],["i",0]],[["sn","udp_scale"],["i",0]],[["sn","follow_mouth"],["i",0]],[["sn","chain_softness"],["i",5]],[["sn","chain_rot_min"],["f",-3.14]],[["sn","chain_rot_max"],["f",3.14]],[["sn","bone_length"],["i",50]],[["sn","mesh_phys_x"],["i",75]],[["sn","mesh_phys_y"],["i",75]],[["sn","use_object_pos"],false],[["sn","phys_eff"],["f",25.0]],[["sn","vframes"],["i",1]],[["sn","wiggle"],false],[["sn","wiggle_amp"],["i",0]],[["sn","wiggle_freq"],["i",0]],[["sn","wiggle_physics"],false],[["sn","wiggle_rot_offset"],["Vector2",[0.5,0.5]]],[["sn","follow_parent_effects"],false],[["sn","flip_sprite_h"],false],[["sn","flip_sprite_v"],false],[["sn","non_animated_sheet"],false],[["sn","animate_to_mouse"],false],[["sn","animate_to_mouse_speed"],["i",10]],[["sn","animate_to_mouse_track_pos"],true],[["sn","frame"],["i",0]]]]]]],[["s","sprite_name"],["s","Heart"]],[["s","sprite_id"],["f",4240216422.0]],[["s","parent_id"],["f",307662162.0]],[["s","sprite_type"],["s","Sprite2D"]],[["s","is_asset"],false],[["s","saved_event"],null],[["s","was_active_before"],true],[["s","should_disappear"],false],[["s","show_only"],false],[["s","saved_disappear"],["arr",[]]],[["s","hold_to_show"],false],[["s","is_collapsed"],false],[["s","is_premultiplied"],true],[["s","layer_color"],["Color",[0.0,0.0,0.0,1.0]]],[["s","image_id"],["i",0]],[["s","normal_id"],["i",0]],[["s","rotated"],["f",0.0]],[["s","flipped_h"],false],[["s","flipped_v"],false],[["s","rest_mode"],["i",1]],[["s","ik_target"],["i",-1]],[["s","updated_follow_movement"],true]]],"image":["dict",[[["sn","runtime_texture"],["bytes"]],[["sn","anim_texture"],null],[["sn","img_animated"],false],[["sn","is_apng"],false],[["sn","image_data"],null],[["sn","image_name"],["s","Back Hair Base"]],[["sn","trimmed"],true],[["sn","offset"],["Vector2",[-110.0,-969.0]]],[["sn","id"],["i",557928842]],[["sn","sprite_sheet"],false]]],"settings":["dict",[[["sn","sensitivity_limit"],["f",2.31]],[["sn","volume_limit"],["f",0.19]],[["sn","volume_delay"],["f",0.96]],[["sn","blink_speed"],["i",1]],[["sn","blink_chance"],["f",10.0]],[["sn","checkinput"],true],[["sn","bg_color"],["Color",[0.4117647111415863,0.4117647111415863,0.4117647111415863,1.0]]],[["sn","is_transparent"],true],[["sn","states"],["arr",[["dict",[[["sn","mouth_closed"],["i",0]],[["sn","mouth_open"],["i",0]],[["sn","current_mc_anim"],["s","Idle"]],[["sn","current_mo_anim"],["s","Idle"]],[["sn","should_squish"],false],[["sn","squish_amount"],["f",1.0]],[["sn","bounce_state"],false],[["sn","state_param_mo"],["dict",[[["sn","bounce_gravity"],["f",575.5]],[["sn","bounce_energy"],["f",250.0]],[["sn","xFrq"],["f",0.3]],[["sn","xAmp"],["f",5.0]],[["sn","yFrq"],["f",0.4]],[["sn","yAmp"],["f",5.0]]]]],[["sn","state_param_mc"],["dict",[[["sn","bounce_gravity"],["f",575.5]],[["sn","bounce_energy"],["f",250.0]],[["sn","xFrq"],["f",0.3]],[["sn","xAmp"],["f",5.0]],[["sn","yFrq"],["f",0.4]],[["sn","yAmp"],["f",5.0]]]]],[["sn","model_effects"],["dict",[[["sn","color_blindness_effect"],["i",0]],[["sn","effect_type"],["i",0]],[["sn","effect_size"],["f",3.2]],[["sn","effect_color"],["Color",[0.12030029296875,0.12596511840820312,0.2109375,1.0]]],[["sn","roll_speed"],["f",0.8]],[["sn","roll_size"],["f",15.0]],[["sn","aberration"],["f",0.03]]]]],[["sn","dim_color"],["Color",[1.0,1.0,1.0,1.0]]]]]]]],[["sn","light_states"],["arr",[["dict",[]],["dict",[]]]]],[["sn","darken"],false],[["sn","anti_alias"],true],[["sn","dim_color"],["Color",[0.4117647111415863,0.4117647111415863,0.4117647111415863,1.0]]],[["sn","auto_save"],false],[["sn","auto_save_timer"],["f",1.0]],[["sn","saved_inputs"],["arr",[null,null,null,null]]],[["sn","zoom"],["Vector2",[0.2896645963191986,0.2896645963191986]]],[["sn","pan"],["Vector2",[0.0,0.0]]],[["sn","should_delta"],true],[["sn","max_fps"],["i",60]],[["sn","monitor"],["i",9999]],[["sn","snap_out_of_bounds"],true],[["sn","cycles"],["arr",[]]],[["sn","trimmed"],false]]],"input":["arr",[["dict",[[["s","state_name"],["s","1"]],[["s","hot_key"],null]]]]],"version":["s","1.4.5"],"rootkeys":[["s","version"],["s","sprites_array"],["s","settings_dict"],["s","input_array"],["s","image_manager_data"]]};
+// ===== PNGTube Remix (.pngRemix) writer: Godot 4 binary Variant, same layout as Remix 1.4.5 =====
+const GDT={Vector2:[5,2],Rect2:[7,4],Vector3:[9,3],Color:[20,4],Vector2i:[6,2]};
+function gdEncode(root){
+  const parts=[];let size=0;
+  const push=u=>{parts.push(u);size+=u.length};
+  const u32=v=>{const b=new Uint8Array(4);new DataView(b.buffer).setUint32(0,v>>>0,true);push(b)};
+  const str=s=>{const e=new TextEncoder().encode(s);u32(e.length);push(e);const pad=(4-e.length%4)%4;if(pad)push(new Uint8Array(pad))};
+  const enc=t=>{
+    if(t===null||t===undefined){u32(0);return}
+    if(t===true||t===false){u32(1);u32(t?1:0);return}
+    const [k,v]=t;
+    switch(k){
+      case 'i':if(v>=-2147483648&&v<2147483648){u32(2);const b=new Uint8Array(4);new DataView(b.buffer).setInt32(0,v,true);push(b)}
+        else{u32(2|1<<16);const b=new Uint8Array(8);new DataView(b.buffer).setBigInt64(0,BigInt(Math.round(v)),true);push(b)}return;
+      case 'f':if(Math.fround(v)===v){u32(3);const b=new Uint8Array(4);new DataView(b.buffer).setFloat32(0,v,true);push(b)}
+        else{u32(3|1<<16);const b=new Uint8Array(8);new DataView(b.buffer).setFloat64(0,v,true);push(b)}return;
+      case 's':u32(4);str(v);return;
+      case 'sn':u32(21);str(v);return;
+      case 'bytes':u32(29);u32(v.length);push(v);{const pad=(4-v.length%4)%4;if(pad)push(new Uint8Array(pad))}return;
+      case 'arr':u32(28);u32(v.length);v.forEach(enc);return;
+      case 'dict':u32(27);u32(v.length);for(const [a,b] of v){enc(a);enc(b)}return;
+      default:{const g=GDT[k];if(!g)throw new Error('cannot write '+k);u32(g[0]);
+        const b=new Uint8Array(4*g[1]),dv=new DataView(b.buffer);v.forEach((x,i)=>k.endsWith('i')?dv.setInt32(i*4,x,true):dv.setFloat32(i*4,x,true));push(b)}
+    }
+  };
+  enc(root);
+  const head=new Uint8Array(4);new DataView(head.buffer).setUint32(0,size,true);
+  return new Blob([head,...parts],{type:'application/octet-stream'});
+}
+const clone=t=>JSON.parse(JSON.stringify(t));
+function dset(d,key,val){const e=d[1].find(([k])=>k&&k[1]===key);if(!e)throw new Error('no key '+key);e[1]=val}
+function dget(d,key){return d[1].find(([k])=>k&&k[1]===key)[1]}
+const F=x=>['f',x],I=x=>['i',Math.round(x)],V2=(x,y)=>['Vector2',[x,y]];
+function rid(used){let id;do{id=Math.floor(Math.random()*4e9)+1e8}while(used.has(id));used.add(id);return id}
+// nodes: [{key,name,parentKey,anchor:[x,y],center:[x,y],png?,folder?,state:{...overrides}}], anchor/center in world px
+function makeRemix(nodes){
+  const used=new Set(),byKey=new Map(nodes.map(n=>[n.key,n]));
+  // children of a clipping sprite keep z 0 so the clip still applies to them
+  for(const n of nodes)n.clipKids=!!(n.state&&n.state.clip);
+  for(const n of nodes){n.sid=rid(used);if(n.png)n.iid=rid(used)}
+  // abs depth order -> relative z (Godot z_index is relative to the parent)
+  const kids=new Map();for(const n of nodes){const p=byKey.get(n.parentKey)||null;n.p=p;if(!kids.has(p))kids.set(p,[]);kids.get(p).push(n)}
+  const order=[];const walk=p=>{for(const n of (kids.get(p)||[]).sort((a,b)=>a.abs-b.abs)){order.push(n);walk(n)}};walk(null);
+  const sprites=[],images=[];
+  for(const n of order){
+    const s=clone(REMIX_T.sprite),st=dget(s,'states')[1][0];
+    const C=n.center,A=n.anchor,PC=n.p?n.p.center:[0,0];
+    const ov=Object.assign({position:V2(A[0]-PC[0],A[1]-PC[1]),offset:V2(C[0]-A[0],C[1]-A[1]),z_index:I(n.p&&n.p.clipKids?0:n.abs-(n.p?n.p.abs:0))},n.state||{});
+    for(const [k,v] of Object.entries(ov))dset(st,k,v);
+    dset(s,'sprite_name',['s',n.name]);dset(s,'sprite_id',F(n.sid));dset(s,'parent_id',F(n.p?n.p.sid:0));
+    dset(s,'image_id',I(n.png?n.iid:0));
+    sprites.push(s);
+    if(n.png){const im=clone(REMIX_T.image);dset(im,'runtime_texture',['bytes',n.png]);dset(im,'image_name',['s',n.name]);
+      dset(im,'offset',V2(C[0],C[1]));dset(im,'id',I(n.iid));images.push(im)}
+  }
+  const vals={version:REMIX_T.version,sprites_array:['arr',sprites],settings_dict:REMIX_T.settings,input_array:REMIX_T.input,image_manager_data:['arr',images]};
+  return gdEncode(['dict',REMIX_T.rootkeys.map(k=>[k,vals[k[1]]])]);
+}
 
 // ===== Compositing =====
 const BLEND={'norm':'source-over','pass':'source-over','mul ':'multiply','scrn':'screen','over':'overlay','dark':'darken','lite':'lighten','div ':'color-dodge','idiv':'color-burn','hLit':'hard-light','sLit':'soft-light','diff':'difference','smud':'exclusion','hue ':'hue','sat ':'saturation','colr':'color','lum ':'luminosity','lddg':'lighter'};
@@ -473,15 +549,31 @@ function hasGroup(g){return g.children.some(c=>c.type==='group')}
 const isBaseName=(n,folder)=>{const a=String(n).trim().toLowerCase();return a==='base'||a===String(folder).trim().toLowerCase()};
 // a folder is a joint when it holds subfolders or a base layer (named "base" or like the folder)
 const isJoint=g=>g.type==='group'&&(hasGroup(g)||g.children.some(c=>!c.hidden&&isBaseName(c.name,g.name)));
-function collect(root,mode){
-  const parts=[];let jid=0;
+// Remix eye folder: holds a sclera layer. Its layers stay separate (sclera clips the pupil/iris).
+const EYE_ROLE={sclera:/(sclera|eye ?white|white of|putih ?mata)/i,pupil:/(pupil|iris|irish|bola ?mata|eyeball)/i,lash:/(lash|bulu ?mata)/i};
+function eyeRole(n){const t=n+' '+translateName(n);for(const [k,rx] of Object.entries(EYE_ROLE))if(rx.test(t))return k;return 'other'}
+const hasEye=g=>g.type==='group'&&g.children.some(c=>!c.hidden&&(isEyeFolder(c)||hasEye(c)));
+const isEyeFolder=g=>g.type==='group'&&g.children.some(c=>!c.hidden&&eyeRole(c.name)==='sclera');
+function collect(root,mode,remix){
+  const parts=[];let jid=0,fid=0;
   const walk=(list,path,joints)=>{
     for(let i=0;i<list.length;i++){
       const n=list[i];if(n.clip&&i>0)continue;
       const clips=[];for(let j=i+1;j<list.length&&list[j].clip;j++)clips.push(list[j]);
       if(n.hidden)continue;
+      if(remix&&isEyeFolder(n)){
+        const F={id:'F'+(++fid),name:n.name};const L=n.children;
+        for(let a=0;a<L.length;a++){const c=L[a];if(c.clip&&a>0)continue;
+          const cl=[];for(let b=a+1;b<L.length&&L[b].clip;b++)cl.push(L[b]);
+          if(c.hidden||(c.type==='layer'&&c.w*c.h<=0))continue;
+          const role=eyeRole(c.name);
+          // layers clipped onto the sclera become their own parts (the pupil/iris), everything else merges as usual
+          if(role==='sclera'){parts.push({node:c,clips:[],name:c.name,path:path.concat(n.name),joints,eyeFolder:F,eyeRole:'sclera'});
+            for(const x of cl)if(!x.hidden)parts.push({node:x,clips:[],name:x.name,path:path.concat(n.name),joints,eyeFolder:F,eyeRole:eyeRole(x.name)==='other'?'pupil':eyeRole(x.name),onSclera:true})}
+          else parts.push({node:c,clips:cl,name:c.name,path:path.concat(n.name),joints,eyeFolder:F,eyeRole:role})}
+        continue}
       if(mode==='rig'&&isJoint(n)){walk(n.children,path.concat(n.name),joints.concat({id:++jid,name:n.name}));continue}
-      const deeper=n.type==='group'&&(mode==='layer'||(mode==='deep'&&hasGroup(n)));
+      const deeper=n.type==='group'&&(mode==='layer'||(mode==='deep'&&hasGroup(n))||(remix&&hasEye(n)));
       if(deeper){walk(n.children,path.concat(n.name),joints);continue}
       if(n.type==='group'&&!n.children.length)continue;
       if(n.type==='layer'&&n.w*n.h<=0)continue;
@@ -581,7 +673,7 @@ async function load(file){
   busy=false;
 }
 async function build(){
-  const parts=collect(doc.root,$('#mode').value);
+  const remix=$('#target').value==='remix';const parts=collect(doc.root,$('#mode').value,remix);
   status('Building '+parts.length+' parts …');
   const prev=new Map(rows.map(r=>[r.key,r]));rows=[];
   const sc=+$('#size').value||1,OW=Math.max(1,Math.round(W*sc)),OH=Math.max(1,Math.round(H*sc));
@@ -591,25 +683,65 @@ async function build(){
     const p=parts[i];
     const cv=mk(),ctx=cv.getContext('2d');drawNode(p.node,p.clips.filter(c=>!c.hidden),ctx);
     const oc=sc<1?shrink(cv,OW,OH):cv;
-    const blob=await new Promise(r=>oc.toBlob(r,'image/png'));if(oc!==cv)free(oc);
+    let crop=null,blob;
+    if(remix){crop=trimBox(oc);const t=document.createElement('canvas');t.width=crop.w;t.height=crop.h;t.getContext('2d').drawImage(oc,-crop.x,-crop.y);
+      blob=await new Promise(r=>t.toBlob(r,'image/png'));free(t)}
+    else blob=await new Promise(r=>oc.toBlob(r,'image/png'));
+    if(oc!==cv)free(oc);
     const th=document.createElement('canvas');const s=Math.min(1,96/Math.max(W,H));th.width=Math.round(W*s);th.height=Math.round(H*s);
     th.getContext('2d').drawImage(cv,0,0,th.width,th.height);const geo=partGeo(cv);free(cv);
     const md=$('#mode').value;const base=(p.isBase&&p.name.trim().toLowerCase()==='base')?p.path[p.path.length-1]:(md==='layer'&&p.path.length)?p.path[p.path.length-1]+' - '+p.name:p.name;
     const g=guess(p.path.concat(p.name).join(' ')+' '+translateName(p.path.concat(p.name).join(' ')));
     const paper=/^(paper|kertas|用紙)$/i.test(p.name.trim());
     const key=p.path.concat(p.name).join('\u0001')+'\u0001'+i;
-    const row={key,geo,joints:p.joints,isBase:p.isBase,orig:base,name:nameFor(base),path:p.path,blob,thumb:th.toDataURL(),talk:g.talk,blink:g.blink,isMouth:g.isMouth,isEye:g.isEye,on:!paper,hidden:p.node.hidden};
+    const row={key,geo,crop,eyeFolder:p.eyeFolder||null,eyeRole:p.eyeRole||null,joints:p.joints,isBase:p.isBase,orig:base,name:nameFor(base),path:p.path,blob,thumb:th.toDataURL(),talk:g.talk,blink:g.blink,isMouth:g.isMouth,isEye:g.isEye,on:!paper,hidden:p.node.hidden};
     const old=prev.get(key);if(old&&old.orig===base)Object.assign(row,{name:old.name,edited:old.edited,talk:old.talk,blink:old.blink,on:old.on,kept:true,oldParent:old.parentKey,oldMotion:old.motion});
     rows.push(row);
     status('Building part '+(i+1)+' of '+total+' …');
     await new Promise(r=>setTimeout(r,0));
   }
-  if(!rows.some(r=>r.kept))pairUp(rows);
+  for(const r of rows)if(r.eyeFolder)r.blink=0;
+  if(!rows.some(r=>r.kept))pairUp(rows.filter(r=>!r.eyeFolder));
   rig();
   for(const r of rows)if(r.kept){r.parentKey=r.oldParent;r.motion=r.oldMotion}
   globalThis.__rows=rows;
   render();
   status(rows.length+' parts ready. Review the table below, then download.');
+}
+// exact opaque bounds of a canvas (for Remix, which stores trimmed images)
+function trimBox(c){const w=c.width,h=c.height,d=c.getContext('2d',{willReadFrequently:true}).getImageData(0,0,w,h).data;
+  let x0=w,y0=h,x1=-1,y1=-1;
+  for(let y=0;y<h;y++){const o=y*w*4;for(let x=0;x<w;x++)if(d[o+x*4+3]){if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y}}
+  if(x1<0)return {x:0,y:0,w:1,h:1};return {x:x0,y:y0,w:x1-x0+1,h:y1-y0+1}}
+// ---- Remix export ----
+async function remixFile(sel){
+  const sc=+$('#size').value||1,OW=Math.round(W*sc),OH=Math.round(H*sc),rigOn=$('#rig').checked;
+  const all=new Map(rows.map(r=>[r.key,r])),on=new Set(sel.map(r=>r.key)),folders=globalThis.__eyeFolders||new Map();
+  const used=new Set(sel.filter(r=>r.eyeFolder).map(r=>r.eyeFolder.id));
+  const resolve=k=>{let g=0;while(k&&g++<99){if(k[0]==='@'){const id=k.slice(1);if(used.has(id))return k;k=(folders.get(id)||{}).parentKey}
+    else{if(on.has(k))return k;k=(all.get(k)||{}).parentKey}}return null};
+  const world=pv=>[Math.floor((pv[0]+.5)*sc)-OW/2,Math.floor((pv[1]+.5)*sc)-OH/2];
+  const nodes=[];const idx=new Map(rows.map((r,i)=>[r.key,i]));
+  for(const r of sel){
+    const c=r.crop,center=[c.x+c.w/2-OW/2,c.y+c.h/2-OH/2];
+    let pk=r.eyeFolder?resolve(r.parentKey):(rigOn?resolve(r.parentKey):null);
+    const st={},sign=r.side===-1?-1:1;
+    if(r.talk){st.should_talk=true;if(r.talk===2)st.open_mouth=true}
+    if(r.blink){st.should_blink=true;if(r.blink===2)st.open_eyes=false}
+    if(rigOn&&!r.eyeFolder){if(r.motion==='light')st.rdragStr=I(2*sign);if(r.motion==='sway')st.rdragStr=I(4*sign);
+      if(r.isMainHead){st.follow_type2=I(0);st.rot_min=F(0.1);st.rot_max=F(-0.1)}}
+    if(r.eyeRole==='sclera')st.clip=I(2);
+    if(r.eyeRole==='pupil'){const s2=sel.find(x=>x.eyeFolder&&x.eyeFolder.id===r.eyeFolder.id&&x.eyeRole==='sclera')||r;
+      const mx=Math.max(2,Math.round(s2.crop.w*.06)),my=Math.max(2,Math.round(s2.crop.h*.09));
+      Object.assign(st,{follow_type:I(0),pos_x_min:F(-mx),pos_x_max:F(mx),pos_y_min:F(-my),pos_y_max:F(my)})}
+    nodes.push({key:r.key,name:r.name,parentKey:pk,anchor:world(pivotOf(r,all)),center,png:new Uint8Array(await r.blob.arrayBuffer()),state:st,ord:idx.get(r.key)});
+  }
+  for(const id of used){const F=folders.get(id),kids=nodes.filter(n=>{const r=all.get(n.key);return r.eyeFolder&&r.eyeFolder.id===id});
+    const sclera=kids.find(n=>all.get(n.key).eyeRole==='sclera')||kids[0];
+    nodes.push({key:'@'+id,name:F.name,parentKey:rigOn?resolve(F.parentKey):null,anchor:sclera.center,center:sclera.center,
+      state:{folder:true,should_blink:true},ord:Math.min(...kids.map(n=>n.ord))-.5})}
+  nodes.sort((a,b)=>a.ord-b.ord).forEach((n,i)=>n.abs=i);
+  return makeRemix(nodes);
 }
 function countText(){const on=rows.filter(r=>r.on),b=on.reduce((a,r)=>a+r.blob.size,0);
   return on.length+' of '+rows.length+' parts selected · PNGs ≈ '+(b/1048576).toFixed(1)+' MB'}
@@ -623,8 +755,8 @@ function render(){
     <small>${r.name!==r.orig?'From: '+esc(r.orig)+(r.path.length?' · ':''):''}${esc(r.path.join(' › '))}</small></td>
   <td><select data-i="${i}" data-k="talk" aria-label="Mouth"><option value="0">Always</option><option value="1">When silent</option><option value="2">When talking</option></select></td>
   <td><select data-i="${i}" data-k="blink" aria-label="Eyes"><option value="0">Always</option><option value="1">When eyes open</option><option value="2">When blinking</option></select></td>
-  <td><select data-i="${i}" data-k="parentKey" aria-label="Parent"><option value="">None</option>${order.filter(j=>j!==i).map(j=>`<option value="${esc(rows[j].key)}">${esc(rows[j].name)}</option>`).join('')}</select></td>
-  <td><select data-i="${i}" data-k="motion" aria-label="Motion"><option value="rigid">Rigid</option><option value="light">Light sway</option><option value="sway">Sway</option><option value="breath">Breathing</option></select></td></tr>`}).join('');
+  ${r.eyeFolder?`<td><small class="fixed">${r.eyeRole==='pupil'?'Sclera · follows mouse':'Eye folder “'+esc(r.eyeFolder.name)+'”'+(r.eyeRole==='sclera'?' · clips pupil':'')}</small></td>`:`<td><select data-i="${i}" data-k="parentKey" aria-label="Parent"><option value="">None</option>${order.filter(j=>j!==i).map(j=>`<option value="${esc(rows[j].key)}">${esc(rows[j].name)}</option>`).join('')}</select></td>`}
+  <td><select data-i="${i}" data-k="motion" aria-label="Motion"><option value="rigid">Rigid</option><option value="light">Light sway</option><option value="sway">Sway</option><option value="breath">Breathing (PNGTuber+)</option></select></td></tr>`}).join('');
   for(const s of document.querySelectorAll('#list select'))s.value=rows[s.dataset.i][s.dataset.k]??'';
   $('#out').hidden=!rows.length;
   $('#count').textContent=countText();
@@ -639,6 +771,10 @@ $('#list').addEventListener('change',e=>{const t=e.target,i=t.dataset.i,k=t.data
     r.parentKey=v}
   else if(k==='motion')r.motion=t.value;else r[k]=+t.value});
 $('#rig').addEventListener('change',()=>{rig();render()});
+$('#target').addEventListener('change',()=>{targetUI();if(doc&&!busy){busy=true;build().finally(()=>busy=false)}});
+function targetUI(){const rx=$('#target').value==='remix';$('#zipAll').textContent=rx?'Download .pngRemix':'Download ZIP for PNGTuber+';
+  $('#afterPT').hidden=rx;$('#afterRX').hidden=!rx}
+targetUI();
 function rig(){if($('#rig').checked)autoRig(rows,$('#mode').value==='rig');else for(const r of rows){r.parentKey=null;r.motion='rigid';r.pivot=null}}
 $('#tr').addEventListener('change',()=>{for(const r of rows)if(!r.edited)r.name=nameFor(r.orig);render()});
 $('#mode').addEventListener('change',()=>{if(doc&&!busy){rows=[];busy=true;build().finally(()=>busy=false)}});
@@ -655,6 +791,8 @@ async function finalRows(){
 }
 function dl(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.append(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000)}
 $('#zipAll').addEventListener('click',async()=>{
+  if($('#target').value==='remix'){const model=safe($('#model').value);const sel=rows.filter(r=>r.on);if(!sel.length)return status('No parts selected.');
+    status('Creating .pngRemix …');dl(await remixFile(sel),model+'.pngRemix');status('Done. '+model+'.pngRemix holds '+sel.length+' parts.');return}
   const model=safe($('#model').value);const fr=await finalRows();if(!fr.length)return status('No parts selected.');
   status('Creating ZIP …');
   const files=fr.map(r=>({name:model+'/'+r.file,data:r.png}));

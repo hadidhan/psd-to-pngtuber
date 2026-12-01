@@ -1,4 +1,4 @@
-# PSD to PNGTuber+
+# PSD to PNGTuber+ / PNGTube Remix
 
 Turn a layered Clip Studio Paint PSD into full-canvas PNG parts and a ready-to-load PNGTuber Plus `.save` avatar, in one step. Runs entirely in the browser; nothing is uploaded.
 
@@ -35,6 +35,13 @@ Choose **One part = Folder structure = parents** to build the parenting from you
 - Parts outside every folder fall back to the name rules. Layer order (front/back) is not changed.
 
 Anchors always sit on the part's own opaque pixels, also after resizing.
+
+## PNGTube Remix
+Pick **Export for: PNGTube Remix** to get a `.pngRemix` (Remix 1.4.5 format, images embedded and trimmed) with the same parenting and anchors, plus:
+- **Eye folders**: a folder holding `Sclera`, `Pupil` or `Iris` (clipped onto the sclera in CSP or not) and `Eyelash` becomes a Remix folder that blinks; the sclera clips its children and the pupil/iris follows the mouse within the sclera.
+- **Closed eyes / mouth**: from the Eyes and Mouth columns (blink, talk, open mouth).
+- **Head** turns slightly toward the mouse; hair, tail and accessories get rotational drag.
+Folders that contain an eye folder are always opened so the eye parts stay separate.
 
 ## Output size
 Use **Output size** to export smaller PNGs (75%, 50%, 37.5%, 25% of the canvas) when the files are too heavy. Downscaling is done in steps for clean edges, and the total PNG size is shown next to the part count.

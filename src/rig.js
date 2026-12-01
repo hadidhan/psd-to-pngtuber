@@ -67,8 +67,15 @@ function classify(r){
   return {cat:'other',side};
 }
 function autoRig(rows,folderMode){
-  const P=rows.filter(r=>r.geo&&r.geo.n);
-  for(const r of rows){Object.assign(r,classify(r));r.parentKey=null;r.motion='rigid';r.pivot=null}
+  for(const r of rows){Object.assign(r,classify(r));r.parentKey=null;r.motion='rigid';r.pivot=null;r.isMainHead=false}
+  // Remix eye folders: fixed inner structure (sclera clips the pupil), anchors at each part's own centre
+  const folders=new Map();
+  for(const r of rows)if(r.eyeFolder){const F=r.eyeFolder;if(!folders.has(F.id))folders.set(F.id,{...F,parentKey:null,joints:r.joints||[]});
+    if(r.geo&&r.geo.n)r.pivot=attach(r.geo,r.geo.cx,r.geo.cy,null)}
+  for(const r of rows)if(r.eyeFolder){const sc=rows.find(x=>x.eyeFolder&&x.eyeFolder.id===r.eyeFolder.id&&x.eyeRole==='sclera');
+    r.parentKey=r.eyeRole==='pupil'&&sc?sc.key:'@'+r.eyeFolder.id}
+  globalThis.__eyeFolders=folders;
+  const P=rows.filter(r=>r.geo&&r.geo.n&&!r.eyeFolder);
   if(!P.length)return;
   const area=r=>r.geo&&r.geo.n?r.geo.n:0,big=a=>a.slice().sort((x,y)=>area(y)-area(x))[0];
   const of=c=>P.filter(r=>r.cat===c);
@@ -108,11 +115,14 @@ function autoRig(rows,folderMode){
       parent.set(r,p||null);if(!p)tops.push(r);
     }
     if(tops.length)root=big(tops);
+    for(const F of folders.values())F.parentKey=(baseUp(F.joints)||{}).key||null;
     // parts outside every folder fall back to the name rules
     for(const r of P)if(parent.get(r)===undefined)parent.set(r,r===root?null:nameParent(r));
     for(const r of tops)if(r!==root&&parent.get(r)===null&&r.cat!=='bg')parent.set(r,root);
   } else for(const r of P)parent.set(r,nameParent(r));
   for(const r of P){const p=parent.get(r);r.parentKey=p?p.key:null}
+  for(const F of folders.values())if(!F.parentKey)F.parentKey=((head&&head!==root?head:root)||{}).key||null;
+  if(head)head.isMainHead=true;
   const hasKids=new Set(P.map(r=>r.parentKey).filter(Boolean));
   // ---- anchors + motion (parents first, so a child can aim at its parent's joint) ----
   const depth=r=>{let d=0,q=byKey.get(r.parentKey);while(q&&d<99){d++;q=byKey.get(q.parentKey)}return d};
