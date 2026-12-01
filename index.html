@@ -698,7 +698,7 @@ function note(t){const li=document.createElement('li');li.textContent=t;$('#note
 function status(t){$('#status').textContent=t}
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 async function load(file){
-  if(busy)return;busy=true;$('#notes').innerHTML='';$('#notes').hidden=true;warned.clear();
+  if(busy)return;busy=true;lock(true);$('#notes').innerHTML='';$('#notes').hidden=true;warned.clear();
   try{
     status('Reading '+file.name+' …');
     const buf=await file.arrayBuffer();
@@ -708,7 +708,7 @@ async function load(file){
     $('#meta').textContent=doc.W+' × '+doc.H+' px · '+doc.layerCount+(doc.layerCount===1?' layer used':' layers used')+(doc.skipped?' · '+doc.skipped+(doc.skipped===1?' hidden layer/folder skipped':' hidden layers/folders skipped'):'');
     await build();
   }catch(e){console.error(e);status('Failed: '+e.message);}
-  busy=false;
+  busy=false;lock(false);
 }
 async function build(){
   const remix=$('#target').value==='remix';const parts=collect(doc.root,$('#mode').value,remix);
@@ -765,7 +765,8 @@ async function remixFile(sel){
   const nodes=[];const idx=new Map(rows.map((r,i)=>[r.key,i]));
   const head=rigOn?sel.find(r=>r.isMainHead):null,hw=head?head.crop.w:0,hh=head?head.crop.h:0;
   for(const r of sel){
-    const c=r.crop,center=[c.x+c.w/2-OW/2,c.y+c.h/2-OH/2];
+    const c=r.crop;if(!c)throw new Error('parts were built for PNGTuber+; switch Export for again and wait for the build to finish');
+    const center=[c.x+c.w/2-OW/2,c.y+c.h/2-OH/2];
     let pk=r.eyeFolder?resolve(r.parentKey):(rigOn?resolve(r.parentKey):null);
     const st={},sign=r.side===-1?-1:1;
     if(r.talk){st.should_talk=true;if(r.talk===2)st.open_mouth=true}
@@ -784,7 +785,7 @@ async function remixFile(sel){
       Object.assign(st,{follow_type:I(0),pos_x_min:F(-mx),pos_x_max:F(mx),pos_y_min:F(-my),pos_y_max:F(my)})}
     nodes.push({key:r.key,name:r.name,parentKey:pk,anchor:world(pivotOf(r,all)),center,png:new Uint8Array(await r.blob.arrayBuffer()),state:st,ord:idx.get(r.key)});
   }
-  for(const id of used){const Fd=folders.get(id),kids=nodes.filter(n=>{const r=all.get(n.key);return r.eyeFolder&&r.eyeFolder.id===id});
+  for(const id of used){const Fd=folders.get(id),kids=nodes.filter(n=>{const r=all.get(n.key);return r.eyeFolder&&r.eyeFolder.id===id});if(!kids.length)continue;
     const sclera=kids.find(n=>all.get(n.key).eyeRole==='sclera')||kids[0];
     nodes.push({key:'@'+id,name:Fd.name,parentKey:rigOn?resolve(Fd.parentKey):null,anchor:sclera.center,center:sclera.center,
       state:Object.assign({folder:true,should_blink:true},head&&Fd.parentKey===head.key?{follow_type:I(0),pos_x_min:F(-Math.max(1,Math.round(hw*.02))),pos_x_max:F(Math.max(1,Math.round(hw*.02))),pos_y_min:F(-Math.max(1,Math.round(hh*.014))),pos_y_max:F(Math.max(1,Math.round(hh*.014)))}:{}),ord:Math.min(...kids.map(n=>n.ord))-.5})}
@@ -819,7 +820,11 @@ $('#list').addEventListener('change',e=>{const t=e.target,i=t.dataset.i,k=t.data
     r.parentKey=v}
   else if(k==='motion')r.motion=t.value;else r[k]=+t.value});
 $('#rig').addEventListener('change',()=>{rig();render()});
-$('#target').addEventListener('change',()=>{targetUI();if(doc&&!busy){busy=true;build().finally(()=>busy=false)}});
+let again=false;
+function rebuild(reset){if(!doc)return;if(reset)rows=[];if(busy){again=true;return}
+  busy=true;lock(true);build().catch(e=>{console.error(e);status('Failed: '+e.message)}).finally(()=>{busy=false;lock(false);if(again){again=false;rebuild()}})}
+function lock(on){for(const id of ['zipAll','zipPng'])$('#'+id).disabled=on}
+$('#target').addEventListener('change',()=>{targetUI();rebuild()});
 function targetUI(){const rx=$('#target').value==='remix';$('#zipAll').textContent=rx?'Download .pngRemix':'Download ZIP for PNGTuber+';
   $('#afterPT').hidden=rx;$('#afterRX').hidden=!rx}
 try{for(const id of ['mode','target']){const v=localStorage.getItem('p2p_'+id);if(v&&[...$('#'+id).options].some(o=>o.value===v))$('#'+id).value=v;
@@ -827,8 +832,8 @@ try{for(const id of ['mode','target']){const v=localStorage.getItem('p2p_'+id);i
 targetUI();
 function rig(){if($('#rig').checked)autoRig(rows,$('#mode').value==='rig');else for(const r of rows){r.parentKey=null;r.motion='rigid';r.pivot=null}}
 $('#tr').addEventListener('change',()=>{for(const r of rows)if(!r.edited)r.name=nameFor(r.orig);render()});
-$('#mode').addEventListener('change',()=>{if(doc&&!busy){rows=[];busy=true;build().finally(()=>busy=false)}});
-$('#size').addEventListener('change',()=>{if(doc&&!busy){busy=true;build().finally(()=>busy=false)}});
+$('#mode').addEventListener('change',()=>rebuild(true));
+$('#size').addEventListener('change',()=>rebuild());
 function sizeOptions(){const sel=$('#size'),cur=sel.value||'1';
   sel.innerHTML=[1,.75,.5,.375,.25].map(f=>`<option value="${f}">${+(f*100).toFixed(1)}% · ${Math.round(W*f)} × ${Math.round(H*f)} px</option>`).join('');
   sel.value=cur;if(!sel.value)sel.value='1'}
@@ -840,7 +845,11 @@ async function finalRows(){
   return out;
 }
 function dl(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.append(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000)}
-$('#zipAll').addEventListener('click',async()=>{
+$('#zipAll').addEventListener('click',()=>guard(exportMain));
+$('#zipPng').addEventListener('click',()=>guard(exportPng));
+async function guard(fn){if(busy)return status('Still building the parts, try again in a moment.');
+  busy=true;lock(true);try{await fn()}catch(e){console.error(e);status('Download failed: '+(e&&e.message||e)+' — please send this message to get it fixed.')}finally{busy=false;lock(false)}}
+async function exportMain(){
   if($('#target').value==='remix'){const model=safe($('#model').value);const sel=rows.filter(r=>r.on);if(!sel.length)return status('No parts selected.');
     status('Creating .pngRemix …');dl(await remixFile(sel),model+'.pngRemix');status('Done. '+model+'.pngRemix holds '+sel.length+' parts.');return}
   const model=safe($('#model').value);const fr=await finalRows();if(!fr.length)return status('No parts selected.');
@@ -848,11 +857,11 @@ $('#zipAll').addEventListener('click',async()=>{
   const files=fr.map(r=>({name:model+'/'+r.file,data:r.png}));
   files.push({name:model+'.save',data:new TextEncoder().encode(makeSave(fr,model))});
   dl(zip(files),model+'_PNGTuberPlus.zip');status('Done. The ZIP contains '+fr.length+' PNGs + '+model+'.save.');
-});
-$('#zipPng').addEventListener('click',async()=>{
+}
+async function exportPng(){
   const model=safe($('#model').value);const fr=await finalRows();if(!fr.length)return;
   dl(zip(fr.map(r=>({name:model+'/'+r.file,data:r.png}))),model+'_PNG.zip');status('Done. The ZIP contains '+fr.length+' PNGs.');
-});
+}
 const drop=$('#drop');
 $('#file').addEventListener('change',e=>{if(e.target.files[0])load(e.target.files[0])});
 ['dragenter','dragover'].forEach(t=>drop.addEventListener(t,e=>{e.preventDefault();drop.classList.add('hot')}));
