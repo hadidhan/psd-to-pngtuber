@@ -285,9 +285,9 @@ async function remixFile(sel){
       Object.assign(st,{follow_type:I(0),pos_x_min:F(-mx),pos_x_max:F(mx),pos_y_min:F(-my),pos_y_max:F(my)})}
     nodes.push({key:r.key,name:r.name,parentKey:pk,anchor:world(pivotOf(r,all)),center,png:new Uint8Array(await r.blob.arrayBuffer()),state:st,ord:idx.get(r.key)});
   }
-  for(const id of used){const Fd=folders.get(id),kids=nodes.filter(n=>{const r=all.get(n.key);return r.eyeFolder&&r.eyeFolder.id===id});if(!kids.length)continue;
+  for(const id of used){const Fd=folders.get(id),kids=nodes.filter(n=>{const r=all.get(n.key);return r&&r.eyeFolder&&r.eyeFolder.id===id});if(!kids.length)continue;
     const sclera=kids.find(n=>all.get(n.key).eyeRole==='sclera')||kids[0];
-    nodes.push({key:'@'+id,name:Fd.name,parentKey:rigOn?resolve(Fd.parentKey):null,anchor:sclera.center,center:sclera.center,
+    nodes.push({key:'@'+id,name:nameFor(Fd.name),parentKey:rigOn?resolve(Fd.parentKey):null,anchor:sclera.center,center:sclera.center,
       state:Object.assign({folder:true,should_blink:true},head&&Fd.parentKey===head.key?{follow_type:I(0),pos_x_min:F(-Math.max(1,Math.round(hw*.02))),pos_x_max:F(Math.max(1,Math.round(hw*.02))),pos_y_min:F(-Math.max(1,Math.round(hh*.014))),pos_y_max:F(Math.max(1,Math.round(hh*.014)))}:{}),ord:Math.min(...kids.map(n=>n.ord))-.5})}
   nodes.sort((a,b)=>a.ord-b.ord).forEach((n,i)=>n.abs=i);
   return makeRemix(nodes);
