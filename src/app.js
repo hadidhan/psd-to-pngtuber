@@ -55,6 +55,40 @@ const EYE_ROLE={sclera:/(sclera|eye ?white|white of|putih ?mata)/i,pupil:/(pupil
 function eyeRole(n){const t=n+' '+translateName(n);for(const [k,rx] of Object.entries(EYE_ROLE))if(rx.test(t))return k;return 'other'}
 const hasEye=g=>g.type==='group'&&g.children.some(c=>!c.hidden&&(isEyeFolder(c)||hasEye(c)));
 const isEyeFolder=g=>g.type==='group'&&g.children.some(c=>!c.hidden&&eyeRole(c.name)==='sclera');
+// ---- leaf folders: one part (lineart + colour + shading) or several parts (Tail Left + Tail Right)? ----
+const STEP=/^\s*(line ?art|lines?|outline|colou?rs?|warna|base ?colou?r|flats?|shad(e|ing|ow)s?|bayangan|bayang|arsiran|highlights?|hl|light(ing)?|cahaya|glow|render|sketch|sketsa|textures?|tekstur|(layer|lapisan|レイヤー|folder|フォルダー|group|grup)\s*\d*|\d+)(\s*(copy|salin|\d+))*\s*$/i;
+const isStep=n=>STEP.test(n)||STEP.test(translateName(n));
+function nodeBox(n){if(n.type==='layer')return n.w*n.h>0?[n.left,n.top,n.left+n.w,n.top+n.h]:null;
+  let b=null;for(const c of n.children){if(c.hidden)continue;const x=nodeBox(c);if(!x)continue;b=b?[Math.min(b[0],x[0]),Math.min(b[1],x[1]),Math.max(b[2],x[2]),Math.max(b[3],x[3])]:x}return b}
+function units(g){const L=g.children,out=[];for(let i=0;i<L.length;i++){const c=L[i];if(c.clip&&i>0)continue;
+  const u=[c];for(let j=i+1;j<L.length&&L[j].clip;j++)u.push(L[j]);if(!c.hidden)out.push(u)}return out}
+function shouldSplit(g){
+  if(/\[merge\]/i.test(g.name))return false;if(/\[split\]/i.test(g.name))return true;
+  const us=units(g);
+  return us.filter(u=>!isStep(u[0].name)).length>=2||clusters(us).length>=2;
+}
+// unnamed layers ("Layer 1", "Layer 2"…): layers that overlap belong together, separate shapes are separate parts
+function clusters(us){
+  const bx=us.map(u=>nodeBox(u[0])),par=us.map((_,i)=>i),f=i=>par[i]===i?i:(par[i]=f(par[i]));
+  for(let i=0;i<us.length;i++)for(let j=i+1;j<us.length;j++){const a=bx[i],b=bx[j];if(!a||!b)continue;
+    const o=Math.max(0,Math.min(a[2],b[2])-Math.max(a[0],b[0]))*Math.max(0,Math.min(a[3],b[3])-Math.max(a[1],b[1]));
+    const m=Math.min((a[2]-a[0])*(a[3]-a[1]),(b[2]-b[0])*(b[3]-b[1]));if(o>m*.2)par[f(i)]=f(j)}
+  const g=new Map();us.forEach((u,i)=>{const r=f(i);if(!g.has(r))g.set(r,[]);g.get(r).push(u)});return [...g.values()];
+}
+// named units become parts; drawing-step units (lineart, colour…) join the named unit they overlap most
+function splitFolder(g){
+  const us=units(g),order0=new Map(us.map((u,i)=>[u,i]));
+  if(us.filter(u=>!isStep(u[0].name)).length<2)  // all unnamed: one part per overlapping cluster
+    return clusters(us).map((cl,k)=>{cl.sort((a,b)=>order0.get(a)-order0.get(b));return {type:'group',name:g.name+' '+(k+1),children:cl.flat(),opacity:1,blend:'pass',hidden:false,_first:order0.get(cl[0])}}).sort((a,b)=>a._first-b._first);
+  const named=us.filter(u=>!isStep(u[0].name)),groups=new Map(named.map(u=>[u,[u]]));
+  const ov=(a,b)=>a&&b?Math.max(0,Math.min(a[2],b[2])-Math.max(a[0],b[0]))*Math.max(0,Math.min(a[3],b[3])-Math.max(a[1],b[1])):0;
+  for(const u of us){if(!isStep(u[0].name))continue;const bx=nodeBox(u[0]);let best=null,bv=0;
+    for(const n of named){const v=ov(bx,nodeBox(n[0]));if(v>bv){bv=v;best=n}}
+    if(best)groups.get(best).push(u);else groups.set(u,[u])}
+  const order=new Map(us.map((u,i)=>[u,i]));
+  return [...groups.entries()].map(([lead,list])=>{list.sort((a,b)=>order.get(a)-order.get(b));
+    return {type:'group',name:lead[0].name,children:list.flat(),opacity:1,blend:'pass',hidden:false,_first:order.get(list[0])}}).sort((a,b)=>a._first-b._first);
+}
 function collect(root,mode,remix){
   const parts=[];let jid=0,fid=0;
   const walk=(list,path,joints)=>{
@@ -78,6 +112,9 @@ function collect(root,mode,remix){
       if(deeper){walk(n.children,path.concat(n.name),joints);continue}
       if(n.type==='group'&&!n.children.length)continue;
       if(n.type==='layer'&&n.w*n.h<=0)continue;
+      if((mode==='rig'||mode==='deep')&&n.type==='group'&&!hasGroup(n)&&shouldSplit(n)){
+        for(const u of splitFolder(n))parts.push({node:u,clips:[],name:u.name,path:path.concat(n.name.replace(/\s*\[(split|merge)\]\s*/ig,' ').trim()),joints,isBase:false});
+        continue}
       const J=joints[joints.length-1];
       parts.push({node:n,clips,name:n.name,path,joints,isBase:!!J&&isBaseName(n.name,J.name)});
     }
@@ -210,7 +247,7 @@ async function build(){
   for(const r of rows)if(r.kept){r.parentKey=r.oldParent;r.motion=r.oldMotion}
   globalThis.__rows=rows;
   render();
-  status(rows.length+' parts ready. Review the table below, then download.');
+  status(rows.length+' parts ready (layers that belong together, like lineart and colour, are combined). Review the table below, then download.');
 }
 // exact opaque bounds of a canvas (for Remix, which stores trimmed images)
 function trimBox(c){const w=c.width,h=c.height,d=c.getContext('2d',{willReadFrequently:true}).getImageData(0,0,w,h).data;

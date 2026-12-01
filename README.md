@@ -30,7 +30,9 @@ Every parent and motion can be changed in the table before downloading.
 ### Folder structure = parents
 **One part = Folder structure = parents** (the default) to build the parenting from your PSD folders instead of guessing from names:
 - A folder that contains subfolders, or a layer named `base` or named like the folder itself, is a **joint**. That layer is the joint's base sprite; everything else in the folder becomes its child, and the base hangs from the base of the folder above.
-- A folder with no subfolders and no base layer is merged into one part (lineart, colour and shading stay together).
+- A folder with no subfolders and no base layer is merged into one part when its layers are drawing steps (lineart, colour, shading, highlight, "Layer 1"…).
+- It is split when it holds two or more named parts (`Tail L`, `Tail R`): each named layer becomes a part and the drawing-step layers join the named layer they overlap. Unnamed layers that do not overlap (two separate shapes) are split too.
+- Force it with `[merge]` or `[split]` in the folder name.
 - A folder without a base layer is just a group: its parts (e.g. Left and Right) stay separate and hang from the nearest base above.
 - Parts outside every folder fall back to the name rules. Layer order (front/back) is not changed.
 
