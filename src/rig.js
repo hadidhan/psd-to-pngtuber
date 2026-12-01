@@ -102,23 +102,24 @@ function autoRig(rows,folderMode){
   };
   const parent=new Map();
   if(folderMode){
-    // base of each joint folder: the layer named "base" or like the folder; otherwise the largest part in it
+    // base of each joint folder: the layer named "base" or like the folder.
+    // A folder without a base is only a group (e.g. "Ears" holding Left and Right): its parts hang from the base above it.
     const baseOf=new Map();
     for(const r of P)if(r.joints&&r.joints.length){const J=r.joints[r.joints.length-1];if(r.isBase&&!baseOf.has(J.id))baseOf.set(J.id,r)}
-    for(const r of P)if(r.joints&&r.joints.length){const J=r.joints[r.joints.length-1];const cur=baseOf.get(J.id);if(!cur||(!cur.isBase&&area(r)>area(cur)))baseOf.set(J.id,r)}
     const baseUp=(joints,skipSelf)=>{for(let i=joints.length-1;i>=0;i--){const b=baseOf.get(joints[i].id);if(b&&b!==skipSelf)return b}return null};
     const tops=[];
     for(const r of P){
       if(!r.joints||!r.joints.length){parent.set(r,undefined);continue}
       const J=r.joints[r.joints.length-1],mine=baseOf.get(J.id);
-      const p=mine===r?baseUp(r.joints.slice(0,-1)):mine;
+      const p=mine===r?baseUp(r.joints.slice(0,-1)):(mine||baseUp(r.joints.slice(0,-1)));
       parent.set(r,p||null);if(!p)tops.push(r);
     }
     if(tops.length)root=big(tops);
     for(const F of folders.values())F.parentKey=(baseUp(F.joints)||{}).key||null;
     // parts outside every folder fall back to the name rules
     for(const r of P)if(parent.get(r)===undefined)parent.set(r,r===root?null:nameParent(r));
-    for(const r of tops)if(r!==root&&parent.get(r)===null&&r.cat!=='bg')parent.set(r,root);
+    // parts with no base anywhere above them use the name rules too (head parts to the head, the rest to the body)
+    for(const r of tops)if(r!==root&&parent.get(r)===null&&r.cat!=='bg')parent.set(r,nameParent(r)||root);
   } else for(const r of P)parent.set(r,nameParent(r));
   for(const r of P){const p=parent.get(r);r.parentKey=p?p.key:null}
   for(const F of folders.values())if(!F.parentKey)F.parentKey=((head&&head!==root?head:root)||{}).key||null;

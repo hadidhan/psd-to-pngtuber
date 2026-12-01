@@ -28,10 +28,10 @@ With **Auto-rig** on, the `.save` is pre-rigged from layer names and shapes:
 Every parent and motion can be changed in the table before downloading.
 
 ### Folder structure = parents
-Choose **One part = Folder structure = parents** to build the parenting from your PSD folders instead of guessing from names:
+**One part = Folder structure = parents** (the default) to build the parenting from your PSD folders instead of guessing from names:
 - A folder that contains subfolders, or a layer named `base` or named like the folder itself, is a **joint**. That layer is the joint's base sprite; everything else in the folder becomes its child, and the base hangs from the base of the folder above.
 - A folder with no subfolders and no base layer is merged into one part (lineart, colour and shading stay together).
-- No base layer? The largest part in the folder is used.
+- A folder without a base layer is just a group: its parts (e.g. Left and Right) stay separate and hang from the nearest base above.
 - Parts outside every folder fall back to the name rules. Layer order (front/back) is not changed.
 
 Anchors always sit on the part's own opaque pixels, also after resizing.

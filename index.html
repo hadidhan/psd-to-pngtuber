@@ -47,7 +47,7 @@ code{background:light-dark(#f1ecdd,#2d2920);padding:1px 5px;border-radius:4px;ov
 <li>In Clip Studio Paint, <b>make every layer you want to use visible</b>, including closed eyes and open mouth. Hidden layers and folders are skipped.</li>
 <li>Save with <b>File › Save duplicate › .psd</b>. Do not use Export (Single Layer), which flattens the image.</li>
 <li>Drop the PSD into the box below.</li>
-<li>Optional: to set parents yourself, group parts in folders and pick <b>Folder structure = parents</b>. In each folder, the layer named <code>base</code> (or named like the folder) is the parent of everything else in that folder.</li>
+<li>Parents come from your folders (<b>Folder structure = parents</b>, the default). In each folder, the layer named <code>base</code> (or named like the folder) is the parent of everything else in that folder. A folder without a base is just a group: Left and Right inside it stay separate and hang from the base above.</li>
 <li>Review the parts. Names are translated to English automatically and can be edited; correct any mouth or eye settings the auto-detection got wrong, then download the ZIP.</li>
 </ol>
 <label id="drop" for="file"><strong>Drop your PSD here</strong><span>or click to choose a file (.psd / .psb)</span>
@@ -61,7 +61,7 @@ code{background:light-dark(#f1ecdd,#2d2920);padding:1px 5px;border-radius:4px;ov
 <label class="chk"><input id="tr" type="checkbox" checked> Translate part names to English</label>
 <label class="chk"><input id="rig" type="checkbox" checked> Auto-rig (anchors, parents, simple motion)</label>
 <label>One part =
-<select id="mode"><option value="top">Each top-level folder or layer</option><option value="deep">Each innermost folder</option><option value="layer">Each layer (folders split)</option><option value="rig">Folder structure = parents</option></select></label>
+<select id="mode"><option value="rig" selected>Folder structure = parents (subfolders split)</option><option value="top">Each top-level folder or layer (merged)</option><option value="deep">Each innermost folder</option><option value="layer">Each layer (folders split)</option></select></label>
 <label>Output size<select id="size"><option value="1">100%</option></select></label>
 <button id="zipAll">Download ZIP for PNGTuber+</button>
 <button id="zipPng" class="ghost">PNGs only</button>
@@ -385,23 +385,24 @@ function autoRig(rows,folderMode){
   };
   const parent=new Map();
   if(folderMode){
-    // base of each joint folder: the layer named "base" or like the folder; otherwise the largest part in it
+    // base of each joint folder: the layer named "base" or like the folder.
+    // A folder without a base is only a group (e.g. "Ears" holding Left and Right): its parts hang from the base above it.
     const baseOf=new Map();
     for(const r of P)if(r.joints&&r.joints.length){const J=r.joints[r.joints.length-1];if(r.isBase&&!baseOf.has(J.id))baseOf.set(J.id,r)}
-    for(const r of P)if(r.joints&&r.joints.length){const J=r.joints[r.joints.length-1];const cur=baseOf.get(J.id);if(!cur||(!cur.isBase&&area(r)>area(cur)))baseOf.set(J.id,r)}
     const baseUp=(joints,skipSelf)=>{for(let i=joints.length-1;i>=0;i--){const b=baseOf.get(joints[i].id);if(b&&b!==skipSelf)return b}return null};
     const tops=[];
     for(const r of P){
       if(!r.joints||!r.joints.length){parent.set(r,undefined);continue}
       const J=r.joints[r.joints.length-1],mine=baseOf.get(J.id);
-      const p=mine===r?baseUp(r.joints.slice(0,-1)):mine;
+      const p=mine===r?baseUp(r.joints.slice(0,-1)):(mine||baseUp(r.joints.slice(0,-1)));
       parent.set(r,p||null);if(!p)tops.push(r);
     }
     if(tops.length)root=big(tops);
     for(const F of folders.values())F.parentKey=(baseUp(F.joints)||{}).key||null;
     // parts outside every folder fall back to the name rules
     for(const r of P)if(parent.get(r)===undefined)parent.set(r,r===root?null:nameParent(r));
-    for(const r of tops)if(r!==root&&parent.get(r)===null&&r.cat!=='bg')parent.set(r,root);
+    // parts with no base anywhere above them use the name rules too (head parts to the head, the rest to the body)
+    for(const r of tops)if(r!==root&&parent.get(r)===null&&r.cat!=='bg')parent.set(r,nameParent(r)||root);
   } else for(const r of P)parent.set(r,nameParent(r));
   for(const r of P){const p=parent.get(r);r.parentKey=p?p.key:null}
   for(const F of folders.values())if(!F.parentKey)F.parentKey=((head&&head!==root?head:root)||{}).key||null;
@@ -690,7 +691,10 @@ async function build(){
     if(oc!==cv)free(oc);
     const th=document.createElement('canvas');const s=Math.min(1,96/Math.max(W,H));th.width=Math.round(W*s);th.height=Math.round(H*s);
     th.getContext('2d').drawImage(cv,0,0,th.width,th.height);const geo=partGeo(cv);free(cv);
-    const md=$('#mode').value;const base=(p.isBase&&p.name.trim().toLowerCase()==='base')?p.path[p.path.length-1]:(md==='layer'&&p.path.length)?p.path[p.path.length-1]+' - '+p.name:p.name;
+    const md=$('#mode').value,parentName=p.path[p.path.length-1];
+    // "Left"/"Kiri"/"1" alone says nothing: add the folder name ("Ears" + "Kiri" -> "Ears Kiri" -> "Ears Left")
+    const bare=/^\s*(left|right|kiri|kanan|l|r|\d+|front|back|depan|belakang)\s*$/i.test(p.name);
+    const base=(p.isBase&&p.name.trim().toLowerCase()==='base')?parentName:(md==='layer'&&p.path.length)?parentName+' - '+p.name:(bare&&parentName)?parentName+' '+p.name:p.name;
     const g=guess(p.path.concat(p.name).join(' ')+' '+translateName(p.path.concat(p.name).join(' ')));
     const paper=/^(paper|kertas|用紙)$/i.test(p.name.trim());
     const key=p.path.concat(p.name).join('\u0001')+'\u0001'+i;
@@ -781,6 +785,8 @@ $('#rig').addEventListener('change',()=>{rig();render()});
 $('#target').addEventListener('change',()=>{targetUI();if(doc&&!busy){busy=true;build().finally(()=>busy=false)}});
 function targetUI(){const rx=$('#target').value==='remix';$('#zipAll').textContent=rx?'Download .pngRemix':'Download ZIP for PNGTuber+';
   $('#afterPT').hidden=rx;$('#afterRX').hidden=!rx}
+try{for(const id of ['mode','target']){const v=localStorage.getItem('p2p_'+id);if(v&&[...$('#'+id).options].some(o=>o.value===v))$('#'+id).value=v;
+  $('#'+id).addEventListener('change',()=>{try{localStorage.setItem('p2p_'+id,$('#'+id).value)}catch(e){}})}}catch(e){}
 targetUI();
 function rig(){if($('#rig').checked)autoRig(rows,$('#mode').value==='rig');else for(const r of rows){r.parentKey=null;r.motion='rigid';r.pivot=null}}
 $('#tr').addEventListener('change',()=>{for(const r of rows)if(!r.edited)r.name=nameFor(r.orig);render()});

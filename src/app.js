@@ -191,7 +191,10 @@ async function build(){
     if(oc!==cv)free(oc);
     const th=document.createElement('canvas');const s=Math.min(1,96/Math.max(W,H));th.width=Math.round(W*s);th.height=Math.round(H*s);
     th.getContext('2d').drawImage(cv,0,0,th.width,th.height);const geo=partGeo(cv);free(cv);
-    const md=$('#mode').value;const base=(p.isBase&&p.name.trim().toLowerCase()==='base')?p.path[p.path.length-1]:(md==='layer'&&p.path.length)?p.path[p.path.length-1]+' - '+p.name:p.name;
+    const md=$('#mode').value,parentName=p.path[p.path.length-1];
+    // "Left"/"Kiri"/"1" alone says nothing: add the folder name ("Ears" + "Kiri" -> "Ears Kiri" -> "Ears Left")
+    const bare=/^\s*(left|right|kiri|kanan|l|r|\d+|front|back|depan|belakang)\s*$/i.test(p.name);
+    const base=(p.isBase&&p.name.trim().toLowerCase()==='base')?parentName:(md==='layer'&&p.path.length)?parentName+' - '+p.name:(bare&&parentName)?parentName+' '+p.name:p.name;
     const g=guess(p.path.concat(p.name).join(' ')+' '+translateName(p.path.concat(p.name).join(' ')));
     const paper=/^(paper|kertas|用紙)$/i.test(p.name.trim());
     const key=p.path.concat(p.name).join('\u0001')+'\u0001'+i;
@@ -282,6 +285,8 @@ $('#rig').addEventListener('change',()=>{rig();render()});
 $('#target').addEventListener('change',()=>{targetUI();if(doc&&!busy){busy=true;build().finally(()=>busy=false)}});
 function targetUI(){const rx=$('#target').value==='remix';$('#zipAll').textContent=rx?'Download .pngRemix':'Download ZIP for PNGTuber+';
   $('#afterPT').hidden=rx;$('#afterRX').hidden=!rx}
+try{for(const id of ['mode','target']){const v=localStorage.getItem('p2p_'+id);if(v&&[...$('#'+id).options].some(o=>o.value===v))$('#'+id).value=v;
+  $('#'+id).addEventListener('change',()=>{try{localStorage.setItem('p2p_'+id,$('#'+id).value)}catch(e){}})}}catch(e){}
 targetUI();
 function rig(){if($('#rig').checked)autoRig(rows,$('#mode').value==='rig');else for(const r of rows){r.parentKey=null;r.motion='rigid';r.pivot=null}}
 $('#tr').addEventListener('change',()=>{for(const r of rows)if(!r.edited)r.name=nameFor(r.orig);render()});
