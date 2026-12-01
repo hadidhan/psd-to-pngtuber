@@ -27,6 +27,15 @@ With **Auto-rig** on, the `.save` is pre-rigged from layer names and shapes:
 - **Motion**: body breathes (squash + slow bob), head and limbs get a light sway, hair/tail/wings sway, left and right sway in opposite directions.
 Every parent and motion can be changed in the table before downloading.
 
+### Folder structure = parents
+Choose **One part = Folder structure = parents** to build the parenting from your PSD folders instead of guessing from names:
+- A folder that contains subfolders, or a layer named `base` or named like the folder itself, is a **joint**. That layer is the joint's base sprite; everything else in the folder becomes its child, and the base hangs from the base of the folder above.
+- A folder with no subfolders and no base layer is merged into one part (lineart, colour and shading stay together).
+- No base layer? The largest part in the folder is used.
+- Parts outside every folder fall back to the name rules. Layer order (front/back) is not changed.
+
+Anchors always sit on the part's own opaque pixels, also after resizing.
+
 ## Output size
 Use **Output size** to export smaller PNGs (75%, 50%, 37.5%, 25% of the canvas) when the files are too heavy. Downscaling is done in steps for clean edges, and the total PNG size is shown next to the part count.
 

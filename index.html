@@ -47,6 +47,7 @@ code{background:light-dark(#f1ecdd,#2d2920);padding:1px 5px;border-radius:4px;ov
 <li>In Clip Studio Paint, <b>make every layer you want to use visible</b>, including closed eyes and open mouth. Hidden layers and folders are skipped.</li>
 <li>Save with <b>File › Save duplicate › .psd</b>. Do not use Export (Single Layer), which flattens the image.</li>
 <li>Drop the PSD into the box below.</li>
+<li>Optional: to set parents yourself, group parts in folders and pick <b>Folder structure = parents</b>. In each folder, the layer named <code>base</code> (or named like the folder) is the parent of everything else in that folder.</li>
 <li>Review the parts. Names are translated to English automatically and can be edited; correct any mouth or eye settings the auto-detection got wrong, then download the ZIP.</li>
 </ol>
 <label id="drop" for="file"><strong>Drop your PSD here</strong><span>or click to choose a file (.psd / .psb)</span>
@@ -59,7 +60,7 @@ code{background:light-dark(#f1ecdd,#2d2920);padding:1px 5px;border-radius:4px;ov
 <label class="chk"><input id="tr" type="checkbox" checked> Translate part names to English</label>
 <label class="chk"><input id="rig" type="checkbox" checked> Auto-rig (anchors, parents, simple motion)</label>
 <label>One part =
-<select id="mode"><option value="top">Each top-level folder or layer</option><option value="deep">Each innermost folder</option><option value="layer">Each layer (folders split)</option></select></label>
+<select id="mode"><option value="top">Each top-level folder or layer</option><option value="deep">Each innermost folder</option><option value="layer">Each layer (folders split)</option><option value="rig">Folder structure = parents</option></select></label>
 <label>Output size<select id="size"><option value="1">100%</option></select></label>
 <button id="zipAll">Download ZIP for PNGTuber+</button>
 <button id="zipPng" class="ghost">PNGs only</button>
@@ -277,23 +278,43 @@ if(typeof module!=='undefined')module.exports={translateName};
 // ===== Auto-rig: parents, pivots (anchors) and simple motion =====
 // Geometry is a low-res alpha grid per part; pivots are stored in full-canvas pixels.
 function partGeo(cv){
-  const k=Math.max(1,Math.ceil(Math.max(cv.width,cv.height)/256)),gw=Math.ceil(cv.width/k),gh=Math.ceil(cv.height/k);
+  const k=Math.max(1,Math.ceil(Math.max(cv.width,cv.height)/768)),gw=Math.ceil(cv.width/k),gh=Math.ceil(cv.height/k);
   const g=document.createElement('canvas');g.width=gw;g.height=gh;const x=g.getContext('2d',{willReadFrequently:true});
   x.drawImage(cv,0,0,gw,gh);const a=x.getImageData(0,0,gw,gh).data;g.width=0;
   const m=new Uint8Array(gw*gh);let n=0,sx=0,sy=0,x0=gw,y0=gh,x1=-1,y1=-1;
-  for(let y=0;y<gh;y++)for(let i=0;i<gw;i++){if(a[(y*gw+i)*4+3]>40){m[y*gw+i]=1;n++;sx+=i;sy+=y;if(i<x0)x0=i;if(i>x1)x1=i;if(y<y0)y0=y;if(y>y1)y1=y}}
+  for(let y=0;y<gh;y++)for(let i=0;i<gw;i++){if(a[(y*gw+i)*4+3]>96){m[y*gw+i]=1;n++;sx+=i;sy+=y;if(i<x0)x0=i;if(i>x1)x1=i;if(y<y0)y0=y;if(y>y1)y1=y}}
   if(!n)return {k,gw,gh,m,n:0};
-  return {k,gw,gh,m,n,cx:(sx/n+.5)*k,cy:(sy/n+.5)*k,box:[x0*k,y0*k,(x1+1)*k,(y1+1)*k]};
+  return {k,gw,gh,m,n,cx:(sx/n+.5)*k,cy:(sy/n+.5)*k,box:[x0*k,y0*k,(x1+1)*k,(y1+1)*k],gb:[x0,y0,x1,y1]};
 }
-// centre of the band of a part's pixels nearest to a target point (a joint)
-function attach(g,tx,ty){
+// cells of g that lie on or right next to the pixels of p (where the two parts meet)
+function contact(g,p){
+  if(!p||!p.n)return null;const R=2,out=[];const [x0,y0,x1,y1]=g.gb;
+  for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){const i=y*g.gw+x;if(!g.m[i])continue;
+    let hit=false;for(let dy=-R;dy<=R&&!hit;dy++){const yy=y+dy;if(yy<0||yy>=p.gh)continue;
+      for(let dx=-R;dx<=R;dx++){const xx=x+dx;if(xx>=0&&xx<p.gw&&p.m[yy*p.gw+xx]){hit=true;break}}}
+    if(hit)out.push(i)}
+  return out.length>=3?out:null;
+}
+function cellsOf(g){const out=[];const [x0,y0,x1,y1]=g.gb;for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){const i=y*g.gw+x;if(g.m[i])out.push(i)}return out}
+// snap a point to the nearest opaque cell from a list, returned as that cell's centre in px
+function snap(g,cells,px,py){let best=Infinity,bi=cells[0];
+  for(const i of cells){const x=(i%g.gw+.5)*g.k-px,y=(Math.floor(i/g.gw)+.5)*g.k-py,d=x*x+y*y;if(d<best){best=d;bi=i}}
+  return [(bi%g.gw)*g.k+Math.floor(g.k/2),Math.floor(bi/g.gw)*g.k+Math.floor(g.k/2)]}
+// joint: where the part meets its parent, closest to a target point, always on the part's own pixels
+function attach(g,tx,ty,parent){
   if(!g.n)return [tx,ty];
-  const k=g.k;let best=Infinity;const d=new Float32Array(g.m.length);
-  for(let i=0;i<g.m.length;i++){if(!g.m[i]){d[i]=Infinity;continue}
-    const x=(i%g.gw+.5)*k-tx,y=(Math.floor(i/g.gw)+.5)*k-ty;d[i]=Math.hypot(x,y);if(d[i]<best)best=d[i]}
+  const cells=contact(g,parent)||cellsOf(g);const k=g.k;
+  let best=Infinity;const d=cells.map(i=>{const v=Math.hypot((i%g.gw+.5)*k-tx,(Math.floor(i/g.gw)+.5)*k-ty);if(v<best)best=v;return v});
   const lim=best+3*k;let n=0,sx=0,sy=0;
-  for(let i=0;i<d.length;i++)if(d[i]<=lim){n++;sx+=(i%g.gw+.5)*k;sy+=(Math.floor(i/g.gw)+.5)*k}
-  return [sx/n,sy/n];
+  cells.forEach((i,j)=>{if(d[j]<=lim){n++;sx+=(i%g.gw+.5)*k;sy+=(Math.floor(i/g.gw)+.5)*k}});
+  return snap(g,cells,sx/n,sy/n);
+}
+// middle of the top (or bottom) edge of the part, on its pixels
+function edge(g,bottom){
+  if(!g.n)return [0,0];const [x0,y0,x1,y1]=g.gb,band=3,cells=[];
+  for(let y=bottom?y1-band:y0;y<=(bottom?y1:y0+band);y++)for(let x=x0;x<=x1;x++){const i=y*g.gw+x;if(y>=0&&y<g.gh&&g.m[i])cells.push(i)}
+  let sx=0,sy=0;for(const i of cells){sx+=(i%g.gw+.5)*g.k;sy+=(Math.floor(i/g.gw)+.5)*g.k}
+  return snap(g,cells,sx/cells.length,sy/cells.length);
 }
 const CAT=[
   ['neck',/\bneck\b/],
@@ -322,37 +343,71 @@ function classify(r){
   for(const [c,rx] of CAT)if(rx.test(n))return {cat:c,side};
   return {cat:'other',side};
 }
-function autoRig(rows){
+function autoRig(rows,folderMode){
   const P=rows.filter(r=>r.geo&&r.geo.n);
   for(const r of rows){Object.assign(r,classify(r));r.parentKey=null;r.motion='rigid';r.pivot=null}
+  if(!P.length)return;
   const area=r=>r.geo&&r.geo.n?r.geo.n:0,big=a=>a.slice().sort((x,y)=>area(y)-area(x))[0];
   const of=c=>P.filter(r=>r.cat===c);
-  const root=big(of('body'))||big(P.filter(r=>!['head','face','bg','hair'].includes(r.cat)))||big(P);
-  if(!root)return;
+  const byKey=new Map(rows.map(r=>[r.key,r]));
+  // ---- parents ----
+  let root=big(of('body'))||big(P.filter(r=>!['head','face','bg','hair'].includes(r.cat)))||big(P);
   const head=big(of('head')),neck=big(of('neck'));
-  const rg=root.geo,[bx0,by0,bx1,by1]=rg.box;
-  root.cat='root';root.motion='breath';root.pivot=[(bx0+bx1)/2,by1];
-  const center=g=>[g.cx,g.cy];
   const inHead=r=>head&&r.geo.n&&r.geo.cy<head.geo.box[3]&&r.geo.cx>head.geo.box[0]&&r.geo.cx<head.geo.box[2];
-  if(neck&&neck!==root){neck.parentKey=root.key;neck.pivot=attach(neck.geo,...center(rg))}
-  if(head&&head!==root){const par=neck&&neck!==root?neck:root;head.parentKey=par.key;head.pivot=attach(head.geo,...center(par.geo));head.motion='light'}
   const arms=of('arm'),hands=of('hand');
-  for(const r of P){
-    if(r===root||r===head||r===neck)continue;
+  const nameParent=r=>{
+    if(r===root)return null;
+    if(r===neck)return root;
+    if(r===head)return neck&&neck!==root?neck:root;
     const H=head&&head!==r?head:root;
     switch(r.cat){
-      case 'head':case 'face':case 'headwear':r.parentKey=H.key;break;
-      case 'hair':r.parentKey=H.key;r.pivot=[(r.geo.box[0]+r.geo.box[2])/2,r.geo.box[1]];r.motion='sway';break;
-      case 'ear':case 'horn':r.parentKey=H.key;r.pivot=attach(r.geo,...center(H.geo));r.motion=r.cat==='ear'?'light':'rigid';break;
-      case 'dangle':{const p=inHead(r)?H:root;r.parentKey=p.key;r.pivot=[(r.geo.box[0]+r.geo.box[2])/2,r.geo.box[1]];r.motion='light';break}
-      case 'arm':r.parentKey=root.key;r.pivot=attach(r.geo,rg.cx,by0+(by1-by0)*.2);r.motion='light';break;
-      case 'hand':{const a=arms.filter(x=>x.side===r.side||!r.side||!x.side).sort((x,y)=>dist(x,r)-dist(y,r))[0];
-        const p=a||root;r.parentKey=p.key;r.pivot=attach(r.geo,...(a?center(a.geo):center(rg)));r.motion='light';break}
-      case 'leg':r.parentKey=root.key;r.pivot=attach(r.geo,...center(rg));break;
-      case 'tail':case 'wing':r.parentKey=root.key;r.pivot=attach(r.geo,...center(rg));r.motion='sway';break;
-      case 'prop':{const h=hands.slice().sort((x,y)=>dist(x,r)-dist(y,r))[0];r.parentKey=(h||root).key;break}
-      case 'bg':break;
-      default:r.parentKey=(inHead(r)?H:root).key;
+      case 'head':case 'face':case 'headwear':case 'hair':case 'ear':case 'horn':return H;
+      case 'dangle':return inHead(r)?H:root;
+      case 'hand':return arms.filter(x=>x.side===r.side||!r.side||!x.side).sort((x,y)=>dist(x,r)-dist(y,r))[0]||root;
+      case 'prop':return hands.slice().sort((x,y)=>dist(x,r)-dist(y,r))[0]||root;
+      case 'bg':return null;
+      case 'other':return inHead(r)?H:root;
+      default:return root;
+    }
+  };
+  const parent=new Map();
+  if(folderMode){
+    // base of each joint folder: the layer named "base" or like the folder; otherwise the largest part in it
+    const baseOf=new Map();
+    for(const r of P)if(r.joints&&r.joints.length){const J=r.joints[r.joints.length-1];if(r.isBase&&!baseOf.has(J.id))baseOf.set(J.id,r)}
+    for(const r of P)if(r.joints&&r.joints.length){const J=r.joints[r.joints.length-1];const cur=baseOf.get(J.id);if(!cur||(!cur.isBase&&area(r)>area(cur)))baseOf.set(J.id,r)}
+    const baseUp=(joints,skipSelf)=>{for(let i=joints.length-1;i>=0;i--){const b=baseOf.get(joints[i].id);if(b&&b!==skipSelf)return b}return null};
+    const tops=[];
+    for(const r of P){
+      if(!r.joints||!r.joints.length){parent.set(r,undefined);continue}
+      const J=r.joints[r.joints.length-1],mine=baseOf.get(J.id);
+      const p=mine===r?baseUp(r.joints.slice(0,-1)):mine;
+      parent.set(r,p||null);if(!p)tops.push(r);
+    }
+    if(tops.length)root=big(tops);
+    // parts outside every folder fall back to the name rules
+    for(const r of P)if(parent.get(r)===undefined)parent.set(r,r===root?null:nameParent(r));
+    for(const r of tops)if(r!==root&&parent.get(r)===null&&r.cat!=='bg')parent.set(r,root);
+  } else for(const r of P)parent.set(r,nameParent(r));
+  for(const r of P){const p=parent.get(r);r.parentKey=p?p.key:null}
+  const hasKids=new Set(P.map(r=>r.parentKey).filter(Boolean));
+  // ---- anchors + motion (parents first, so a child can aim at its parent's joint) ----
+  const depth=r=>{let d=0,q=byKey.get(r.parentKey);while(q&&d<99){d++;q=byKey.get(q.parentKey)}return d};
+  for(const r of P.slice().sort((a,b)=>depth(a)-depth(b))){
+    const p=byKey.get(r.parentKey),g=r.geo,pg=p&&p.geo;
+    if(!p){r.pivot=r.cat==='bg'?null:edge(g,true);r.motion=r===root?'breath':'rigid';continue}
+    const toward=()=>attach(g,pg.cx,pg.cy,pg);
+    switch(r.cat){
+      case 'hair':r.pivot=edge(g,false);r.motion='sway';break;
+      case 'dangle':r.pivot=edge(g,false);r.motion='light';break;
+      case 'arm':{const[,by0,,by1]=pg.box;r.pivot=attach(g,pg.cx,by0+(by1-by0)*.2,pg);r.motion='light';break}
+      case 'hand':r.pivot=attach(g,...(p.pivot||[pg.cx,pg.cy]),pg);r.motion='light';break;
+      case 'head':r.pivot=toward();if(r===head)r.motion='light';break;
+      case 'neck':case 'leg':r.pivot=toward();break;
+      case 'ear':r.pivot=toward();r.motion='light';break;
+      case 'horn':r.pivot=toward();break;
+      case 'tail':case 'wing':r.pivot=toward();r.motion='sway';break;
+      default:r.pivot=toward();
     }
   }
 }
@@ -415,21 +470,26 @@ function drawNode(n,clips,ctx){
 }
 // ===== Parts =====
 function hasGroup(g){return g.children.some(c=>c.type==='group')}
+const isBaseName=(n,folder)=>{const a=String(n).trim().toLowerCase();return a==='base'||a===String(folder).trim().toLowerCase()};
+// a folder is a joint when it holds subfolders or a base layer (named "base" or like the folder)
+const isJoint=g=>g.type==='group'&&(hasGroup(g)||g.children.some(c=>!c.hidden&&isBaseName(c.name,g.name)));
 function collect(root,mode){
-  const parts=[];
-  const walk=(list,path)=>{
+  const parts=[];let jid=0;
+  const walk=(list,path,joints)=>{
     for(let i=0;i<list.length;i++){
       const n=list[i];if(n.clip&&i>0)continue;
       const clips=[];for(let j=i+1;j<list.length&&list[j].clip;j++)clips.push(list[j]);
-      const deeper=n.type==='group'&&(mode==='layer'||(mode==='deep'&&hasGroup(n)));
-      if(deeper){walk(n.children,path.concat(n.name));continue}
       if(n.hidden)continue;
+      if(mode==='rig'&&isJoint(n)){walk(n.children,path.concat(n.name),joints.concat({id:++jid,name:n.name}));continue}
+      const deeper=n.type==='group'&&(mode==='layer'||(mode==='deep'&&hasGroup(n)));
+      if(deeper){walk(n.children,path.concat(n.name),joints);continue}
       if(n.type==='group'&&!n.children.length)continue;
       if(n.type==='layer'&&n.w*n.h<=0)continue;
-      parts.push({node:n,clips,name:n.name,path,hiddenInCsp:n.hidden||path.length&&false});
+      const J=joints[joints.length-1];
+      parts.push({node:n,clips,name:n.name,path,joints,isBase:!!J&&isBaseName(n.name,J.name)});
     }
   };
-  walk(root.children,[]);
+  walk(root.children,[],[]);
   return parts;
 }
 const RX={
@@ -484,7 +544,7 @@ function makeSave(rows,model){
   // nearest selected ancestor
   const parentOf=r=>{let p=all.get(r.row.parentKey),guard=0;while(p&&!sel.has(p.key)&&guard++<99)p=all.get(p.parentKey);return p&&sel.has(p.key)?sel.get(p.key):null};
   const G=new Map();
-  for(const r of rows){const pv=pivotOf(r.row,all);G.set(r.row.key,[Math.round((pv[0]-W/2)*sc),Math.round((pv[1]-H/2)*sc)])}
+  for(const r of rows){const pv=pivotOf(r.row,all);G.set(r.row.key,[Math.floor((pv[0]+.5)*sc)-Math.round(W*sc)/2|0,Math.floor((pv[1]+.5)*sc)-Math.round(H*sc)/2|0])}
   // parents before children
   const order=[],done=new Set();const visit=r=>{if(done.has(r))return;done.add(r);const p=rigOn?parentOf(r):null;if(p)visit(p);order.push(r)};rows.forEach(visit);
   const out={};
@@ -534,11 +594,11 @@ async function build(){
     const blob=await new Promise(r=>oc.toBlob(r,'image/png'));if(oc!==cv)free(oc);
     const th=document.createElement('canvas');const s=Math.min(1,96/Math.max(W,H));th.width=Math.round(W*s);th.height=Math.round(H*s);
     th.getContext('2d').drawImage(cv,0,0,th.width,th.height);const geo=partGeo(cv);free(cv);
-    const base=($('#mode').value==='layer'&&p.path.length)?p.path[p.path.length-1]+' - '+p.name:p.name;
+    const md=$('#mode').value;const base=(p.isBase&&p.name.trim().toLowerCase()==='base')?p.path[p.path.length-1]:(md==='layer'&&p.path.length)?p.path[p.path.length-1]+' - '+p.name:p.name;
     const g=guess(p.path.concat(p.name).join(' ')+' '+translateName(p.path.concat(p.name).join(' ')));
     const paper=/^(paper|kertas|用紙)$/i.test(p.name.trim());
     const key=p.path.concat(p.name).join('\u0001')+'\u0001'+i;
-    const row={key,geo,orig:base,name:nameFor(base),path:p.path,blob,thumb:th.toDataURL(),talk:g.talk,blink:g.blink,isMouth:g.isMouth,isEye:g.isEye,on:!paper,hidden:p.node.hidden};
+    const row={key,geo,joints:p.joints,isBase:p.isBase,orig:base,name:nameFor(base),path:p.path,blob,thumb:th.toDataURL(),talk:g.talk,blink:g.blink,isMouth:g.isMouth,isEye:g.isEye,on:!paper,hidden:p.node.hidden};
     const old=prev.get(key);if(old&&old.orig===base)Object.assign(row,{name:old.name,edited:old.edited,talk:old.talk,blink:old.blink,on:old.on,kept:true,oldParent:old.parentKey,oldMotion:old.motion});
     rows.push(row);
     status('Building part '+(i+1)+' of '+total+' …');
@@ -579,7 +639,7 @@ $('#list').addEventListener('change',e=>{const t=e.target,i=t.dataset.i,k=t.data
     r.parentKey=v}
   else if(k==='motion')r.motion=t.value;else r[k]=+t.value});
 $('#rig').addEventListener('change',()=>{rig();render()});
-function rig(){if($('#rig').checked)autoRig(rows);else for(const r of rows){r.parentKey=null;r.motion='rigid';r.pivot=null}}
+function rig(){if($('#rig').checked)autoRig(rows,$('#mode').value==='rig');else for(const r of rows){r.parentKey=null;r.motion='rigid';r.pivot=null}}
 $('#tr').addEventListener('change',()=>{for(const r of rows)if(!r.edited)r.name=nameFor(r.orig);render()});
 $('#mode').addEventListener('change',()=>{if(doc&&!busy){rows=[];busy=true;build().finally(()=>busy=false)}});
 $('#size').addEventListener('change',()=>{if(doc&&!busy){busy=true;build().finally(()=>busy=false)}});

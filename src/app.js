@@ -47,21 +47,26 @@ function drawNode(n,clips,ctx){
 }
 // ===== Parts =====
 function hasGroup(g){return g.children.some(c=>c.type==='group')}
+const isBaseName=(n,folder)=>{const a=String(n).trim().toLowerCase();return a==='base'||a===String(folder).trim().toLowerCase()};
+// a folder is a joint when it holds subfolders or a base layer (named "base" or like the folder)
+const isJoint=g=>g.type==='group'&&(hasGroup(g)||g.children.some(c=>!c.hidden&&isBaseName(c.name,g.name)));
 function collect(root,mode){
-  const parts=[];
-  const walk=(list,path)=>{
+  const parts=[];let jid=0;
+  const walk=(list,path,joints)=>{
     for(let i=0;i<list.length;i++){
       const n=list[i];if(n.clip&&i>0)continue;
       const clips=[];for(let j=i+1;j<list.length&&list[j].clip;j++)clips.push(list[j]);
-      const deeper=n.type==='group'&&(mode==='layer'||(mode==='deep'&&hasGroup(n)));
-      if(deeper){walk(n.children,path.concat(n.name));continue}
       if(n.hidden)continue;
+      if(mode==='rig'&&isJoint(n)){walk(n.children,path.concat(n.name),joints.concat({id:++jid,name:n.name}));continue}
+      const deeper=n.type==='group'&&(mode==='layer'||(mode==='deep'&&hasGroup(n)));
+      if(deeper){walk(n.children,path.concat(n.name),joints);continue}
       if(n.type==='group'&&!n.children.length)continue;
       if(n.type==='layer'&&n.w*n.h<=0)continue;
-      parts.push({node:n,clips,name:n.name,path,hiddenInCsp:n.hidden||path.length&&false});
+      const J=joints[joints.length-1];
+      parts.push({node:n,clips,name:n.name,path,joints,isBase:!!J&&isBaseName(n.name,J.name)});
     }
   };
-  walk(root.children,[]);
+  walk(root.children,[],[]);
   return parts;
 }
 const RX={
@@ -116,7 +121,7 @@ function makeSave(rows,model){
   // nearest selected ancestor
   const parentOf=r=>{let p=all.get(r.row.parentKey),guard=0;while(p&&!sel.has(p.key)&&guard++<99)p=all.get(p.parentKey);return p&&sel.has(p.key)?sel.get(p.key):null};
   const G=new Map();
-  for(const r of rows){const pv=pivotOf(r.row,all);G.set(r.row.key,[Math.round((pv[0]-W/2)*sc),Math.round((pv[1]-H/2)*sc)])}
+  for(const r of rows){const pv=pivotOf(r.row,all);G.set(r.row.key,[Math.floor((pv[0]+.5)*sc)-Math.round(W*sc)/2|0,Math.floor((pv[1]+.5)*sc)-Math.round(H*sc)/2|0])}
   // parents before children
   const order=[],done=new Set();const visit=r=>{if(done.has(r))return;done.add(r);const p=rigOn?parentOf(r):null;if(p)visit(p);order.push(r)};rows.forEach(visit);
   const out={};
@@ -166,11 +171,11 @@ async function build(){
     const blob=await new Promise(r=>oc.toBlob(r,'image/png'));if(oc!==cv)free(oc);
     const th=document.createElement('canvas');const s=Math.min(1,96/Math.max(W,H));th.width=Math.round(W*s);th.height=Math.round(H*s);
     th.getContext('2d').drawImage(cv,0,0,th.width,th.height);const geo=partGeo(cv);free(cv);
-    const base=($('#mode').value==='layer'&&p.path.length)?p.path[p.path.length-1]+' - '+p.name:p.name;
+    const md=$('#mode').value;const base=(p.isBase&&p.name.trim().toLowerCase()==='base')?p.path[p.path.length-1]:(md==='layer'&&p.path.length)?p.path[p.path.length-1]+' - '+p.name:p.name;
     const g=guess(p.path.concat(p.name).join(' ')+' '+translateName(p.path.concat(p.name).join(' ')));
     const paper=/^(paper|kertas|用紙)$/i.test(p.name.trim());
     const key=p.path.concat(p.name).join('\u0001')+'\u0001'+i;
-    const row={key,geo,orig:base,name:nameFor(base),path:p.path,blob,thumb:th.toDataURL(),talk:g.talk,blink:g.blink,isMouth:g.isMouth,isEye:g.isEye,on:!paper,hidden:p.node.hidden};
+    const row={key,geo,joints:p.joints,isBase:p.isBase,orig:base,name:nameFor(base),path:p.path,blob,thumb:th.toDataURL(),talk:g.talk,blink:g.blink,isMouth:g.isMouth,isEye:g.isEye,on:!paper,hidden:p.node.hidden};
     const old=prev.get(key);if(old&&old.orig===base)Object.assign(row,{name:old.name,edited:old.edited,talk:old.talk,blink:old.blink,on:old.on,kept:true,oldParent:old.parentKey,oldMotion:old.motion});
     rows.push(row);
     status('Building part '+(i+1)+' of '+total+' …');
@@ -211,7 +216,7 @@ $('#list').addEventListener('change',e=>{const t=e.target,i=t.dataset.i,k=t.data
     r.parentKey=v}
   else if(k==='motion')r.motion=t.value;else r[k]=+t.value});
 $('#rig').addEventListener('change',()=>{rig();render()});
-function rig(){if($('#rig').checked)autoRig(rows);else for(const r of rows){r.parentKey=null;r.motion='rigid';r.pivot=null}}
+function rig(){if($('#rig').checked)autoRig(rows,$('#mode').value==='rig');else for(const r of rows){r.parentKey=null;r.motion='rigid';r.pivot=null}}
 $('#tr').addEventListener('change',()=>{for(const r of rows)if(!r.edited)r.name=nameFor(r.orig);render()});
 $('#mode').addEventListener('change',()=>{if(doc&&!busy){rows=[];busy=true;build().finally(()=>busy=false)}});
 $('#size').addEventListener('change',()=>{if(doc&&!busy){busy=true;build().finally(()=>busy=false)}});
