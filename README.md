@@ -40,7 +40,7 @@ Anchors always sit on the part's own opaque pixels, also after resizing.
 Pick **Export for: PNGTube Remix** to get a `.pngRemix` (Remix 1.4.5 format, images embedded and trimmed) with the same parenting and anchors, plus:
 - **Eye folders**: a folder holding `Sclera`, `Pupil` or `Iris` (clipped onto the sclera in CSP or not) and `Eyelash` becomes a Remix folder that blinks; the sclera clips its children and the pupil/iris follows the mouse within the sclera.
 - **Closed eyes / mouth**: from the Eyes and Mouth columns (blink, talk, open mouth).
-- **Head** turns slightly toward the mouse; hair, tail and accessories get rotational drag.
+- **Look at the mouse (front-facing model)**, scaled to the head size: the head shifts ±3% of its width (±2% of its height) and tilts ±0.05 rad toward the cursor; face parts and eye folders shift an extra ±2% for a parallax turn; front hair ±1%, back hair ±1% the opposite way. Hair, tail and accessories get rotational drag.
 Folders that contain an eye folder are always opened so the eye parts stay separate.
 
 ## Output size

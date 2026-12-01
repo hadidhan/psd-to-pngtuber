@@ -223,6 +223,7 @@ async function remixFile(sel){
     else{if(on.has(k))return k;k=(all.get(k)||{}).parentKey}}return null};
   const world=pv=>[Math.floor((pv[0]+.5)*sc)-OW/2,Math.floor((pv[1]+.5)*sc)-OH/2];
   const nodes=[];const idx=new Map(rows.map((r,i)=>[r.key,i]));
+  const head=rigOn?sel.find(r=>r.isMainHead):null,hw=head?head.crop.w:0,hh=head?head.crop.h:0;
   for(const r of sel){
     const c=r.crop,center=[c.x+c.w/2-OW/2,c.y+c.h/2-OH/2];
     let pk=r.eyeFolder?resolve(r.parentKey):(rigOn?resolve(r.parentKey):null);
@@ -230,17 +231,23 @@ async function remixFile(sel){
     if(r.talk){st.should_talk=true;if(r.talk===2)st.open_mouth=true}
     if(r.blink){st.should_blink=true;if(r.blink===2)st.open_eyes=false}
     if(rigOn&&!r.eyeFolder){if(r.motion==='light')st.rdragStr=I(2*sign);if(r.motion==='sway')st.rdragStr=I(4*sign);
-      if(r.isMainHead){st.follow_type2=I(0);st.rot_min=F(0.1);st.rot_max=F(-0.1)}}
+      // front-facing look-at: the head shifts and tilts a little toward the mouse,
+      // face parts shift a bit more (parallax), front hair a little, back hair the other way
+      if(head){const px=(f,inv)=>{const x=Math.max(1,Math.round(hw*f)),y=Math.max(1,Math.round(hh*f*.7));
+          Object.assign(st,{follow_type:I(0),pos_x_min:F(-x),pos_x_max:F(x),pos_y_min:F(-y),pos_y_max:F(y)});if(inv){st.pos_invert_x=true;st.pos_invert_y=true}};
+        if(r.isMainHead){px(.03);st.follow_type2=I(0);st.rot_min=F(-0.05);st.rot_max=F(0.05)}
+        else if(r.cat==='face'&&r.parentKey===head.key)px(.02);
+        else if(r.cat==='hair'&&r.parentKey===head.key)/(back|belakang)/i.test(r.orig+' '+r.name)?px(.01,true):px(.01);}}
     if(r.eyeRole==='sclera')st.clip=I(2);
     if(r.eyeRole==='pupil'){const s2=sel.find(x=>x.eyeFolder&&x.eyeFolder.id===r.eyeFolder.id&&x.eyeRole==='sclera')||r;
       const mx=Math.max(2,Math.round(s2.crop.w*.06)),my=Math.max(2,Math.round(s2.crop.h*.09));
       Object.assign(st,{follow_type:I(0),pos_x_min:F(-mx),pos_x_max:F(mx),pos_y_min:F(-my),pos_y_max:F(my)})}
     nodes.push({key:r.key,name:r.name,parentKey:pk,anchor:world(pivotOf(r,all)),center,png:new Uint8Array(await r.blob.arrayBuffer()),state:st,ord:idx.get(r.key)});
   }
-  for(const id of used){const F=folders.get(id),kids=nodes.filter(n=>{const r=all.get(n.key);return r.eyeFolder&&r.eyeFolder.id===id});
+  for(const id of used){const Fd=folders.get(id),kids=nodes.filter(n=>{const r=all.get(n.key);return r.eyeFolder&&r.eyeFolder.id===id});
     const sclera=kids.find(n=>all.get(n.key).eyeRole==='sclera')||kids[0];
-    nodes.push({key:'@'+id,name:F.name,parentKey:rigOn?resolve(F.parentKey):null,anchor:sclera.center,center:sclera.center,
-      state:{folder:true,should_blink:true},ord:Math.min(...kids.map(n=>n.ord))-.5})}
+    nodes.push({key:'@'+id,name:Fd.name,parentKey:rigOn?resolve(Fd.parentKey):null,anchor:sclera.center,center:sclera.center,
+      state:Object.assign({folder:true,should_blink:true},head&&Fd.parentKey===head.key?{follow_type:I(0),pos_x_min:F(-Math.max(1,Math.round(hw*.02))),pos_x_max:F(Math.max(1,Math.round(hw*.02))),pos_y_min:F(-Math.max(1,Math.round(hh*.014))),pos_y_max:F(Math.max(1,Math.round(hh*.014)))}:{}),ord:Math.min(...kids.map(n=>n.ord))-.5})}
   nodes.sort((a,b)=>a.ord-b.ord).forEach((n,i)=>n.abs=i);
   return makeRemix(nodes);
 }
