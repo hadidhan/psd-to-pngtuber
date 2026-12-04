@@ -21,7 +21,7 @@ button,.btn{font:inherit;color:var(--ink);background:var(--pn2);border:1px solid
 button:disabled{opacity:.4;cursor:default}.pri{background:var(--acc);border-color:var(--acc);color:#1c1d21;font-weight:700}
 button:focus-visible,.btn:focus-within{outline:2px solid var(--acc);outline-offset:2px}
 .seg{display:inline-flex;border:1px solid var(--ln);border-radius:8px;overflow:hidden}.seg button{border:0;border-radius:0;min-height:38px}.seg button.on{background:#3a3722;color:var(--acc)}
-main{display:grid;grid-template-columns:1fr 290px;min-height:0}
+main{display:grid;grid-template-columns:1fr 320px;min-height:0}
 #stage{position:relative;background:#141518 repeating-conic-gradient(#18191d 0 25%,#141518 0 50%) 0 0/22px 22px;overflow:hidden}
 #cv{position:absolute;inset:0;width:100%;height:100%}
 #intro{position:absolute;inset:0;display:grid;place-items:center;padding:24px}
@@ -41,6 +41,31 @@ aside h3{font-size:12px;color:var(--mut);margin:0 0 8px;font-weight:600}
 footer{padding:7px 14px;background:var(--pn);border-top:1px solid var(--ln);color:var(--mut);font-size:13px}
 #busy{position:fixed;inset:0;background:#000a;display:none;place-items:center;z-index:9}#busy div{background:var(--pn);border:1px solid var(--ln);border-radius:12px;padding:16px 22px;min-width:280px}
 #bar{height:6px;background:var(--ln);border-radius:3px;margin-top:10px;overflow:hidden}#bar i{display:block;height:100%;width:0;background:var(--acc)}
+
+.box{margin-bottom:16px}
+.sws{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+.swb{width:34px;height:34px;min-height:34px;padding:0;border-radius:8px;background:var(--c);border:2px solid var(--ln);cursor:pointer;position:relative}
+.swb.on{border-color:#fff;box-shadow:0 0 0 2px var(--acc)}
+.swb.pick{background:conic-gradient(red,yellow,lime,cyan,blue,magenta,red);overflow:hidden;display:block}
+.swb.pick input{opacity:0;position:absolute;inset:0;width:100%;height:100%;cursor:pointer}
+.frow{display:grid;grid-template-columns:76px 1fr auto;gap:8px;align-items:center;margin-bottom:8px;color:var(--mut)}
+.frow input[type=text]{font:14px/1 ui-monospace,monospace;background:var(--pn2);color:var(--ink);border:1px solid var(--ln);border-radius:6px;padding:7px 8px;grid-column:span 2}
+.frow input[type=range]{accent-color:var(--acc)}
+.frow output{width:28px;text-align:right;font-variant-numeric:tabular-nums}
+.wide{width:100%;justify-content:center;margin-top:6px}
+.pri2{border-color:var(--acc);color:var(--acc)}
+#eyed.on{background:#3a3722;border-color:var(--acc)}
+.lrow{display:grid;grid-template-columns:22px 1fr auto;gap:6px;align-items:center;padding:4px 6px;border-radius:6px;font-size:13px}
+.lrow:hover{background:var(--pn2)}
+.lrow .n{cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lrow.grp .n{color:var(--mut);font-weight:600;cursor:default}
+.lrow.sel{background:#3a3722}
+.lrow input{accent-color:var(--acc);margin:0}
+.lrow.dim .n{opacity:.5}
+.cl{color:var(--mut);margin-right:3px}
+#solo{display:flex;gap:8px;align-items:center;justify-content:space-between;background:#3a3722;border-radius:8px;padding:6px 8px;margin-bottom:8px;font-size:13px}
+#solo button{min-height:30px;padding:4px 10px}
+#stage.eyedrop canvas{cursor:crosshair}
 @media(max-width:760px){main{grid-template-columns:1fr;grid-template-rows:1fr 220px}aside{border-left:0;border-top:1px solid var(--ln)}}
 </style>
 </head>
@@ -59,19 +84,38 @@ footer{padding:7px 14px;background:var(--pn);border-top:1px solid var(--ln);colo
       <h2>You cut the parts, this tool patches behind them</h2>
       <ol>
         <li>Cut your parts as usual in Clip Studio Paint, Photoshop or any app that saves PSD.</li>
-        <li>On each part layer that has a hidden area, paint over that hidden area with <span class="sw"></span><code>#FF00FF</code> (R255 G0 B255). Any brush, 100% opacity, directly on that layer.</li>
+        <li>On each part layer that has a hidden area, paint over that hidden area with one marker colour, by default <span class="sw"></span><code>#FF00FF</code> (R255 G0 B255). Any brush, 100% opacity, directly on that layer. If your art uses that colour, pick another marker colour on the right first.</li>
         <li>Save as an 8-bit RGB PSD.</li>
-        <li>Open it here. Every magenta area is filled right away with colours from that same layer.</li>
+        <li>Open it here. Every marked area is filled right away with colours from that same layer.</li>
         <li>Check the result, then click <b>Download patched PSD</b>.</li>
       </ol>
       <div class="drop" id="drop">or drop a PSD file here</div>
       <p class="hint">Everything runs in your browser. Your file is not uploaded anywhere.</p>
     </div></div>
   </div>
-  <aside id="side" hidden>
-    <h3>Patched layers</h3>
-    <div id="list"></div>
-    <p class="hint">Click a layer to hide it for a moment and see what is behind it. This does not change the downloaded file.</p>
+  <aside id="side">
+    <section class="box">
+      <h3>Patch colour</h3>
+      <div class="sws" id="sws">
+        <button class="swb" data-c="#ff00ff" style="--c:#ff00ff" title="#FF00FF"></button>
+        <button class="swb" data-c="#00ffff" style="--c:#00ffff" title="#00FFFF"></button>
+        <button class="swb" data-c="#ffff00" style="--c:#ffff00" title="#FFFF00"></button>
+        <button class="swb" data-c="#00ff00" style="--c:#00ff00" title="#00FF00"></button>
+        <button class="swb" data-c="#0000ff" style="--c:#0000ff" title="#0000FF"></button>
+        <label class="swb pick" title="Any colour"><input id="col" type="color" value="#ff00ff"></label>
+      </div>
+      <div class="frow"><label for="hex">Hex</label><input id="hex" type="text" value="#FF00FF" maxlength="7" spellcheck="false"></div>
+      <div class="frow"><label for="tol">Tolerance</label><input id="tol" type="range" min="4" max="120" value="40"><output id="tolv">40</output></div>
+      <button id="eyed" class="wide" disabled>Pick the colour from the preview</button>
+      <button id="rerun" class="wide pri2" disabled>Patch again with this colour</button>
+      <p class="hint" style="margin-top:6px">Use a colour that does not appear anywhere in your art. Pink hair? Mark with cyan or yellow instead.</p>
+    </section>
+    <section class="box">
+      <h3 id="lh">Layers</h3>
+      <div id="solo" hidden></div>
+      <div id="list"><p class="hint">Open a PSD to see its layers.</p></div>
+      <p class="hint">Eye: show or hide in the preview. Click a name to view that layer on its own. Nothing here changes the downloaded file.</p>
+    </section>
   </aside>
 </main>
 <footer id="status">No file yet.</footer>
@@ -572,92 +616,161 @@ if (typeof module !== 'undefined') module.exports = Core;
 </script>
 <script>{
 const $ = id => document.getElementById(id), C = Core;
-const S = { psd: null, name: 'hasil', layers: [], ps: 1, show: 'after', peek: new Set() };
+const S = { psd: null, name: 'result', ps: 1, show: 'after', hide: new Set(), solo: null, color: [255, 0, 255], tol: 40, eyedrop: false };
 const mk = (w, h) => { const c = document.createElement('canvas'); c.width = Math.max(1, w); c.height = Math.max(1, h); return c; };
 const tick = () => new Promise(r => setTimeout(r, 16));
 const status = t => $('status').textContent = t;
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const hex = c => '#' + c.map(v => v.toString(16).padStart(2, '0')).join('').toUpperCase();
 let dlNs = null;
 (async () => { if (window.claude && claude.use) { try { dlNs = await claude.use('downloads'); } catch (e) { dlNs = null; } } })();
 
+// ---------- marker colour ----------
+try { const saved = JSON.parse(localStorage.getItem('mp-colour') || 'null'); if (saved && saved.c && saved.c.length === 3) { S.color = saved.c; S.tol = saved.t || 40; } } catch (e) {}
+function setColor(c, fromUser) {
+  S.color = c; $('hex').value = hex(c); $('col').value = hex(c).toLowerCase(); $('tol').value = S.tol; $('tolv').textContent = S.tol;
+  document.querySelectorAll('.swb[data-c]').forEach(b => b.classList.toggle('on', b.dataset.c.toUpperCase() === hex(c)));
+  document.querySelectorAll('.sw').forEach(e => e.style.background = hex(c));
+  document.querySelectorAll('#intro code').forEach(e => e.textContent = hex(c));
+  try { localStorage.setItem('mp-colour', JSON.stringify({ c, t: S.tol })); } catch (e) {}
+  if (fromUser && S.psd) status('Marker colour ' + hex(c) + '. Click "Patch again with this colour" to apply it.');
+}
+const parseHex = v => { const m = /^#?([0-9a-f]{6})$/i.exec(v.trim()); return m ? [0, 2, 4].map(i => parseInt(m[1].slice(i, i + 2), 16)) : null; };
+$('sws').addEventListener('click', e => { const b = e.target.closest('.swb[data-c]'); if (b) setColor(parseHex(b.dataset.c), true); });
+$('col').addEventListener('input', e => setColor(parseHex(e.target.value), true));
+$('hex').addEventListener('change', e => { const c = parseHex(e.target.value); if (c) setColor(c, true); else $('hex').value = hex(S.color); });
+$('tol').addEventListener('input', e => { S.tol = +e.target.value; $('tolv').textContent = S.tol; try { localStorage.setItem('mp-colour', JSON.stringify({ c: S.color, t: S.tol })); } catch (er) {} });
+$('eyed').addEventListener('click', () => { S.eyedrop = !S.eyedrop; $('eyed').classList.toggle('on', S.eyedrop); $('stage').classList.toggle('eyedrop', S.eyedrop);
+  if (S.eyedrop) { S.show = 'before'; seg(); draw(); status('Click on a marked area in the preview to take its colour.'); } });
+$('rerun').addEventListener('click', () => patchAll());
+setColor(S.color);
+
+function isMark(r, g, b, a) { if (a === 0) return false; const [R, G, B] = S.color; const d = (r - R) ** 2 + (g - G) ** 2 + (b - B) ** 2; return d <= S.tol * S.tol * 3; }
+
+// ---------- open + patch ----------
 async function open(f) {
   if (!f) return; if (!/\.psd$/i.test(f.name)) return status('Please choose a .psd file.');
   S.name = f.name.replace(/\.[^.]+$/, '');
-  $('busy').style.display = 'grid'; const bar = $('bar').firstChild; bar.style.width = '0';
+  showBusy('Reading ' + f.name + '…');
   try {
-    $('busyt').textContent = 'Reading ' + f.name + '…'; await tick();
-    const psd = await C.readPSD(await f.arrayBuffer(), p => { bar.style.width = Math.round(p * 40) + '%'; return tick(); });
-    S.psd = psd; S.peek.clear();
+    const psd = await C.readPSD(await f.arrayBuffer(), p => { bar(p * 0.4); return tick(); });
+    psd.layers.forEach(l => { l.orig = l.rgba; });
+    S.psd = psd; S.hide.clear(); S.solo = null;
     S.ps = Math.min(1, 2600 / Math.max(psd.width, psd.height));
+    psd.layers.forEach(l => { l.cOrig = cache(l, l.orig); });
+    $('intro').hidden = true; $('dl').disabled = false; $('rerun').disabled = false; $('eyed').disabled = false;
+    fit();
+    await patchAll(true);
+  } catch (e) { console.error(e); status('Could not open the file: ' + e.message); hideBusy(); }
+}
+async function patchAll(fresh) {
+  if (!S.psd) return; const psd = S.psd;
+  if (!fresh) showBusy('Patching…');
+  try {
     const todo = [];
     for (const l of psd.layers) {
-      l.before = null; l.state = null;
-      if (!l.rgba) continue;
+      l.rgba = l.orig; l.state = null; l.cAfter = l.cOrig;
+      if (!l.orig) continue;
       const n = l.w * l.h, fill = new Uint8Array(n), src = new Uint8Array(n); let m = 0;
-      for (let k = 0; k < n; k++) { const j = k * 4; if (C.isMarker(l.rgba[j], l.rgba[j + 1], l.rgba[j + 2], l.rgba[j + 3])) { fill[k] = 1; m++; } else if (l.rgba[j + 3] > 127) src[k] = 1; }
-      if (m) todo.push({ l, fill, src });
+      for (let k = 0; k < n; k++) { const j = k * 4; if (isMark(l.orig[j], l.orig[j + 1], l.orig[j + 2], l.orig[j + 3])) { fill[k] = 1; m++; } else if (l.orig[j + 3] > 127) src[k] = 1; }
+      if (m >= 16) todo.push({ l, fill, src, m }); // ignore a few stray pixels that happen to match
     }
-    $('busyt').textContent = todo.length ? 'Patching ' + todo.length + ' layers…' : 'No magenta found';
+    $('busyt').textContent = todo.length ? 'Patching ' + todo.length + ' layers…' : 'No marked areas found';
     for (let i = 0; i < todo.length; i++) {
-      const { l, fill, src } = todo[i];
-      l.before = l.rgba;
-      const r = C.autofill(l.rgba, src, fill, l.w, l.h, { clean: 2 });
-      if (r.ok) { l.rgba = r.rgba; l.state = 'ok'; } else l.state = 'bad';
-      bar.style.width = Math.round(40 + 55 * (i + 1) / todo.length) + '%'; await tick();
+      const { l, fill, src, m } = todo[i];
+      const r = C.autofill(l.orig, src, fill, l.w, l.h, { clean: 2 });
+      l.marked = m;
+      if (r.ok) { l.rgba = r.rgba; l.state = 'ok'; l.cAfter = cache(l, l.rgba); } else l.state = 'bad';
+      bar(0.4 + 0.6 * (i + 1) / todo.length); await tick();
     }
-    for (const l of psd.layers) { l.cAfter = cache(l, l.rgba); l.cBefore = l.before ? cache(l, l.before) : l.cAfter; }
-    $('intro').hidden = true; $('side').hidden = false; $('ba').hidden = !todo.length; $('dl').disabled = false;
-    list(); fit(); draw();
+    $('ba').hidden = !todo.length; list(); draw();
     const bad = psd.layers.filter(l => l.state === 'bad').map(l => l.name);
-    status(todo.length ? `${todo.length - bad.length} of ${todo.length} layers patched.` + (bad.length ? ' Could not patch (the layer has no colour left to sample): ' + bad.join(', ') + '. Their magenta was left in place.' : ' Check the result, then download.')
-      : `No #FF00FF areas found in ${psd.layers.length} layers. Paint the hidden areas magenta on the part layers, then save again.`);
-  } catch (e) { console.error(e); status('Could not open the file: ' + e.message); }
-  finally { $('busy').style.display = 'none'; }
+    status(todo.length ? `${todo.length - bad.length} of ${todo.length} layers patched with marker ${hex(S.color)}.` + (bad.length ? ' Could not patch (the layer has no colour left to sample): ' + bad.join(', ') + '. Their marker was left in place.' : ' Check the result, then download.')
+      : `No ${hex(S.color)} areas found in ${psd.layers.length} layers. If you marked with another colour, pick it on the right (or use "Pick the colour from the preview") and patch again.`);
+  } catch (e) { console.error(e); status('Patching failed: ' + e.message); }
+  finally { hideBusy(); }
 }
 function cache(l, rgba) {
   if (!rgba) return null;
   const f = mk(l.w, l.h); f.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(rgba.buffer, rgba.byteOffset, l.w * l.h * 4), l.w, l.h), 0, 0);
   const c = mk(Math.ceil(l.w * S.ps), Math.ceil(l.h * S.ps)), g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(f, 0, 0, c.width, c.height); return c;
 }
-function list() {
-  const ls = S.psd.layers.filter(l => l.state).sort((a, b) => (a.state === 'bad' ? 0 : 1) - (b.state === 'bad' ? 0 : 1));
-  $('list').innerHTML = ls.length ? ls.map(l => `<div class="row${S.peek.has(l) ? ' off' : ''}" data-i="${S.psd.layers.indexOf(l)}"><div><div class="n">${esc(l.name)}</div><div class="g">${esc(l.path.map(g => g.name).join(' / '))}</div></div><span class="tag ${l.state === 'ok' ? 'ok">patched' : 'bad">failed'}</span></div>`).join('') : '<p class="hint">No layers with magenta marks.</p>';
-}
-$('list').addEventListener('click', e => { const r = e.target.closest('.row'); if (!r) return; const l = S.psd.layers[+r.dataset.i]; S.peek.has(l) ? S.peek.delete(l) : S.peek.add(l); list(); draw(); });
-$('ba').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; S.show = b.dataset.v; [...$('ba').children].forEach(x => x.classList.toggle('on', x === b)); draw(); });
+function showBusy(t) { $('busyt').textContent = t; $('busy').style.display = 'grid'; bar(0); }
+function hideBusy() { $('busy').style.display = 'none'; }
+function bar(p) { $('bar').firstChild.style.width = Math.round(p * 100) + '%'; }
 
-// ---- preview (clipping + blend aware) ----
+// ---------- layer list (all layers, with folders) ----------
+function list() {
+  const L = S.psd.layers; let prev = [], html = '';
+  L.forEach((l, i) => {
+    const P = l.path; let k = 0; while (k < prev.length && k < P.length && prev[k].id === P[k].id) k++;
+    for (let j = k; j < P.length; j++) html += `<div class="lrow grp" style="padding-left:${6 + j * 14}px"><span></span><span class="n">▾ ${esc(P[j].name)}${P[j].hidden ? ' (hidden in file)' : ''}</span><span></span></div>`;
+    prev = P;
+    const tag = l.state === 'ok' ? '<span class="tag ok">patched</span>' : l.state === 'bad' ? '<span class="tag bad">failed</span>' : '';
+    const fileHidden = l.hidden || P.some(g => g.hidden);
+    html += `<div class="lrow${S.solo === l ? ' sel' : ''}${fileHidden ? ' dim' : ''}" style="padding-left:${6 + P.length * 14}px"><input type="checkbox" data-eye="${i}" ${visible(l) ? 'checked' : ''} title="Show in preview"><span class="n" data-solo="${i}" title="View this layer on its own">${l.clip ? '<span class="cl">↳</span>' : ''}${esc(l.name)}</span>${tag}</div>`;
+  });
+  $('list').innerHTML = html;
+  const nOk = L.filter(l => l.state === 'ok').length, nBad = L.filter(l => l.state === 'bad').length;
+  $('lh').textContent = `Layers (${L.length})` + (nOk + nBad ? ` · ${nOk} patched` + (nBad ? `, ${nBad} failed` : '') : '');
+  $('solo').hidden = !S.solo;
+  if (S.solo) $('solo').innerHTML = `<span>Viewing only <b>${esc(S.solo.name)}</b></span><button id="soloX">Show all</button>`;
+}
+const fileHiddenOf = l => l.hidden || l.path.some(g => g.hidden);
+const visible = l => S.hide.has(l) ? false : (S.hide.has('show:' + S.psd.layers.indexOf(l)) ? true : !fileHiddenOf(l));
+$('list').addEventListener('click', e => {
+  const eye = e.target.dataset.eye, so = e.target.closest('[data-solo]');
+  if (eye !== undefined) { const l = S.psd.layers[+eye], key = 'show:' + eye; S.hide.delete(l); S.hide.delete(key); if (e.target.checked !== !fileHiddenOf(l)) S.hide.add(e.target.checked ? key : l); draw(); return; }
+  if (so) { const l = S.psd.layers[+so.dataset.solo]; S.solo = S.solo === l ? null : l; list(); fit(); draw(); }
+});
+$('solo').addEventListener('click', e => { if (e.target.id === 'soloX') { S.solo = null; list(); fit(); draw(); } });
+function seg() { [...$('ba').children].forEach(x => x.classList.toggle('on', x.dataset.v === S.show)); }
+$('ba').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; S.show = b.dataset.v; seg(); draw(); });
+
+// ---------- preview ----------
 const BL = { 'mul ': 'multiply', 'scrn': 'screen', 'over': 'overlay', 'dark': 'darken', 'lite': 'lighten', 'lddg': 'lighter', 'sLit': 'soft-light', 'hLit': 'hard-light', 'diff': 'difference', 'div ': 'color-dodge', 'idiv': 'color-burn', 'hue ': 'hue', 'sat ': 'saturation', 'colr': 'color', 'lum ': 'luminosity' };
-const hidden = l => l.hidden || l.path.some(g => g.hidden) || S.peek.has(l);
-function compose(scale, pick) {
+function compose(scale, pick, isHidden) {
   const W = Math.ceil(S.psd.width * scale), H = Math.ceil(S.psd.height * scale), out = mk(W, H), x = out.getContext('2d');
   const put = (g, l, c) => { g.globalAlpha = l.opacity / 255; g.globalCompositeOperation = BL[l.blend] || 'source-over'; g.drawImage(c, l.left * scale, l.top * scale, l.w * scale, l.h * scale); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; };
   let run = null;
-  const flush = () => { if (!run) return; const [b, ...cl] = run; run = null; const bc = pick(b); if (!bc || hidden(b)) return;
+  const flush = () => { if (!run) return; const [b, ...cl] = run; run = null; const bc = pick(b); if (!bc || isHidden(b)) return;
     if (!cl.length) return put(x, b, bc);
     const t = mk(W, H), tx = t.getContext('2d'); tx.drawImage(bc, b.left * scale, b.top * scale, b.w * scale, b.h * scale);
-    for (const c of cl) { const cc = pick(c); if (cc && !hidden(c)) put(tx, c, cc); }
+    for (const c of cl) { const cc = pick(c); if (cc && !isHidden(c)) put(tx, c, cc); }
     tx.globalCompositeOperation = 'destination-in'; tx.drawImage(bc, b.left * scale, b.top * scale, b.w * scale, b.h * scale);
     x.globalAlpha = b.opacity / 255; x.globalCompositeOperation = BL[b.blend] || 'source-over'; x.drawImage(t, 0, 0); x.globalAlpha = 1; x.globalCompositeOperation = 'source-over'; };
   for (const l of S.psd.layers.slice().reverse()) { if (l.clip && run) run.push(l); else { flush(); run = [l]; } }
   flush(); return out;
 }
 const cv = $('cv'), ctx = cv.getContext('2d'); let view = { s: 1, ox: 0, oy: 0 }, comp = null;
-function fit() { const r = $('stage').getBoundingClientRect(); if (!S.psd) return; const s = Math.min(r.width / S.psd.width, r.height / S.psd.height) * 0.95; view = { s, ox: (r.width - S.psd.width * s) / 2, oy: (r.height - S.psd.height * s) / 2 }; }
+function fit() { const r = $('stage').getBoundingClientRect(); if (!S.psd) return;
+  const b = S.solo && S.solo.orig ? { x: S.solo.left, y: S.solo.top, w: S.solo.w, h: S.solo.h } : { x: 0, y: 0, w: S.psd.width, h: S.psd.height };
+  const s = Math.min(r.width / b.w, r.height / b.h) * 0.92; view = { s, ox: (r.width - b.w * s) / 2 - b.x * s, oy: (r.height - b.h * s) / 2 - b.y * s }; }
 function draw(keep) {
   const r = $('stage').getBoundingClientRect(), d = devicePixelRatio || 1; cv.width = r.width * d; cv.height = r.height * d;
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, cv.width, cv.height); if (!S.psd) return;
-  if (!keep || !comp) comp = compose(S.ps, l => S.show === 'before' ? l.cBefore : l.cAfter);
-  const k = view.s / S.ps; ctx.setTransform(k * d, 0, 0, k * d, view.ox * d, view.oy * d); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, comp.width, comp.height); ctx.drawImage(comp, 0, 0);
+  const pick = l => S.show === 'before' ? l.cOrig : l.cAfter;
+  if (!keep || !comp) comp = S.solo ? compose(S.ps, l => l === S.solo ? pick(l) : null, l => l !== S.solo) : compose(S.ps, pick, l => !visible(l));
+  const k = view.s / S.ps; ctx.setTransform(k * d, 0, 0, k * d, view.ox * d, view.oy * d);
+  if (!S.solo) { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, comp.width, comp.height); }
+  else { ctx.strokeStyle = 'rgba(255,255,255,.25)'; ctx.lineWidth = 1 / k; ctx.strokeRect(0, 0, comp.width, comp.height); }
+  ctx.drawImage(comp, 0, 0);
 }
 new ResizeObserver(() => { fit(); draw(true); }).observe($('stage'));
 let drag = null;
-cv.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY, ox: view.ox, oy: view.oy }; cv.setPointerCapture(e.pointerId); });
+cv.addEventListener('pointerdown', e => {
+  if (S.eyedrop && comp) {
+    const r = cv.getBoundingClientRect(), x = Math.floor(((e.clientX - r.left) - view.ox) / view.s * S.ps), y = Math.floor(((e.clientY - r.top) - view.oy) / view.s * S.ps);
+    if (x >= 0 && y >= 0 && x < comp.width && y < comp.height) { const p = comp.getContext('2d').getImageData(x, y, 1, 1).data;
+      if (p[3] > 0) { setColor([p[0], p[1], p[2]]); status('Took ' + hex(S.color) + '. Click "Patch again with this colour" to apply it.'); } }
+    S.eyedrop = false; $('eyed').classList.remove('on'); $('stage').classList.remove('eyedrop'); return;
+  }
+  drag = { x: e.clientX, y: e.clientY, ox: view.ox, oy: view.oy }; cv.setPointerCapture(e.pointerId); });
 cv.addEventListener('pointermove', e => { if (!drag) return; view.ox = drag.ox + e.clientX - drag.x; view.oy = drag.oy + e.clientY - drag.y; draw(true); });
 cv.addEventListener('pointerup', () => drag = null);
-cv.addEventListener('wheel', e => { if (!S.psd) return; e.preventDefault(); const r = cv.getBoundingClientRect(), cx = e.clientX - r.left, cy = e.clientY - r.top, ns = Math.min(8, Math.max(0.02, view.s * Math.exp(-e.deltaY * 0.0015))); view.ox = cx - (cx - view.ox) * ns / view.s; view.oy = cy - (cy - view.oy) * ns / view.s; view.s = ns; draw(true); }, { passive: false });
+cv.addEventListener('wheel', e => { if (!S.psd) return; e.preventDefault(); const r = cv.getBoundingClientRect(), cx = e.clientX - r.left, cy = e.clientY - r.top, ns = Math.min(16, Math.max(0.02, view.s * Math.exp(-e.deltaY * 0.0015))); view.ox = cx - (cx - view.ox) * ns / view.s; view.oy = cy - (cy - view.oy) * ns / view.s; view.s = ns; draw(true); }, { passive: false });
 
-// ---- export ----
+// ---------- export ----------
 const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
 function zipStore(name, chunks) {
   let crc = 0xFFFFFFFF, size = 0; for (const c of chunks) { for (let i = 0; i < c.length; i++) crc = CRC[(crc ^ c[i]) & 255] ^ (crc >>> 8); size += c.length; } crc = (crc ^ 0xFFFFFFFF) >>> 0;
@@ -668,11 +781,10 @@ function zipStore(name, chunks) {
   return new Blob([lh, nb, ...chunks, cd, nb, end], { type: 'application/zip' });
 }
 $('dl').onclick = async () => {
-  if (!S.psd) return; $('busyt').textContent = 'Building the PSD…'; $('busy').style.display = 'grid'; await tick(); await tick();
+  if (!S.psd) return; showBusy('Building the PSD…'); await tick(); await tick();
   try {
-    const keepPeek = new Set(S.peek); S.peek.clear();
-    let composite = null; try { composite = compose(1, l => l.rgba ? (() => { const f = mk(l.w, l.h); f.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(l.rgba.buffer, l.rgba.byteOffset, l.w * l.h * 4), l.w, l.h), 0, 0); return f; })() : null).getContext('2d').getImageData(0, 0, S.psd.width, S.psd.height).data; } catch (e) { console.warn('composite skipped', e); }
-    keepPeek.forEach(l => S.peek.add(l));
+    let composite = null;
+    try { composite = compose(1, l => l.rgba ? (() => { const f = mk(l.w, l.h); f.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(l.rgba.buffer, l.rgba.byteOffset, l.w * l.h * 4), l.w, l.h), 0, 0); return f; })() : null, fileHiddenOf).getContext('2d').getImageData(0, 0, S.psd.width, S.psd.height).data; } catch (e) { console.warn('composite skipped', e); }
     const chunks = C.writePSD({ width: S.psd.width, height: S.psd.height, composite,
       layers: S.psd.layers.map(l => ({ name: l.name, x: l.left, y: l.top, w: l.w, h: l.h, rgba: l.rgba, hidden: l.hidden, opacity: l.opacity, blend: l.blend, clip: l.clip, path: l.path })) });
     const fname = S.name + '_patched.psd';
@@ -684,11 +796,11 @@ $('dl').onclick = async () => {
       status('Saved: ' + fname + '. Layer names, order, groups, blend modes and clipping are kept as they were.');
     }
   } catch (e) { console.error(e); status('Could not build the PSD: ' + e.message); }
-  finally { $('busy').style.display = 'none'; }
+  finally { hideBusy(); }
 };
 $('file').addEventListener('change', e => open(e.target.files[0]));
 ['dragover', 'drop'].forEach(ev => document.addEventListener(ev, e => { e.preventDefault(); if (ev === 'drop') open(e.dataTransfer.files[0]); }));
-window.__TM = { S, open };
+window.__TM = { S, open, patchAll, setColor };
 }
 </script>
 </body>

@@ -3,12 +3,12 @@
 Fill the hidden areas behind cut parts in a layered PSD. You cut the parts yourself; this page paints what is behind them.
 
 1. Cut the parts in Clip Studio Paint (or any app that saves PSD).
-2. On each part layer, paint the area that is covered by other parts with **#FF00FF** (R255 G0 B255), any brush, 100% opacity, on that same layer.
+2. On each part layer, paint the area that is covered by other parts with one marker colour (default **#FF00FF**, R255 G0 B255), any brush, 100% opacity, on that same layer. If your art already uses that colour (pink or purple hair, for example), mark with another colour such as cyan or yellow and choose it in the **Patch colour** panel (swatches, hex, colour picker, or pick it straight from the preview).
 3. Save as an 8-bit RGB PSD and open it in `index.html` (or the GitHub Pages link).
-4. Every magenta area is filled with colours continued from that layer. Check Before/After, click a layer to hide it and peek behind it, then download the patched PSD.
+4. Every marked area is filled with colours continued from that layer. The **Layers** panel lists every layer with its folders: use the eye to show or hide a layer in the preview, click a name to view that layer on its own, and switch Before/After to compare. Then download the patched PSD.
 
 Layer names, order, folders, blend modes and clipping are kept. Runs entirely in the browser; nothing is uploaded.
 
-Layers whose part is completely hidden (for example teeth behind lips) have no colour to sample; they are marked as failed and keep their magenta.
+Layers whose part is completely hidden (for example teeth behind lips) have no colour to sample; they are marked as failed and keep their marker.
 
-Avoid very bright pinks and purples in the artwork itself: colours close to #FF00FF are treated as marks.
+Only colours within the chosen tolerance of the marker are treated as marks; layers with fewer than 16 matching pixels are ignored.
