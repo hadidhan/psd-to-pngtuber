@@ -49,3 +49,6 @@ Use **Output size** to export smaller PNGs (75%, 50%, 37.5%, 25% of the canvas) 
 ## Develop
 Source lives in `src/`. After editing, run `python3 build.py` to regenerate `index.html`.
 Test: `python3 tests/make_test_psd.py test.psd && node tests/parse_test.js test.psd`
+
+## Also in this repo
+- **[Magenta Patch](magenta-patch/)**: paint the hidden area behind each cut part with #FF00FF, open the PSD, and the patches are filled for you. See `magenta-patch/README.md`.
