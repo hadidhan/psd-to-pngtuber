@@ -52,6 +52,7 @@ footer{padding:7px 14px;background:var(--pn);border-top:1px solid var(--ln);colo
 .frow input[type=text]{font:14px/1 ui-monospace,monospace;background:var(--pn2);color:var(--ink);border:1px solid var(--ln);border-radius:6px;padding:7px 8px;grid-column:span 2}
 .frow input[type=range]{accent-color:var(--acc)}
 .frow output{width:28px;text-align:right;font-variant-numeric:tabular-nums}
+.chk2{display:flex;gap:8px;align-items:center;margin:4px 0 0;color:var(--ink)}.chk2 input{accent-color:var(--acc);width:16px;height:16px}
 .wide{width:100%;justify-content:center;margin-top:6px}
 .pri2{border-color:var(--acc);color:var(--acc)}
 #eyed.on{background:#3a3722;border-color:var(--acc)}
@@ -86,7 +87,7 @@ footer{padding:7px 14px;background:var(--pn);border-top:1px solid var(--ln);colo
         <li>Cut your parts as usual in Clip Studio Paint, Photoshop or any app that saves PSD.</li>
         <li>On each part layer that has a hidden area, paint over that hidden area with one marker colour, by default <span class="sw"></span><code>#FF00FF</code> (R255 G0 B255). Any brush, 100% opacity, directly on that layer. If your art uses that colour, pick another marker colour on the right first.</li>
         <li>Save as an 8-bit RGB PSD.</li>
-        <li>Open it here. Every marked area is filled right away with colours from that same layer.</li>
+        <li>Open it here. Every marked area is filled right away with colours from that same layer. Want a specific colour in a big area? Paint a small dot of it inside the mark and turn on <b>Use colour dots</b>.</li>
         <li>Check the result, then click <b>Download patched PSD</b>.</li>
       </ol>
       <div class="drop" id="drop">or drop a PSD file here</div>
@@ -107,6 +108,8 @@ footer{padding:7px 14px;background:var(--pn);border-top:1px solid var(--ln);colo
       <div class="frow"><label for="hex">Hex</label><input id="hex" type="text" value="#FF00FF" maxlength="7" spellcheck="false"></div>
       <div class="frow"><label for="tol">Tolerance</label><input id="tol" type="range" min="4" max="120" value="40"><output id="tolv">40</output></div>
       <div class="frow"><label for="fmode">Fill style</label><select id="fmode" style="grid-column:span 2;font:inherit;background:var(--pn2);color:var(--ink);border:1px solid var(--ln);border-radius:6px;padding:6px"><option value="blend">Blend with surrounding colours</option><option value="main">One main colour</option></select></div>
+      <label class="chk2"><input id="dots" type="checkbox"> Use colour dots inside marked areas</label>
+      <p class="hint" style="margin:2px 0 8px 24px">Paint a small dot of the colour you want in the middle of a marked area (not the marker colour). The patch takes that colour there and blends it out to the edges. Works for fully hidden parts too, like teeth.</p>
       <button id="eyed" class="wide" disabled>Pick the colour from the preview</button>
       <button id="rerun" class="wide pri2" disabled>Patch again with this colour</button>
       <p class="hint" style="margin-top:6px">Use a colour that does not appear anywhere in your art. Pink hair? Mark with cyan or yellow instead.</p>
@@ -477,8 +480,20 @@ const Core = (() => {
   }
   // rgba: part pixels (w*h*4). src: Uint8 trusted pixels. fill: Uint8 region to fill (alpha 255 there).
   // clean: also repaint src pixels within `clean` px of the fill region (dirty cut edge). Returns new rgba.
-  function autofill(rgba, src, fill, w, h, { clean = 2, sample = 6, dominant = true, pick = null, mode = null } = {}) {
+  // islands of colour completely surrounded by the marked area (the artist's colour dots)
+  function enclosedIslands(rgba, fill, w, h) {
+    const n = w * h, out = new Uint8Array(n), seen = new Uint8Array(n), st = [];
+    const push = k => { if (!seen[k] && !fill[k]) { seen[k] = 1; st.push(k); } };
+    for (let x = 0; x < w; x++) { push(x); push((h - 1) * w + x); }
+    for (let y = 0; y < h; y++) { push(y * w); push(y * w + w - 1); }
+    while (st.length) { const k = st.pop(), x = k % w; if (k >= w) push(k - w); if (k < n - w) push(k + w); if (x > 0) push(k - 1); if (x < w - 1) push(k + 1); }
+    let c = 0; for (let k = 0; k < n; k++) if (!fill[k] && !seen[k] && rgba[k * 4 + 3] > 0) { out[k] = 1; c++; }
+    return { mask: out, count: c };
+  }
+  function autofill(rgba, src, fill, w, h, { clean = 2, sample = 6, dominant = true, pick = null, mode = null, dots = false } = {}) {
     if (mode === 'blend') dominant = false;
+    let dotCore = null;
+    if (dots) { const isl = enclosedIslands(rgba, fill, w, h); if (isl.count) { dotCore = erode(isl.mask, w, h, 1); let any = 0; for (let k = 0; k < w * h; k++) any += dotCore[k]; if (!any) dotCore = isl.mask; fill = Uint8Array.from(fill, (v, k) => v || isl.mask[k] ? 1 : 0); } }
     const n = w * h, out = new Uint8ClampedArray(rgba);
     let anyFill = false; for (let k = 0; k < n; k++) if (fill[k]) { anyFill = true; break; }
     if (!anyFill) return { rgba: out, ok: true, filled: 0 };
@@ -487,7 +502,7 @@ const Core = (() => {
     const nearSample = dilate(fill, w, h, sample);
     let s = new Uint8Array(n), cnt = 0; for (let k = 0; k < n; k++) if (src[k] && !nearSample[k] && !fill[k]) { s[k] = 1; cnt++; }
     if (cnt < 50) { cnt = 0; for (let k = 0; k < n; k++) { s[k] = src[k] && !fill[k] ? 1 : 0; cnt += s[k]; } }
-    if (cnt < 20) return { rgba: out, ok: false, filled: 0 };
+    if (cnt < 20 && !dotCore) return { rgba: out, ok: false, filled: 0 };
     const ring = dilate(fill, w, h, sample + 16);
     let wt;
     if (dominant) wt = dominantWeight(rgba, s, w, h, 3, ring, pick);
@@ -503,8 +518,20 @@ const Core = (() => {
       for (let k = 0; k < n; k++) if (flat[k] && !edge[k]) { wt[k] = 1; c3++; }
       if (c3 < 50) { wt = Float32Array.from(s); }
     }
+    if (dotCore) for (let k = 0; k < n; k++) if (dotCore[k]) wt[k] = 3; // the artist's dots lead the colour inside the mark
     const col = new Float32Array(n * 3); for (let k = 0; k < n; k++) { col[k * 3] = rgba[k * 4]; col[k * 3 + 1] = rgba[k * 4 + 1]; col[k * 3 + 2] = rgba[k * 4 + 2]; }
-    const f = pushPull(col, wt, w, h); let filled = 0;
+    let f = pushPull(col, wt, w, h); let filled = 0;
+    if (dotCore) { // spread the dots' colours into broad, soft regions instead of small spots
+      let area = 0; for (let k = 0; k < n; k++) area += fill[k];
+      const R = Math.max(6, Math.round(Math.sqrt(area) / 5)), m = new Float32Array(n);
+      for (let k = 0; k < n; k++) m[k] = fill[k] || src[k] ? 1 : 0;
+      for (let pass = 0; pass < 2; pass++) {
+        const ms = boxSum(m, w, h, R), nf = new Float32Array(n * 3);
+        for (let c = 0; c < 3; c++) { const ch = new Float32Array(n); for (let k = 0; k < n; k++) ch[k] = m[k] ? (fill[k] ? f[k * 3 + c] : rgba[k * 4 + c]) : 0;
+          const cs = boxSum(ch, w, h, R); for (let k = 0; k < n; k++) nf[k * 3 + c] = fill[k] && ms[k] > 0 ? cs[k] / ms[k] : f[k * 3 + c]; }
+        f = nf;
+      }
+    }
     for (let k = 0; k < n; k++) {
       const target = fill[k] || (src[k] && nearClean[k]);
       if (!target) continue;
@@ -625,13 +652,13 @@ const Core = (() => {
     for (let k = 0; k < n; k++) if (fill[k]) out[k * 4 + 3] = 255;
     return { rgba: out, ok: true, filled };
   }
-  return { nearestIndex, refineRough, fillNearest, distIn, gradient, watershed, convexClosing, readPSD, writePSD, dilate, erode, bbox, refineEdge, magicWand, isMarker, autofill, pushPull, packBits, unpackBits };
+  return { enclosedIslands, nearestIndex, refineRough, fillNearest, distIn, gradient, watershed, convexClosing, readPSD, writePSD, dilate, erode, bbox, refineEdge, magicWand, isMarker, autofill, pushPull, packBits, unpackBits };
 })();
 if (typeof module !== 'undefined') module.exports = Core;
 </script>
 <script>{
 const $ = id => document.getElementById(id), C = Core;
-const S = { psd: null, name: 'result', ps: 1, show: 'after', hide: new Set(), solo: null, color: [255, 0, 255], tol: 40, eyedrop: false, fillMode: 'blend' };
+const S = { psd: null, name: 'result', ps: 1, show: 'after', hide: new Set(), solo: null, color: [255, 0, 255], tol: 40, eyedrop: false, fillMode: 'blend', dots: false };
 const mk = (w, h) => { const c = document.createElement('canvas'); c.width = Math.max(1, w); c.height = Math.max(1, h); return c; };
 const tick = () => new Promise(r => setTimeout(r, 16));
 const status = t => $('status').textContent = t;
@@ -658,6 +685,7 @@ $('tol').addEventListener('input', e => { S.tol = +e.target.value; $('tolv').tex
 $('eyed').addEventListener('click', () => { S.eyedrop = !S.eyedrop; $('eyed').classList.toggle('on', S.eyedrop); $('stage').classList.toggle('eyedrop', S.eyedrop);
   if (S.eyedrop) { S.show = 'before'; seg(); draw(); status('Click on a marked area in the preview to take its colour.'); } });
 $('rerun').addEventListener('click', () => patchAll());
+$('dots').addEventListener('change', e => { S.dots = e.target.checked; if (S.psd) status('Colour dots ' + (S.dots ? 'on' : 'off') + '. Click "Patch again with this colour" to apply it.'); });
 $('fmode').addEventListener('change', e => { S.fillMode = e.target.value; if (S.psd) status('Fill style changed. Click "Patch again with this colour" to apply it.'); });
 setColor(S.color);
 
@@ -694,7 +722,7 @@ async function patchAll(fresh) {
     $('busyt').textContent = todo.length ? 'Patching ' + todo.length + ' layers…' : 'No marked areas found';
     for (let i = 0; i < todo.length; i++) {
       const { l, fill, src, m } = todo[i];
-      const r = C.autofill(l.orig, src, fill, l.w, l.h, { clean: 2, mode: S.fillMode === 'blend' ? 'blend' : null });
+      const r = C.autofill(l.orig, src, fill, l.w, l.h, { clean: 2, mode: S.fillMode === 'blend' ? 'blend' : null, dots: S.dots });
       l.marked = m;
       if (r.ok) { l.rgba = r.rgba; l.state = 'ok'; l.cAfter = cache(l, l.rgba); } else l.state = 'bad';
       bar(0.4 + 0.6 * (i + 1) / todo.length); await tick();

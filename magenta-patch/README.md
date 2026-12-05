@@ -11,6 +11,8 @@ Fill the hidden areas behind cut parts in a layered PSD. You cut the parts yours
 
 Layer names, order, folders, blend modes and clipping are kept. Runs entirely in the browser; nothing is uploaded.
 
-Layers whose part is completely hidden (for example teeth behind lips) have no colour to sample; they are marked as failed and keep their marker.
+**Colour dots** (option): paint a small dot of the colour you want inside a marked area, in any colour except the marker. With *Use colour dots inside marked areas* on, the patch takes that colour around the dot and blends it out to the edges. Useful for big marked areas and for parts that are completely hidden.
+
+Without dots, layers whose part is completely hidden (for example teeth behind lips) have no colour to sample; they are marked as failed and keep their marker.
 
 Only colours within the chosen tolerance of the marker are treated as marks; layers with fewer than 16 matching pixels are ignored.
