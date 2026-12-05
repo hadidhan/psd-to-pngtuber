@@ -7,6 +7,8 @@ Fill the hidden areas behind cut parts in a layered PSD. You cut the parts yours
 3. Save as an 8-bit RGB PSD and open it in `index.html` (or the GitHub Pages link).
 4. Every marked area is filled with colours continued from that layer. The **Layers** panel lists every layer with its folders: use the eye to show or hide a layer in the preview, click a name to view that layer on its own, and switch Before/After to compare. Then download the patched PSD.
 
+**Fill style**: *Blend with surrounding colours* (default) continues the shading around the marked area and leaves out lines and hard edges; *One main colour* fills with the layer's most common nearby colour only (useful when a strap or trim beside the mark should not spread in).
+
 Layer names, order, folders, blend modes and clipping are kept. Runs entirely in the browser; nothing is uploaded.
 
 Layers whose part is completely hidden (for example teeth behind lips) have no colour to sample; they are marked as failed and keep their marker.

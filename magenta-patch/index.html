@@ -106,6 +106,7 @@ footer{padding:7px 14px;background:var(--pn);border-top:1px solid var(--ln);colo
       </div>
       <div class="frow"><label for="hex">Hex</label><input id="hex" type="text" value="#FF00FF" maxlength="7" spellcheck="false"></div>
       <div class="frow"><label for="tol">Tolerance</label><input id="tol" type="range" min="4" max="120" value="40"><output id="tolv">40</output></div>
+      <div class="frow"><label for="fmode">Fill style</label><select id="fmode" style="grid-column:span 2;font:inherit;background:var(--pn2);color:var(--ink);border:1px solid var(--ln);border-radius:6px;padding:6px"><option value="blend">Blend with surrounding colours</option><option value="main">One main colour</option></select></div>
       <button id="eyed" class="wide" disabled>Pick the colour from the preview</button>
       <button id="rerun" class="wide pri2" disabled>Patch again with this colour</button>
       <p class="hint" style="margin-top:6px">Use a colour that does not appear anywhere in your art. Pink hair? Mark with cyan or yellow instead.</p>
@@ -476,7 +477,8 @@ const Core = (() => {
   }
   // rgba: part pixels (w*h*4). src: Uint8 trusted pixels. fill: Uint8 region to fill (alpha 255 there).
   // clean: also repaint src pixels within `clean` px of the fill region (dirty cut edge). Returns new rgba.
-  function autofill(rgba, src, fill, w, h, { clean = 2, sample = 6, dominant = true, pick = null } = {}) {
+  function autofill(rgba, src, fill, w, h, { clean = 2, sample = 6, dominant = true, pick = null, mode = null } = {}) {
+    if (mode === 'blend') dominant = false;
     const n = w * h, out = new Uint8ClampedArray(rgba);
     let anyFill = false; for (let k = 0; k < n; k++) if (fill[k]) { anyFill = true; break; }
     if (!anyFill) return { rgba: out, ok: true, filled: 0 };
@@ -487,7 +489,20 @@ const Core = (() => {
     if (cnt < 50) { cnt = 0; for (let k = 0; k < n; k++) { s[k] = src[k] && !fill[k] ? 1 : 0; cnt += s[k]; } }
     if (cnt < 20) return { rgba: out, ok: false, filled: 0 };
     const ring = dilate(fill, w, h, sample + 16);
-    const wt = dominant ? dominantWeight(rgba, s, w, h, 3, ring, pick) : Float32Array.from(s);
+    let wt;
+    if (dominant) wt = dominantWeight(rgba, s, w, h, 3, ring, pick);
+    else { // blend every surrounding colour, but leave out lines and hard edges so they don't smear in
+      const g = gradient(rgba, w, h), gs = [];
+      for (let k = 0; k < n; k++) if (s[k]) gs.push(g[k]);
+      gs.sort((a, b) => a - b);
+      const T = Math.max(18, gs[Math.floor(gs.length * 0.8)] || 18);
+      const flat = new Uint8Array(n); let c2 = 0;
+      for (let k = 0; k < n; k++) if (s[k] && g[k] < T) { flat[k] = 1; c2++; }
+      const edge = dilate(Uint8Array.from(g, (v, k) => s[k] && v >= T ? 1 : 0), w, h, 1); // also skip pixels right next to a line
+      wt = new Float32Array(n); let c3 = 0;
+      for (let k = 0; k < n; k++) if (flat[k] && !edge[k]) { wt[k] = 1; c3++; }
+      if (c3 < 50) { wt = Float32Array.from(s); }
+    }
     const col = new Float32Array(n * 3); for (let k = 0; k < n; k++) { col[k * 3] = rgba[k * 4]; col[k * 3 + 1] = rgba[k * 4 + 1]; col[k * 3 + 2] = rgba[k * 4 + 2]; }
     const f = pushPull(col, wt, w, h); let filled = 0;
     for (let k = 0; k < n; k++) {
@@ -616,7 +631,7 @@ if (typeof module !== 'undefined') module.exports = Core;
 </script>
 <script>{
 const $ = id => document.getElementById(id), C = Core;
-const S = { psd: null, name: 'result', ps: 1, show: 'after', hide: new Set(), solo: null, color: [255, 0, 255], tol: 40, eyedrop: false };
+const S = { psd: null, name: 'result', ps: 1, show: 'after', hide: new Set(), solo: null, color: [255, 0, 255], tol: 40, eyedrop: false, fillMode: 'blend' };
 const mk = (w, h) => { const c = document.createElement('canvas'); c.width = Math.max(1, w); c.height = Math.max(1, h); return c; };
 const tick = () => new Promise(r => setTimeout(r, 16));
 const status = t => $('status').textContent = t;
@@ -643,6 +658,7 @@ $('tol').addEventListener('input', e => { S.tol = +e.target.value; $('tolv').tex
 $('eyed').addEventListener('click', () => { S.eyedrop = !S.eyedrop; $('eyed').classList.toggle('on', S.eyedrop); $('stage').classList.toggle('eyedrop', S.eyedrop);
   if (S.eyedrop) { S.show = 'before'; seg(); draw(); status('Click on a marked area in the preview to take its colour.'); } });
 $('rerun').addEventListener('click', () => patchAll());
+$('fmode').addEventListener('change', e => { S.fillMode = e.target.value; if (S.psd) status('Fill style changed. Click "Patch again with this colour" to apply it.'); });
 setColor(S.color);
 
 function isMark(r, g, b, a) { if (a === 0) return false; const [R, G, B] = S.color; const d = (r - R) ** 2 + (g - G) ** 2 + (b - B) ** 2; return d <= S.tol * S.tol * 3; }
@@ -678,7 +694,7 @@ async function patchAll(fresh) {
     $('busyt').textContent = todo.length ? 'Patching ' + todo.length + ' layers…' : 'No marked areas found';
     for (let i = 0; i < todo.length; i++) {
       const { l, fill, src, m } = todo[i];
-      const r = C.autofill(l.orig, src, fill, l.w, l.h, { clean: 2 });
+      const r = C.autofill(l.orig, src, fill, l.w, l.h, { clean: 2, mode: S.fillMode === 'blend' ? 'blend' : null });
       l.marked = m;
       if (r.ok) { l.rgba = r.rgba; l.state = 'ok'; l.cAfter = cache(l, l.rgba); } else l.state = 'bad';
       bar(0.4 + 0.6 * (i + 1) / todo.length); await tick();
