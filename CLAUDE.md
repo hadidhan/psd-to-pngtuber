@@ -54,5 +54,7 @@ Design notes:
 - Undo: every change goes through `edit()` / `begin()+commit()`; an entry stores structure snapshots (node props incl. canvas refs, doc size, selection) and the pixel regions painted over. Capped at 60 entries / ~900 MB. Before/After after a patch is just undo/redo of the patch entry.
 - Merge renders the chosen nodes with clipping/opacity/blend into one layer; hidden ones are left alone.
 - Canvas size moves layers by the anchor; nothing is cropped.
+- For parts he already cut in CSP: selection op `img` (a copy of a layer's alpha; Ctrl+click thumbnail or "From layer"), "Fill selection with marker" (`markIn`, only where the target has pixels), and "Mark the layer below this part" (each picked part marks the next visible, non-clipped layer below it in stack order).
+- Touch: two-finger pan/pinch zoom (capture-phase pointer handlers), a stroke in progress is dropped when the second finger lands. On iPad Safari, canvas memory is much tighter than desktop Chrome, so very big PSDs may fail there.
 
 Tested with a synthetic 5769x11523 PSD (61 layers): open ~3 s, cut ~0.2 s, patch of a 5000x10500 layer ~18 s (headless Chromium).

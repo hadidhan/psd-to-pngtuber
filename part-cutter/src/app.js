@@ -180,17 +180,25 @@ function paintSel(g, ops = D.sel) {
   for (const op of ops) {
     if (op.t === 'inv') { g.globalCompositeOperation = 'xor'; g.fillRect(0, 0, D.w, D.h); continue; }
     g.globalCompositeOperation = op.m === 'sub' ? 'destination-out' : 'source-over';
-    if (op.t === 'poly') g.fill(pathOf(op), 'nonzero'); else { g.lineWidth = op.r * 2; g.stroke(pathOf(op)); }
+    if (op.t === 'img') g.drawImage(op.c, op.x, op.y); // selection from a layer's pixels (its alpha)
+    else if (op.t === 'poly') g.fill(pathOf(op), 'nonzero'); else { g.lineWidth = op.r * 2; g.stroke(pathOf(op)); }
   }
   g.globalCompositeOperation = 'source-over';
 }
 function opBox(op) {
   if (op.t === 'inv') return { x: 0, y: 0, w: D.w, h: D.h };
+  if (op.t === 'img') return { x: op.x, y: op.y, w: op.c.width, h: op.c.height };
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const [x, y] of op.pts) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
   const r = (op.r || 0) + 2; return { x: x0 - r, y: y0 - r, w: x1 - x0 + 2 * r, h: y1 - y0 + 2 * r };
 }
-function selBox() { let b = null; for (const op of D.sel) if (op.m !== 'sub') b = union(b, opBox(op)); return b && roundR(b); }
-function selMask(r) { const m = cpu(r.w, r.h), g = g2(m); g.translate(-r.x, -r.y); paintSel(g); return m; }
+function selBox(ops = D.sel) { let b = null; for (const op of ops) if (op.m !== 'sub') b = union(b, opBox(op)); return b && roundR(b); }
+function selMask(r, ops = D.sel) { const m = cpu(r.w, r.h), g = g2(m); g.translate(-r.x, -r.y); paintSel(g, ops); return m; }
+function layerOp(L) { const c = cpu(L.c.width, L.c.height); g2(c).drawImage(L.c, 0, 0); return { t: 'img', c, x: L.x, y: L.y }; } // a copy, so later edits to the layer do not move the selection
+function selectLayer(L, mode = 'new') {
+  if (!L || L.kids) return status('Choose a single layer to select its pixels.');
+  if (!L.c) return status('"' + L.name + '" is empty.');
+  addSel(layerOp(L), mode); status('Selected the pixels of "' + L.name + '".');
+}
 function addSel(op, mode) {
   if (mode === 'sub' && !D.sel.length) return;
   edit(mode === 'sub' ? 'Subtract from selection' : mode === 'add' ? 'Add to selection' : 'Select', () => {
@@ -217,7 +225,7 @@ function drawSel(W, Hh, s, ox, oy) {
 
 // ---------- tools ----------
 const TOOLS = {
-  hand: ['Hand', 'Drag to move the view. Scroll to zoom. Hold Space with any tool to move the view.'],
+  hand: ['Hand', 'Drag to move the view. Scroll to zoom. Hold Space with any tool to move the view. On a tablet: two fingers move and zoom.'],
   lasso: ['Lasso', 'Drag around a part. Shift adds, Alt subtracts. Turn up Stabilizer for smoother lines.'],
   poly: ['Polygon', 'Click points along the edge. Click the first point, double-click or press Enter to close. Backspace removes the last point, Esc cancels.'],
   rect: ['Rectangle', 'Drag a box. Shift adds, Alt subtracts. A single click deselects.'],
@@ -244,6 +252,7 @@ $('mode').addEventListener('click', e => { const b = e.target.closest('[data-m]'
 $('size').addEventListener('input', e => { T.size[T.tool] = +e.target.value; $('sizev').textContent = e.target.value; saveSet(); requestDraw(); });
 $('stab').addEventListener('input', e => { T.stab = +e.target.value; $('stabv').textContent = e.target.value; saveSet(); });
 $('stab').value = T.stab; $('stabv').textContent = T.stab;
+$('slay').onclick = () => selectLayer(act); $('mark').onclick = markSelection; $('markb').onclick = markBelow;
 $('sall').onclick = selectAll; $('snone').onclick = deselect; $('sinv').onclick = invertSel;
 
 const pt = e => { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left - view.ox) / view.s, y: (e.clientY - r.top - view.oy) / view.s }; };
@@ -266,10 +275,19 @@ function activeLayer(forPaint) {
   if (forPaint && act.hidden) { status('The active layer is hidden. Show it first.'); return null; }
   return act;
 }
+// two fingers on a touch screen (iPad): move and zoom the view; a stroke in progress is dropped
+const touches = new Map(); let pinch = null;
+function pinchStart() { const [a, b] = [...touches.values()], r = cv.getBoundingClientRect(); pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, mx: (a.x + b.x) / 2 - r.left, my: (a.y + b.y) / 2 - r.top, v: { ...view } }; I = null; if (poly && poly.pts.length <= 1) poly = null; }
+function pinchMove() { const [a, b] = [...touches.values()], r = cv.getBoundingClientRect(), mx = (a.x + b.x) / 2 - r.left, my = (a.y + b.y) / 2 - r.top, P = pinch;
+  const ns = clamp(P.v.s * Math.hypot(a.x - b.x, a.y - b.y) / P.d, 0.01, 32); view.s = ns; view.ox = mx - (P.mx - P.v.ox) * ns / P.v.s; view.oy = my - (P.my - P.v.oy) * ns / P.v.s; zl(); requestDraw(); }
+cv.addEventListener('pointerdown', e => { if (e.pointerType === 'touch') { touches.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (touches.size === 2) { pinchStart(); e.stopImmediatePropagation(); } } }, true);
+cv.addEventListener('pointermove', e => { if (touches.has(e.pointerId)) { touches.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (pinch) { if (touches.size >= 2) pinchMove(); e.stopImmediatePropagation(); } } }, true);
+const touchEnd = e => { if (!touches.has(e.pointerId)) return; touches.delete(e.pointerId); if (pinch) { e.stopImmediatePropagation(); if (touches.size < 2) pinch = null; if (!touches.size) I = null; } };
+cv.addEventListener('pointerup', touchEnd, true); cv.addEventListener('pointercancel', touchEnd, true);
 cv.addEventListener('pointerdown', e => {
-  if (!D) return; const p = pt(e); hover = p;
+  if (!D || pinch) return; const p = pt(e); hover = p;
   if (picking) { pickColour(p); return; }
-  cv.setPointerCapture(e.pointerId);
+  try { cv.setPointerCapture(e.pointerId); } catch (er) {}
   if (spaceDown || T.tool === 'hand' || e.button === 1) { I = { kind: 'pan', sx: e.clientX, sy: e.clientY, ox: view.ox, oy: view.oy }; $('stage').classList.add('panning'); return; }
   if (e.button !== 0) return;
   const mode = e.shiftKey ? 'add' : e.altKey ? 'sub' : T.mode;
@@ -372,6 +390,37 @@ function alphaBox(c) {
   const w = c.width, h = c.height, d = g2(c).getImageData(0, 0, w, h).data; let x0 = w, y0 = h, x1 = -1, y1 = -1;
   for (let y = 0; y < h; y++) { const o = y * w * 4; for (let x = 0; x < w; x++) if (d[o + x * 4 + 3]) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; y1 = y; } }
   return x1 < 0 ? null : { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
+}
+function markIn(pix, L, ops) { // paint the marker inside the selection, only where the layer has pixels (alpha kept)
+  const r = inter(selBox(ops), rectOf(L)); if (!r) return false;
+  const m = selMask(r, ops), mc = cpu(r.w, r.h), mg = g2(mc);
+  mg.fillStyle = hex(T.color); mg.fillRect(0, 0, r.w, r.h); mg.globalCompositeOperation = 'destination-in'; mg.drawImage(m, 0, 0);
+  mg.globalCompositeOperation = 'destination-in'; mg.drawImage(L.c, L.x - r.x, L.y - r.y); // keep only where the layer has pixels
+  if (!alphaBox(mc)) return false;
+  grab(pix, L, r);
+  const lg = g2(L.c); lg.globalCompositeOperation = 'source-atop'; lg.drawImage(mc, r.x - L.x, r.y - L.y); lg.globalCompositeOperation = 'source-over'; touchC(L.c);
+  return true;
+}
+function markSelection() {
+  if (!D) return; const L = activeLayer(false); if (!L) return;
+  if (!L.c) return status('"' + L.name + '" is empty.');
+  if (!D.sel.length) return status('Select an area first (or Ctrl+click a layer thumbnail to select that layer).');
+  if (edit('Marker in selection', pix => markIn(pix, L, D.sel))) status(`Painted the marker ${hex(T.color)} in the selection on "${L.name}".`);
+  else status('The selection does not cover any pixels of "' + L.name + '". Is the right layer active?');
+}
+function layerBelow(L) { // the next layer under L in the stack, skipping folders, hidden and clipped layers
+  const all = layers(); for (let i = all.indexOf(L) + 1; i < all.length; i++) { const n = all[i]; if (!n.hidden && !n.clip && n.c) return n; } return null;
+}
+function markBelow() {
+  if (!D) return; const parts = pickedTop().filter(n => !n.kids && n.c);
+  if (!parts.length) return status('Choose the part layer(s) you already cut (the ones on top).');
+  const done = [], miss = [];
+  edit('Mark layer below', pix => {
+    for (const P of parts) { const B = layerBelow(P); if (B && markIn(pix, B, [{ ...layerOp(P), m: 'add' }])) done.push(`"${P.name}" → "${B.name}"`); else miss.push(P.name); }
+    if (!done.length) return false;
+  });
+  status(done.length ? `Marked ${hex(T.color)} under ${done.join(', ')}.` + (miss.length ? ' Nothing to mark below: ' + miss.join(', ') + '.' : '') + ' Wrong layer? Undo, then use Fill selection with marker on the right one.'
+    : 'Nothing to mark: the layer below does not overlap ' + miss.join(', ') + '.');
 }
 function partName(L) { const names = new Set(layers().map(l => l.name)); let k = 1, n = L.name + ' part'; while (names.has(n)) n = L.name + ' part ' + (++k); return n; }
 function cut() {
@@ -479,6 +528,7 @@ $('list').addEventListener('click', e => {
   const n = rowNode(e.target); if (!n) return;
   if (e.target.closest('[data-eye]')) { edit(n.hidden ? 'Show layer' : 'Hide layer', () => { n.hidden = !n.hidden; }); return; }
   if (e.target.closest('[data-tw]')) { n.open = !n.open; list(); return; }
+  if ((e.ctrlKey || e.metaKey) && e.target.closest('canvas.th')) { selectLayer(n, e.shiftKey ? 'add' : e.altKey ? 'sub' : 'new'); return; }
   if (e.ctrlKey || e.metaKey) { if (picked.has(n) && picked.size > 1) { picked.delete(n); if (act === n) act = [...picked][0]; } else { picked.add(n); act = n; } }
   else if (e.shiftKey && act) { const rows = visibleRows(), a = rows.indexOf(act), b = rows.indexOf(n); picked = new Set(rows.slice(Math.min(a, b), Math.max(a, b) + 1)); act = n; }
   else { act = n; picked = new Set([n]); }
@@ -669,7 +719,8 @@ function ui() {
   $('undo').disabled = !has || !H.i; $('redo').disabled = !has || H.i >= H.list.length;
   $('undo').title = 'Undo' + (has && H.i ? ': ' + H.list[H.i - 1].label : '') + ' (Ctrl+Z)'; $('redo').title = 'Redo' + (has && H.i < H.list.length ? ': ' + H.list[H.i].label : '') + ' (Ctrl+Shift+Z)';
   ['csize', 'dl', 'patch', 'eyed'].forEach(id => $(id).disabled = !has);
-  $('cut').disabled = !has || !D.sel.length || !act || !!act.kids;
+  $('cut').disabled = $('mark').disabled = !has || !D.sel.length || !act || !!act.kids;
+  $('markb').disabled = $('slay').disabled = !has || !act || !!act.kids;
   const lp = has && lastPatch(); $('ba').hidden = !lp;
   [...$('ba').children].forEach(b => b.classList.toggle('on', b.dataset.v === lp));
   $('patch').textContent = lp === 'after' ? 'Patch again with these settings' : 'Patch marked areas';

@@ -90,6 +90,28 @@ function testPSD() {
   await page.mouse.move(...P(60, 150)); await page.mouse.down(); for (let t = 0; t <= 20; t++) await page.mouse.move(...P(60 + t * 3, 150)); await page.mouse.up();
   ok(await page.evaluate(() => window.__PC.layers()[2].c.getContext('2d').getImageData(80, 150, 1, 1).data[3] === 0), 'eraser erases');
 
+  // parts already cut elsewhere: mark the layer below from the part's pixels
+  const bodyAt = () => page.evaluate(() => [...window.__PC.layers()[2].c.getContext('2d').getImageData(290, 145, 1, 1).data].join());
+  const bodyBefore = await bodyAt();
+  await page.click('.lr:has-text("Arm")'); await page.click('#markb');
+  ok(await bodyAt() === '255,0,255,255', 'Mark the layer below paints the marker under the part');
+  ok(await page.evaluate(() => [...window.__PC.layers()[2].c.getContext('2d').getImageData(200, 150, 1, 1).data][1] !== 0), '…and nowhere else');
+  await page.keyboard.press('Control+z');
+  ok(await bodyAt() === bodyBefore, 'undo removes that marker');
+  await page.click('.lr:has-text("Arm") canvas.th', { modifiers: ['Control'] });
+  ok(await page.evaluate(() => window.__PC.D.sel.length === 1 && window.__PC.D.sel[0].t === 'img'), 'Ctrl+click on a thumbnail selects that layer');
+  await page.click('.lr:has-text("Body")'); await page.click('#mark');
+  ok(await bodyAt() === '255,0,255,255', 'Fill selection with marker marks the active layer');
+  await page.keyboard.press('Control+z'); await page.keyboard.press('Control+d');
+
+  // two-finger zoom (touch screens)
+  const s0 = await page.evaluate(() => window.__PC.view.s);
+  await page.evaluate(() => { const cv = document.getElementById('cv'), r = cv.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    const ev = (type, id, x) => cv.dispatchEvent(new PointerEvent(type, { pointerId: id, pointerType: 'touch', clientX: x, clientY: cy, bubbles: true, isPrimary: id === 11 }));
+    ev('pointerdown', 11, cx - 50); ev('pointerdown', 12, cx + 50); ev('pointermove', 11, cx - 100); ev('pointermove', 12, cx + 100); ev('pointerup', 11, cx - 100); ev('pointerup', 12, cx + 100); });
+  ok(Math.abs(await page.evaluate(() => window.__PC.view.s) / s0 - 2) < 0.01, 'two fingers zoom the view');
+  ok(await page.evaluate(() => window.__PC.D.sel.length === 0 && window.__PC.H.list.at(-1).label === 'Deselect'), 'a pinch does not draw or select anything');
+
   // folders, drag order and canvas size
   await page.evaluate(() => { const P = window.__PC, arm = P.layers()[1]; P.setPicked([arm]); P.newFolder(); });
   ok(await page.evaluate(() => window.__PC.D.root[1].kids && window.__PC.D.root[1].kids[0].name === 'Arm'), 'New folder wraps the selected layer');

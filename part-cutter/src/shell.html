@@ -148,7 +148,7 @@ dialog h3{margin:0 0 12px;font-size:16px}
       <div id="o-mode" class="frow"><span>Selection</span><div class="seg full" id="mode"><button data-m="new" class="on" title="Start a new selection">New</button><button data-m="add" title="Add to the selection (or hold Shift)">Add</button><button data-m="sub" title="Take away from the selection (or hold Alt)">Subtract</button></div></div>
       <div id="o-size" class="frow"><label for="size">Size</label><input id="size" type="range" min="1" max="400" value="40"><output id="sizev">40</output></div>
       <div id="o-stab" class="frow"><label for="stab">Stabilizer</label><input id="stab" type="range" min="0" max="10" value="4"><output id="stabv">4</output></div>
-      <div id="o-sel" class="brow"><button id="sall" title="Ctrl+A">Select all</button><button id="snone" title="Ctrl+D">Deselect</button><button id="sinv" title="Ctrl+Shift+I">Invert</button></div>
+      <div id="o-sel" class="brow"><button id="slay" title="Select the pixels of the active layer (or Ctrl+click its thumbnail)">From layer</button><button id="sall" title="Ctrl+A">Select all</button><button id="snone" title="Ctrl+D">Deselect</button><button id="sinv" title="Ctrl+Shift+I">Invert</button></div>
       <p class="hint" id="thint"></p>
     </details>
     <details open>
@@ -156,6 +156,10 @@ dialog h3{margin:0 0 12px;font-size:16px}
       <input id="pname" type="text" placeholder="Name for the new part (optional)" style="width:100%" spellcheck="false">
       <button id="cut" class="b-pink wide" disabled title="Ctrl+X">✂ Cut selection to a new layer</button>
       <p class="hint">Cuts the selection out of the active layer into a new layer just above it. The hole left in the active layer is painted with the marker colour, ready to patch.</p>
+      <div style="font-size:12.5px;font-weight:650;margin:12px 0 0">Already cut in your art app?</div>
+      <button id="markb" class="wide" disabled title="Uses the pixels of the selected part layer(s) and paints the marker on the next layer below each one">Mark the layer below this part</button>
+      <button id="mark" class="wide" disabled title="Paints the marker in the selection on the active layer">Fill selection with marker</button>
+      <p class="hint">Select the part layer(s) and click <b>Mark the layer below</b>: the area each part covers is marked on the layer under it. For another layer: Ctrl+click the part's thumbnail or use <b>From layer</b> in the selection tools (selects its pixels), click the layer to mark, then <b>Fill selection with marker</b>.</p>
     </details>
     <details open>
       <summary>Marker &amp; patch</summary>
@@ -190,7 +194,7 @@ dialog h3{margin:0 0 12px;font-size:16px}
         <label for="lop">Opacity</label><input id="lop" type="range" min="0" max="100" value="100"><output id="lopv">100</output>
         <span></span><label class="chk" style="margin:0;grid-column:span 2"><input id="lclip" type="checkbox"> Clip to layer below</label>
       </div>
-      <p class="hint">Ctrl+click or Shift+click to select several. Drag to reorder or drop onto a folder. Double-click a name to rename.</p>
+      <p class="hint">Ctrl+click or Shift+click to select several. Ctrl+click a thumbnail to select that layer's pixels. Drag to reorder or drop onto a folder. Double-click a name to rename.</p>
     </details>
   </aside>
 </main>

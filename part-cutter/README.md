@@ -11,11 +11,12 @@ Cut a drawing into parts and patch what is hidden behind them, in one page. Runs
    - **Stabilizer** (0–10) pulls the line behind the pointer on a string, so it comes out smooth.
    - New / Add / Subtract, or hold Shift to add and Alt to subtract. Ctrl+A select all, Ctrl+D deselect, Ctrl+Shift+I invert.
 4. Click **Cut** (Ctrl+X). The selected pixels move to a new layer just above, named from the box (or "Body part"). The area they leave in the original layer is painted with the marker colour (default **#FF00FF**). Cut as many parts as you need; a part cut from an already marked area keeps that marker too.
+   - **Already cut in your art app?** Select the part layer(s) and click **Mark the layer below this part**: the area each part covers is painted with the marker on the next visible, non-clipped layer under it (one undo step). To mark a different layer: select the part's pixels (Ctrl+click its thumbnail, or **From layer** in the selection tools), click the layer to mark, then **Fill selection with marker**. The marker only goes where that layer has pixels.
 5. Fix the marker by hand where needed: **Marker brush** (B) adds it, **Eraser** (E) removes it (for example where the marker sticks out past the silhouette of the layer behind).
 6. Click **Patch marked areas**. Every marked area is filled with colours continued from its own layer (the same fill as Magenta Patch: *Blend* or *One main colour*, optional colour dots). Switch **Before / After** to compare; **Patch again** reruns it with new settings.
 7. **Download PSD**. Layer names, order, folders, visibility, opacity, blend modes and clipping are kept.
 
-Also: **Canvas size** with a 9-point anchor (layers are moved, not cropped), folders, drag-to-reorder, rename (double-click), duplicate, delete, opacity, clipping, and undo/redo for everything (Ctrl+Z, Ctrl+Shift+Z). Scroll to zoom, hold Space (or the Hand tool) to move the view.
+Also: **Canvas size** with a 9-point anchor (layers are moved, not cropped), folders, drag-to-reorder, rename (double-click), duplicate, delete, opacity, clipping, and undo/redo for everything (Ctrl+Z, Ctrl+Shift+Z). Scroll to zoom, hold Space (or the Hand tool) to move the view. On a tablet (iPad), two fingers move and zoom; Apple Pencil or one finger draws.
 
 Pick a marker colour that does not appear in the art (pink hair: use cyan). The colour is shared with Magenta Patch on the same site.
 
