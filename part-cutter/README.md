@@ -16,7 +16,7 @@ Cut a drawing into parts and patch what is hidden behind them, in one page. Runs
 6. Click **Patch marked areas**. Every marked area is filled with colours continued from its own layer (the same fill as Magenta Patch: *Blend* or *One main colour*, optional colour dots). Switch **Before / After** to compare; **Patch again** reruns it with new settings.
 7. **Download PSD**. Layer names, order, folders, visibility, opacity, blend modes and clipping are kept.
 
-Also: **Canvas size** with a 9-point anchor (layers are moved, not cropped), folders, drag-to-reorder, rename (double-click), duplicate, delete, opacity, clipping, and undo/redo for everything (Ctrl+Z, Ctrl+Shift+Z). Scroll to zoom, hold Space (or the Hand tool) to move the view. On a tablet (iPad), two fingers move and zoom; Apple Pencil or one finger draws.
+Also: **Canvas size** with a 9-point anchor and **Keep ratio** (layers are moved, not cropped), folders, drag-to-reorder, rename (double-click), duplicate, delete, opacity, clipping, and undo/redo for everything (Ctrl+Z, Ctrl+Shift+Z). Scroll to zoom, hold Space (or the Hand tool) to move the view. On a tablet (iPad), two fingers move, zoom and rotate the view (snaps to straight angles; the ⟲ button or Fit straightens it); Apple Pencil or one finger draws. To select several layers on a tablet, swipe a layer to the right (like Procreate) or turn on **Select several** and tap.
 
 Pick a marker colour that does not appear in the art (pink hair: use cyan). The colour is shared with Magenta Patch on the same site.
 

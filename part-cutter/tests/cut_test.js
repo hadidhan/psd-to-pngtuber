@@ -112,10 +112,36 @@ function testPSD() {
   ok(Math.abs(await page.evaluate(() => window.__PC.view.s) / s0 - 2) < 0.01, 'two fingers zoom the view');
   ok(await page.evaluate(() => window.__PC.D.sel.length === 0 && window.__PC.H.list.at(-1).label === 'Deselect'), 'a pinch does not draw or select anything');
 
+  // two-finger rotation keeps the point under the fingers, and drawing still lands where the pointer is
+  const rot = await page.evaluate(() => { const cv = document.getElementById('cv'), r = cv.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    const ev = (type, id, x, y) => cv.dispatchEvent(new PointerEvent(type, { pointerId: id, pointerType: 'touch', clientX: x, clientY: y, bubbles: true }));
+    ev('pointerdown', 21, cx - 80, cy); ev('pointerdown', 22, cx + 80, cy); ev('pointermove', 21, cx, cy - 80); ev('pointermove', 22, cx, cy + 80); ev('pointerup', 21, cx, cy - 80); ev('pointerup', 22, cx, cy + 80);
+    return { deg: Math.round(window.__PC.view.r * 180 / Math.PI), btn: !document.getElementById('zrot').hidden }; });
+  ok(rot.deg === 90 && rot.btn, 'two fingers rotate the view (90°) and a straighten button appears');
+  await page.click('.lr:has-text("Body")'); await page.keyboard.press('b');
+  const at = await page.evaluate(() => { const v = window.__PC.view, r = document.getElementById('cv').getBoundingClientRect(), sx = r.width / 2, sy = r.height / 2, c = Math.cos(v.r), s = Math.sin(v.r), px = sx - v.ox, py = sy - v.oy;
+    return { x: r.left + sx, y: r.top + sy, dx: Math.round((c * px + s * py) / v.s), dy: Math.round((-s * px + c * py) / v.s) }; });
+  await page.mouse.move(at.x, at.y); await page.mouse.down(); await page.mouse.move(at.x + 1, at.y + 1); await page.mouse.up();
+  ok(await page.evaluate(([x, y]) => window.__PC.layers()[2].c.getContext('2d').getImageData(x, y, 1, 1).data.join() === '255,0,255,255', [at.dx, at.dy]), 'in a rotated view the brush paints under the pointer (doc ' + at.dx + ',' + at.dy + ')');
+  await page.keyboard.press('Control+z'); await page.click('#zrot');
+  ok(await page.evaluate(() => window.__PC.view.r === 0), 'the straighten button resets the rotation');
+  await page.keyboard.press('l');
+
+  // swipe a layer to the right to multi-select (tablets), and the Select several button
+  await page.click('.lr:has-text("Body")');
+  await page.evaluate(() => { const row = [...document.querySelectorAll('.lr')].find(r => r.textContent.includes('Arm')), b = row.getBoundingClientRect(), y = b.top + b.height / 2;
+    const ev = (type, x) => row.querySelector('.n').dispatchEvent(new PointerEvent(type, { pointerId: 31, pointerType: 'touch', clientX: x, clientY: y, bubbles: true }));
+    ev('pointerdown', b.left + 60); ev('pointermove', b.left + 90); ev('pointermove', b.left + 130); ev('pointerup', b.left + 130); });
+  ok(await page.evaluate(() => [...window.__PC.picked()].map(n => n.name).sort().join() === 'Arm,Body'), 'swiping a layer right adds it to the selection');
+  await page.click('#lmulti'); await page.click('.lr:has-text("Arm") .n'); await page.click('#lmulti');
+  ok(await page.evaluate(() => [...window.__PC.picked()].map(n => n.name).join() === 'Body'), 'Select several: a tap takes a layer out again');
+
   // folders, drag order and canvas size
   await page.evaluate(() => { const P = window.__PC, arm = P.layers()[1]; P.setPicked([arm]); P.newFolder(); });
   ok(await page.evaluate(() => window.__PC.D.root[1].kids && window.__PC.D.root[1].kids[0].name === 'Arm'), 'New folder wraps the selected layer');
-  await page.click('#csize'); await page.fill('#cw', '500'); await page.fill('#ch', '300'); await page.click('#anc button >> nth=3'); await page.click('#csok');
+  await page.click('#csize'); await page.fill('#cw', '800');
+  ok(await page.inputValue('#ch') === '600', 'Keep ratio updates the height (400x300 -> 800x600)');
+  await page.uncheck('#cratio'); await page.fill('#cw', '500'); await page.fill('#ch', '300'); await page.click('#anc button >> nth=3'); await page.click('#csok');
   await page.waitForFunction(() => window.__PC.D.w !== 400, null, { timeout: 3000 }).catch(() => {});
   ok(await page.evaluate(() => window.__PC.D.w === 500 && window.__PC.layers()[2].x === 0), 'canvas size grows to the right with a left anchor');
 

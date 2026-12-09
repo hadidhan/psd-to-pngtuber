@@ -53,8 +53,10 @@ Design notes:
 - Stabilizer: lazy string (radius = stabilizer x 5 screen px) plus Chaikin smoothing at the end.
 - Undo: every change goes through `edit()` / `begin()+commit()`; an entry stores structure snapshots (node props incl. canvas refs, doc size, selection) and the pixel regions painted over. Capped at 60 entries / ~900 MB. Before/After after a patch is just undo/redo of the patch entry.
 - Merge renders the chosen nodes with clipping/opacity/blend into one layer; hidden ones are left alone.
-- Canvas size moves layers by the anchor; nothing is cropped.
+- Canvas size moves layers by the anchor (Keep ratio on by default); nothing is cropped.
 - For parts he already cut in CSP: selection op `img` (a copy of a layer's alpha; Ctrl+click thumbnail or "From layer"), "Fill selection with marker" (`markIn`, only where the target has pixels), and "Mark the layer below this part" (each picked part marks the next visible, non-clipped layer below it in stack order).
-- Touch: two-finger pan/pinch zoom (capture-phase pointer handlers), a stroke in progress is dropped when the second finger lands. On iPad Safari, canvas memory is much tighter than desktop Chrome, so very big PSDs may fail there.
+- Drawing is split over three stacked canvases: `cvb` (art: checker + composite or sharp detail), `cvs` (selection tint/outline, built only when the selection changes and moved as a picture while the view moves, rebuilt 160 ms after it settles), `cv` (tool line, brush cursor; on top, gets the pointer events, only its last drawn area is cleared). `requestDraw('tool'|'sel'|'base')` marks one layer; no argument = all. Before this split every pointer move redrew everything, which made selecting lag badly on his iPad (measured: 17.5 s of script for 120 lasso moves before, 0.02 s after).
+- View has rotation (`view.r`): `mat(k)` gives the canvas transform, `toDoc` / `setO` convert. The sharp detail render covers the doc-aligned box of the visible area and is drawn rotated.
+- Touch: two-finger pan/pinch zoom/rotate (capture-phase pointer handlers, snaps within 4° of 0/90/180), a stroke in progress is dropped when the second finger lands. Layer list: swipe a row right (touch/pen) or the "Select several" toggle to multi-select, since iPad has no Ctrl/Shift. On iPad Safari, canvas memory is much tighter than desktop Chrome, so very big PSDs may fail there.
 
 Tested with a synthetic 5769x11523 PSD (61 layers): open ~3 s, cut ~0.2 s, patch of a 5000x10500 layer ~18 s (headless Chromium).

@@ -34,7 +34,7 @@ main{display:grid;grid-template-columns:56px 1fr 318px;min-height:0}
 #tools hr{width:30px;border:0;border-top:1px solid var(--ln);margin:4px 0}
 #tools .dot{position:absolute;right:6px;bottom:6px;width:9px;height:9px;border-radius:50%;border:1px solid #fff;background:#f0f}
 #stage{position:relative;background:#ebe4f2;overflow:hidden;touch-action:none}
-#cv{position:absolute;inset:0;width:100%;height:100%;cursor:crosshair}
+#stage canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}#cv{cursor:crosshair;pointer-events:auto!important}
 #stage.pan #cv{cursor:grab}#stage.panning #cv{cursor:grabbing}#stage.brush #cv{cursor:none}
 #intro{position:absolute;inset:0;display:grid;place-items:center;padding:24px;overflow:auto}
 #intro>div{max-width:540px;background:var(--pn);border:1px solid var(--ln);border-radius:18px;padding:22px 26px;box-shadow:0 8px 30px #8f75d11a}
@@ -66,9 +66,9 @@ input[type=text]:focus,input[type=number]:focus,select:focus{outline:2px solid v
 #eyed.on{background:var(--lav)}
 #layers{flex:1;display:flex;flex-direction:column;min-height:300px;padding-bottom:0;border-bottom:0}
 #layers[open]{flex:1}
-#ltools{display:flex;gap:4px;flex-wrap:wrap;margin-bottom:6px}#ltools button{min-height:30px;padding:3px 8px;font-size:12.5px}
+#ltools{display:flex;gap:4px;flex-wrap:wrap;margin-bottom:6px}#ltools button{min-height:30px;padding:3px 8px;font-size:12.5px}#ltools button.on{background:var(--lav);border-color:#c7b5ee;font-weight:650}
 #list{flex:1;overflow:auto;border:1px solid var(--ln);border-radius:12px;background:#fff;padding:4px;min-height:200px;max-height:60vh}
-.lr{display:grid;grid-template-columns:26px 38px 1fr auto;gap:6px;align-items:center;padding:3px 6px 3px calc(var(--d) * 14px + 4px);border-radius:9px;font-size:13px;border:1px solid transparent;user-select:none}
+.lr{touch-action:pan-y;display:grid;grid-template-columns:26px 38px 1fr auto;gap:6px;align-items:center;padding:3px 6px 3px calc(var(--d) * 14px + 4px);border-radius:9px;font-size:13px;border:1px solid transparent;user-select:none}
 .lr:hover{background:var(--pn2)}
 .lr.pk{background:#f1eafb}.lr.act{background:var(--lav);border-color:#c7b5ee}
 .lr.off .n,.lr.off .th{opacity:.45}
@@ -128,7 +128,7 @@ dialog h3{margin:0 0 12px;font-size:16px}
     <button data-t="eraser" title="Eraser: erase on the active layer (E)"><svg viewBox="0 0 24 24"><path d="M4.5 15.5 13 7l6 6-6.5 6.5H8.5z"/><path d="m9 11 6 6M12.5 19.5H20"/></svg></button>
   </nav>
   <div id="stage">
-    <canvas id="cv"></canvas>
+    <canvas id="cvb"></canvas><canvas id="cvs"></canvas><canvas id="cv"></canvas>
     <div id="intro"><div>
       <h2>Cut your parts, then patch behind them</h2>
       <ol>
@@ -182,6 +182,7 @@ dialog h3{margin:0 0 12px;font-size:16px}
     <details open id="layers">
       <summary id="lh">Layers</summary>
       <div id="ltools">
+        <button id="lmulti" title="Tap layers to select several (or swipe a layer to the right)">Select several</button>
         <button id="lmerge" title="Merge the selected layers into one (one layer selected: merge it with the layer below)">Merge</button>
         <button id="lfolder" title="Put the selected layers in a new folder">Folder</button>
         <button id="ldup" title="Duplicate">Duplicate</button>
@@ -194,16 +195,17 @@ dialog h3{margin:0 0 12px;font-size:16px}
         <label for="lop">Opacity</label><input id="lop" type="range" min="0" max="100" value="100"><output id="lopv">100</output>
         <span></span><label class="chk" style="margin:0;grid-column:span 2"><input id="lclip" type="checkbox"> Clip to layer below</label>
       </div>
-      <p class="hint">Ctrl+click or Shift+click to select several. Ctrl+click a thumbnail to select that layer's pixels. Drag to reorder or drop onto a folder. Double-click a name to rename.</p>
+      <p class="hint">Ctrl+click or Shift+click to select several. Ctrl+click a thumbnail to select that layer's pixels. Drag to reorder or drop onto a folder. Double-click a name to rename. On a tablet: swipe a layer to the right to add it to the selection.</p>
     </details>
   </aside>
 </main>
-<footer><span id="status">No file yet.</span><div id="zoom"><button id="zout" title="Zoom out">−</button><span id="zv">100%</span><button id="zin" title="Zoom in">+</button><button id="zfit" title="Fit to window">Fit</button><button id="z100" title="Actual size">1:1</button></div></footer>
+<footer><span id="status">No file yet.</span><div id="zoom"><button id="zout" title="Zoom out">−</button><span id="zv">100%</span><button id="zin" title="Zoom in">+</button><button id="zrot" title="Straighten the view" hidden></button><button id="zfit" title="Fit to window and straighten">Fit</button><button id="z100" title="Actual size">1:1</button></div></footer>
 <div id="busy"><div><b id="busyt">Working…</b><div id="bar"><i></i></div></div></div>
 <dialog id="dsize"><form method="dialog">
   <h3>Canvas size</h3>
   <div class="sz"><label for="cw">Width</label><input id="cw" type="number" min="1" max="30000"><span>px</span></div>
   <div class="sz"><label for="ch">Height</label><input id="ch" type="number" min="1" max="30000"><span>px</span></div>
+  <label class="chk" style="margin:0 0 10px"><input id="cratio" type="checkbox" checked> Keep ratio</label>
   <div style="font-size:13px;color:var(--mut)">Anchor (where the art stays)</div>
   <div id="anc"></div>
   <p class="hint" style="margin:0 0 12px">Layers are moved, not cropped. Parts outside the canvas are kept.</p>
