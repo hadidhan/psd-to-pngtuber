@@ -1,119 +1,151 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Part Cutter</title>
 <style>
 /* VOICE: a small, friendly cutting desk; one job, few controls
-   COLOUR: pastel lavender base, pink for Cut, mint for Patch, sky for the selection; dark plum ink for contrast
-   LAYOUT: top bar (file, undo, canvas, patch, download), tool strip left, canvas middle, options and layers right */
-:root{--bg:#f4eff9;--pn:#fffcfe;--pn2:#f6f0fb;--ln:#e6dcef;--ink:#463e52;--mut:#857b93;--lav:#dccff7;--lavd:#8f75d1;--pink:#f9cfe0;--pinkd:#d9779f;--mint:#c9ecdc;--mintd:#4f9d7d;--sky:#d3e8f8;--skyd:#5b97c7;--peach:#ffe0cc}
+   COLOUR: dark plum base (default) or pastel lavender (light); pastel pink for Cut, mint for Patch, lavender for files, sky for the selection
+   LAYOUT: top bar (file, undo, canvas, tool options, download), tool strip + marker colours left, canvas middle, patch / cut / layers right */
+:root{--bg:#1c1a21;--pn:#25222c;--pn2:#2e2a37;--hov:#383242;--ln:#3c3746;--ink:#ece7f4;--mut:#a69eb5;--in:#1d1b23;--stage:#151318;
+  --lav:#c3b1f5;--lavd:#a28bea;--on:#4a3f6e;--onink:#efe8ff;--pink:#f4b9d1;--mint:#b4e6cf;--sky:#3a5a78;--acc-ink:#271f2f;--pk:#332c45;
+  --brand:#f4b9d1;--ok:#b4e6cf;--okink:#1f4a37;--bad:#ffd2b8;--badink:#6b3517;--shadow:#0008;color-scheme:dark}
+:root[data-theme=light]{--bg:#f4eff9;--pn:#fffcfe;--pn2:#f6f0fb;--hov:#efe6f8;--ln:#e6dcef;--ink:#463e52;--mut:#857b93;--in:#fff;--stage:#ebe4f2;
+  --lav:#dccff7;--lavd:#8f75d1;--on:#dccff7;--onink:#463e52;--pink:#f9cfe0;--mint:#c9ecdc;--sky:#d3e8f8;--acc-ink:#463e52;--pk:#f1eafb;
+  --brand:#d9779f;--ok:#c9ecdc;--okink:#2c6a52;--bad:#ffe0cc;--badink:#9a4a22;--shadow:#463e5233;color-scheme:light}
 *{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
 html,body{height:100%;margin:0}
 body{background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;display:grid;grid-template-rows:auto 1fr auto;overflow:hidden}
-header{display:flex;gap:8px;align-items:center;padding:8px 12px;background:var(--pn);border-bottom:1px solid var(--ln);flex-wrap:wrap}
-h1{font-size:17px;margin:0 10px 0 2px;letter-spacing:.2px}h1 span{color:var(--pinkd)}
+header{display:flex;gap:7px;align-items:center;padding:7px 10px;background:var(--pn);border-bottom:1px solid var(--ln);flex-wrap:wrap;position:relative;z-index:5}
+h1{font-size:16px;margin:0 6px 0 2px;letter-spacing:.2px;white-space:nowrap}h1 span{color:var(--brand)}
 .sp{flex:1}
-.vr{width:1px;height:26px;background:var(--ln);margin:0 2px}
-button,.btn{font:inherit;color:var(--ink);background:var(--pn2);border:1px solid var(--ln);border-radius:10px;padding:6px 12px;cursor:pointer;min-height:36px;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
-button:hover:not(:disabled),.btn:hover{background:#efe6f8}
-button:disabled{opacity:.42;cursor:default}
+.vr{width:1px;height:26px;background:var(--ln);margin:0 1px}
+button,.btn{font:inherit;color:var(--ink);background:var(--pn2);border:1px solid var(--ln);border-radius:10px;padding:6px 11px;cursor:pointer;min-height:36px;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+button:hover:not(:disabled),.btn:hover{background:var(--hov)}
+button:disabled{opacity:.4;cursor:default}
 button:focus-visible,.btn:focus-within{outline:2px solid var(--lavd);outline-offset:2px}
-.b-pink{background:var(--pink);border-color:#efb3cc;font-weight:650}.b-pink:hover:not(:disabled){background:#f6bdd4}
-.b-mint{background:var(--mint);border-color:#a9dcc5;font-weight:650}.b-mint:hover:not(:disabled){background:#b7e5d1}
-.b-lav{background:var(--lav);border-color:#c7b5ee;font-weight:650}.b-lav:hover:not(:disabled){background:#cfbff3}
+.b-pink,.b-mint,.b-lav{color:var(--acc-ink);font-weight:650;border-color:transparent}
+.b-pink{background:var(--pink)}.b-mint{background:var(--mint)}.b-lav{background:var(--lav)}
+.b-pink:hover:not(:disabled),.b-mint:hover:not(:disabled),.b-lav:hover:not(:disabled){filter:brightness(1.07)}
+.b-pink:hover:not(:disabled){background:var(--pink)}.b-mint:hover:not(:disabled){background:var(--mint)}.b-lav:hover:not(:disabled){background:var(--lav)}
 .seg{display:inline-flex;border:1px solid var(--ln);border-radius:10px;overflow:hidden;background:var(--pn2)}
-.seg button{border:0;border-radius:0;min-height:32px;padding:4px 11px;background:transparent}
-.seg button.on{background:var(--lav);font-weight:650}
-main{display:grid;grid-template-columns:56px 1fr 318px;min-height:0}
-#tools{background:var(--pn);border-right:1px solid var(--ln);display:flex;flex-direction:column;gap:4px;padding:8px 6px;align-items:center}
-#tools button{width:42px;height:42px;min-height:42px;padding:0;justify-content:center;border-radius:12px;background:transparent;border-color:transparent;position:relative}
+.seg button{border:0;border-radius:0;min-height:32px;padding:4px 10px;background:transparent}
+.seg button.on{background:var(--on);color:var(--onink);font-weight:650}
+#topt{display:flex;gap:7px;align-items:center;position:relative}
+#optt{font-weight:700;font-size:13px;color:var(--mut);text-transform:uppercase;letter-spacing:.5px;white-space:nowrap}
+#o-size{display:flex;gap:6px;align-items:center;font-size:13px;color:var(--mut)}#o-size input{width:110px;accent-color:var(--lavd)}#sizev{width:30px;color:var(--ink);font-variant-numeric:tabular-nums}
+#more{font-size:20px;line-height:1;padding:2px 10px;letter-spacing:1px}#more.on{background:var(--on)}
+#morepop{position:absolute;top:calc(100% + 8px);left:0;width:300px;background:var(--pn);border:1px solid var(--ln);border-radius:14px;padding:12px 14px;box-shadow:0 12px 40px var(--shadow);z-index:20}
+main{display:grid;grid-template-columns:58px 1fr 318px;min-height:0}
+#tools{background:var(--pn);border-right:1px solid var(--ln);display:flex;flex-direction:column;gap:3px;padding:7px 6px;align-items:center;overflow-y:auto}
+#tools button{width:42px;height:42px;min-height:42px;padding:0;justify-content:center;border-radius:12px;background:transparent;border-color:transparent;position:relative;flex:none}
 #tools button svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
-#tools button.on{background:var(--lav);border-color:#c7b5ee}
-#tools hr{width:30px;border:0;border-top:1px solid var(--ln);margin:4px 0}
+#tools button.on{background:var(--on);color:var(--onink)}
+#tools hr{width:30px;border:0;border-top:1px solid var(--ln);margin:4px 0;flex:none}
 #tools .dot{position:absolute;right:6px;bottom:6px;width:9px;height:9px;border-radius:50%;border:1px solid #fff;background:#f0f}
-#stage{position:relative;background:#ebe4f2;overflow:hidden;touch-action:none}
-#stage canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}#cv{cursor:crosshair;pointer-events:auto!important}
-#stage.pan #cv{cursor:grab}#stage.panning #cv{cursor:grabbing}#stage.brush #cv{cursor:none}
-#intro{position:absolute;inset:0;display:grid;place-items:center;padding:24px;overflow:auto}
-#intro>div{max-width:540px;background:var(--pn);border:1px solid var(--ln);border-radius:18px;padding:22px 26px;box-shadow:0 8px 30px #8f75d11a}
-#intro h2{margin:0 0 10px;font-size:20px}
-#intro ol{padding-left:20px;margin:0 0 14px}#intro li{margin-bottom:6px}
-.drop{border:2px dashed #d4c5ea;border-radius:14px;padding:16px;text-align:center;color:var(--mut);background:var(--pn2)}
-.sw{display:inline-block;width:13px;height:13px;border-radius:4px;background:#f0f;vertical-align:-2px;margin-right:3px;border:1px solid #0002}
-code{background:var(--pn2);padding:1px 6px;border-radius:5px;font-size:12.5px}
-aside{background:var(--pn);border-left:1px solid var(--ln);overflow:auto;padding:6px 12px 12px;display:flex;flex-direction:column}
-details{border-bottom:1px solid var(--ln);padding:6px 0 10px}
-summary{font-size:12px;font-weight:700;color:var(--mut);text-transform:uppercase;letter-spacing:.6px;cursor:pointer;padding:4px 0 6px;list-style:none}
-summary::before{content:"▸ ";color:#bcaed3}details[open]>summary::before{content:"▾ "}
-.frow{display:grid;grid-template-columns:78px 1fr 36px;gap:8px;align-items:center;margin:6px 0;color:var(--mut);font-size:13px}
-.frow input[type=range]{accent-color:var(--lavd)}
-.frow output{text-align:right;font-variant-numeric:tabular-nums;color:var(--ink)}
-.frow .full{grid-column:span 2}
-input[type=text],input[type=number],select{font:inherit;color:var(--ink);background:#fff;border:1px solid var(--ln);border-radius:8px;padding:6px 8px}
-input[type=text]:focus,input[type=number]:focus,select:focus{outline:2px solid var(--lav);border-color:var(--lavd)}
-.brow{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}.brow button{min-height:32px;padding:4px 10px;font-size:13px}
-.wide{width:100%;justify-content:center;margin-top:8px;min-height:40px}
-.hint{color:var(--mut);font-size:12.5px;margin:8px 0 0}
-.sws{display:flex;gap:6px;flex-wrap:wrap;margin:4px 0 8px}
-.swb{width:30px;height:30px;min-height:30px;padding:0;border-radius:9px;background:var(--c);border:2px solid #fff;box-shadow:0 0 0 1px var(--ln);cursor:pointer;position:relative}
+.mlab{font-size:9.5px;font-weight:700;color:var(--mut);letter-spacing:.4px;text-transform:uppercase;flex:none}
+#sws{display:flex;flex-direction:column;gap:5px;align-items:center;flex:none}
+.swb{width:30px;height:30px;min-height:30px;padding:0;border-radius:9px;background:var(--c);border:2px solid var(--pn);box-shadow:0 0 0 1px var(--ln);cursor:pointer;position:relative;flex:none}
 .swb:hover:not(:disabled){background:var(--c)}
 .swb.on{box-shadow:0 0 0 2px var(--lavd)}
 .swb.pick{background:conic-gradient(red,yellow,lime,cyan,blue,magenta,red);overflow:hidden;display:block}
 .swb.pick input{opacity:0;position:absolute;inset:0;width:100%;height:100%;cursor:pointer}
-.chk{display:flex;gap:8px;align-items:center;margin:6px 0 0;font-size:13px}.chk input{accent-color:var(--lavd);width:16px;height:16px;margin:0}
-#eyed.on{background:var(--lav)}
+#tools .swb{width:30px;height:30px;min-height:30px;border-radius:9px;background:var(--c);border:2px solid var(--pn)}#tools .swb.pick{background:conic-gradient(red,yellow,lime,cyan,blue,magenta,red)}#tools .swb.on{background:var(--c);box-shadow:0 0 0 2px var(--lavd)}
+#hex{width:50px;font:10.5px/1 ui-monospace,monospace;padding:4px 2px;text-align:center;flex:none}
+#tools #eyed{width:36px;height:36px;min-height:36px}#tools #eyed svg{width:19px;height:19px}#tools #eyed.on{background:var(--on)}
+#stage{position:relative;background:var(--stage);overflow:hidden;touch-action:none}
+#stage canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}#cv{cursor:crosshair;pointer-events:auto!important}
+#stage.pan #cv{cursor:grab}#stage.panning #cv{cursor:grabbing}#stage.brush #cv{cursor:none}
+#intro{position:absolute;inset:0;display:grid;place-items:center;padding:24px;overflow:auto}
+#intro>div{max-width:540px;background:var(--pn);border:1px solid var(--ln);border-radius:18px;padding:22px 26px;box-shadow:0 8px 30px var(--shadow)}
+#intro h2{margin:0 0 10px;font-size:20px}
+#intro ol{padding-left:20px;margin:0 0 14px}#intro li{margin-bottom:6px}
+.drop{border:2px dashed var(--ln);border-radius:14px;padding:16px;text-align:center;color:var(--mut);background:var(--pn2)}
+.sw{display:inline-block;width:13px;height:13px;border-radius:4px;background:#f0f;vertical-align:-2px;margin-right:3px;border:1px solid #0003}
+code{background:var(--pn2);padding:1px 6px;border-radius:5px;font-size:12.5px}
+aside{background:var(--pn);border-left:1px solid var(--ln);overflow:auto;padding:6px 12px 12px;display:flex;flex-direction:column}
+details,.panel{border-bottom:1px solid var(--ln);padding:6px 0 10px}
+summary,.ptitle{font-size:12px;font-weight:700;color:var(--mut);text-transform:uppercase;letter-spacing:.6px;cursor:pointer;padding:4px 0 6px;list-style:none}
+summary::-webkit-details-marker{display:none}
+summary::before{content:"▸ ";color:var(--lavd)}details[open]>summary::before{content:"▾ "}
+.frow{display:grid;grid-template-columns:78px 1fr 36px;gap:8px;align-items:center;margin:6px 0;color:var(--mut);font-size:13px}
+.frow input[type=range]{accent-color:var(--lavd)}
+.frow output{text-align:right;font-variant-numeric:tabular-nums;color:var(--ink)}
+.frow .full{grid-column:span 2}
+input[type=text],input[type=number],select{font:inherit;color:var(--ink);background:var(--in);border:1px solid var(--ln);border-radius:8px;padding:6px 8px}
+input[type=text]:focus,input[type=number]:focus,select:focus{outline:2px solid var(--on);border-color:var(--lavd)}
+.brow{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}.brow button{min-height:32px;padding:4px 10px;font-size:13px}
+.wide{width:100%;justify-content:center;margin-top:8px;min-height:40px}
+.hint{color:var(--mut);font-size:12.5px;margin:8px 0 0}
+.chk{display:flex;gap:8px;align-items:center;margin:6px 0 0;font-size:13px}.chk input{accent-color:var(--lavd);width:16px;height:16px;margin:0;flex:none}
+.tabs{display:flex;gap:4px;margin-bottom:8px}
+.tabs button{flex:1;justify-content:center;min-height:32px;font-size:13px;padding:4px 8px}
+.tabs button.on{background:var(--on);color:var(--onink);font-weight:650;border-color:transparent}
 #layers{flex:1;display:flex;flex-direction:column;min-height:300px;padding-bottom:0;border-bottom:0}
-#layers[open]{flex:1}
-#ltools{display:flex;gap:4px;flex-wrap:wrap;margin-bottom:6px}#ltools button{min-height:30px;padding:3px 8px;font-size:12.5px}#ltools button.on{background:var(--lav);border-color:#c7b5ee;font-weight:650}
-#list{flex:1;overflow:auto;border:1px solid var(--ln);border-radius:12px;background:#fff;padding:4px;min-height:200px;max-height:60vh}
-.lr{touch-action:pan-y;display:grid;grid-template-columns:26px 38px 1fr auto;gap:6px;align-items:center;padding:3px 6px 3px calc(var(--d) * 14px + 4px);border-radius:9px;font-size:13px;border:1px solid transparent;user-select:none}
+#ltools{display:flex;gap:4px;flex-wrap:wrap;margin-bottom:6px}#ltools button{min-height:30px;padding:3px 8px;font-size:12.5px}
+#ltools button.on{background:var(--on);color:var(--onink);font-weight:650}
+#list{flex:1;overflow:auto;border:1px solid var(--ln);border-radius:12px;background:var(--in);padding:4px;min-height:200px;max-height:62vh}
+.lr{touch-action:pan-y;display:grid;grid-template-columns:26px 38px 1fr auto;gap:6px;align-items:center;padding:3px 6px 3px calc(var(--d) * 14px + 4px);border-radius:9px;font-size:13px;border:1px solid transparent;user-select:none;-webkit-user-select:none}
 .lr:hover{background:var(--pn2)}
-.lr.pk{background:#f1eafb}.lr.act{background:var(--lav);border-color:#c7b5ee}
+.lr.pk{background:var(--pk)}.lr.act{background:var(--on);border-color:var(--lavd);color:var(--onink)}
 .lr.off .n,.lr.off .th{opacity:.45}
 .lr .n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:default}
 .lr.grp .n{font-weight:650}
-.lr .eye,.lr .tw{width:26px;height:26px;min-height:26px;padding:0;justify-content:center;border-radius:7px;background:transparent;border-color:transparent;font-size:12px}
+.lr .eye,.lr .tw{width:26px;height:26px;min-height:26px;padding:0;justify-content:center;border-radius:7px;background:transparent;border-color:transparent;font-size:12px;color:inherit}
 .lr .eye svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.7}
-.lr .th{width:34px;height:34px;border-radius:6px;background:repeating-conic-gradient(#f3eef8 0 25%,#fff 0 50%) 0 0/10px 10px;border:1px solid var(--ln)}
+.lr .th{width:34px;height:34px;border-radius:6px;background:repeating-conic-gradient(#e9e4ee 0 25%,#fff 0 50%) 0 0/10px 10px;border:1px solid var(--ln)}
 .lr .tw{width:38px;font-size:15px;color:var(--lavd)}
 .lr.dr-before{box-shadow:inset 0 2px 0 var(--lavd)}.lr.dr-after{box-shadow:inset 0 -2px 0 var(--lavd)}.lr.dr-into{background:var(--sky)}
 .cl{color:var(--lavd);font-style:normal;margin-right:3px}
 .ren{width:100%;padding:2px 6px}
-.tag{font-size:11px;padding:1px 7px;border-radius:9px;white-space:nowrap}.tag.ok{background:var(--mint);color:#2c6a52}.tag.bad{background:var(--peach);color:#9a4a22}
+.tag{font-size:11px;padding:1px 7px;border-radius:9px;white-space:nowrap}.tag.ok{background:var(--ok);color:var(--okink)}.tag.bad{background:var(--bad);color:var(--badink)}
 #lprops{display:grid;grid-template-columns:60px 1fr 40px;gap:6px;align-items:center;font-size:13px;color:var(--mut);margin-top:8px}
 #lprops input[type=range]{accent-color:var(--lavd)}
 footer{display:flex;gap:10px;align-items:center;padding:5px 12px;background:var(--pn);border-top:1px solid var(--ln);color:var(--mut);font-size:13px}
 #status{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #zoom{display:flex;gap:4px;align-items:center}#zoom button{min-height:28px;padding:2px 9px}#zv{width:52px;text-align:center;font-variant-numeric:tabular-nums}
-#busy{position:fixed;inset:0;background:#463e5233;display:none;place-items:center;z-index:9}
-#busy div{background:var(--pn);border:1px solid var(--ln);border-radius:16px;padding:16px 22px;min-width:300px;box-shadow:0 10px 40px #463e5226}
+#busy{position:fixed;inset:0;background:#0006;display:none;place-items:center;z-index:30}
+#busy div{background:var(--pn);border:1px solid var(--ln);border-radius:16px;padding:16px 22px;min-width:300px;box-shadow:0 10px 40px var(--shadow)}
 #bar{height:7px;background:var(--ln);border-radius:4px;margin-top:10px;overflow:hidden}#bar i{display:block;height:100%;width:0;background:var(--lavd);border-radius:4px}
-dialog{border:1px solid var(--ln);border-radius:16px;padding:18px 20px;background:var(--pn);color:var(--ink);box-shadow:0 14px 50px #463e5233}
-dialog::backdrop{background:#463e5233}
+dialog{border:1px solid var(--ln);border-radius:16px;padding:18px 20px;background:var(--pn);color:var(--ink);box-shadow:0 14px 50px var(--shadow)}
+dialog::backdrop{background:#0006}
 dialog h3{margin:0 0 12px;font-size:16px}
 .sz{display:grid;grid-template-columns:70px 110px 24px;gap:8px;align-items:center;margin-bottom:8px}
 #anc{display:grid;grid-template-columns:repeat(3,30px);gap:4px;margin:6px 0 12px}
 #anc button{width:30px;height:30px;min-height:30px;padding:0;justify-content:center;border-radius:7px}
 #anc button.on{background:var(--lavd);border-color:var(--lavd)}
 .dbtn{display:flex;gap:8px;justify-content:flex-end}
-@media(max-width:900px){main{grid-template-columns:52px 1fr 270px}}
+@media(max-width:1100px){main{grid-template-columns:56px 1fr 280px}h1{display:none}}
 </style>
 </head>
 <body>
 <header>
   <h1>Part <span>Cutter</span></h1>
   <label class="btn b-lav" title="Open a PSD, PNG or JPG">Open<input id="file" type="file" accept=".psd,.png,.jpg,.jpeg,.webp" hidden></label>
-  <label class="btn" id="addl" title="Add a PNG as a new layer">Add image<input id="addf" type="file" accept=".png,.jpg,.jpeg,.webp" multiple hidden></label>
+  <label class="btn" id="addl" title="Add a PNG as a new layer">+ Image<input id="addf" type="file" accept=".png,.jpg,.jpeg,.webp" multiple hidden></label>
   <div class="vr"></div>
-  <button id="undo" title="Undo (Ctrl+Z)" disabled>↶ Undo</button>
-  <button id="redo" title="Redo (Ctrl+Shift+Z)" disabled>↷ Redo</button>
-  <div class="vr"></div>
+  <button id="undo" title="Undo (Ctrl+Z)" disabled>↶</button>
+  <button id="redo" title="Redo (Ctrl+Shift+Z)" disabled>↷</button>
   <button id="csize" title="Change the canvas size" disabled>Canvas size</button>
+  <div class="vr"></div>
+  <div id="topt">
+    <span id="optt">Lasso</span>
+    <div class="seg" id="mode"><button data-m="new" class="on" title="Start a new selection">New</button><button data-m="add" title="Add to the selection (or hold Shift)">Add</button><button data-m="sub" title="Take away from the selection (or hold Alt)">Subtract</button></div>
+    <label id="o-size">Size <input id="size" type="range" min="1" max="400" value="40"><output id="sizev">40</output></label>
+    <button id="more" title="More options: stabilizer, select all, pencil only…" aria-expanded="false">⋯</button>
+    <div id="morepop" hidden>
+      <div id="o-stab" class="frow"><label for="stab">Stabilizer</label><input id="stab" type="range" min="0" max="10" value="4"><output id="stabv">4</output></div>
+      <div id="o-sel" class="brow"><button id="slay" title="Select the pixels of the active layer (or Ctrl+click its thumbnail)">From layer</button><button id="sall" title="Ctrl+A">Select all</button><button id="snone" title="Ctrl+D">Deselect</button><button id="sinv" title="Ctrl+Shift+I">Invert</button></div>
+      <label class="chk" style="margin-top:12px"><input id="penonly" type="checkbox"> Draw with Apple Pencil only</label>
+      <p class="hint" style="margin:4px 0 0 24px">Fingers then only move, zoom and rotate the view, and a resting palm does not draw. Leave off for a mouse, or a tablet without a pen.</p>
+      <p class="hint" id="thint"></p>
+    </div>
+  </div>
   <div class="sp"></div>
   <div class="seg" id="ba" hidden><button data-v="before">Before</button><button data-v="after">After</button></div>
   <button id="dl" class="b-lav" disabled>Download PSD</button>
+  <button id="theme" title="Light or dark">☀</button>
 </header>
 <main>
   <nav id="tools" aria-label="Tools">
@@ -126,7 +158,19 @@ dialog h3{margin:0 0 12px;font-size:16px}
     <hr>
     <button data-t="brush" title="Marker brush: paint the marker colour on the active layer (B)"><svg viewBox="0 0 24 24"><path d="M15 4.5 19.5 9 10 18.5H5.5V14z"/><path d="m12.5 7 4.5 4.5"/></svg><i class="dot"></i></button>
     <button data-t="eraser" title="Eraser: erase on the active layer (E)"><svg viewBox="0 0 24 24"><path d="M4.5 15.5 13 7l6 6-6.5 6.5H8.5z"/><path d="m9 11 6 6M12.5 19.5H20"/></svg></button>
-  </nav>
+      <hr>
+    <span class="mlab" title="Marker colour: used by Cut, the marker brush and Patch">Marker</span>
+    <div id="sws">
+      <button class="swb" data-c="#ff00ff" style="--c:#ff00ff" title="#FF00FF"></button>
+      <button class="swb" data-c="#00ffff" style="--c:#00ffff" title="#00FFFF"></button>
+      <button class="swb" data-c="#ffff00" style="--c:#ffff00" title="#FFFF00"></button>
+      <button class="swb" data-c="#00ff00" style="--c:#00ff00" title="#00FF00"></button>
+      <button class="swb" data-c="#0000ff" style="--c:#0000ff" title="#0000FF"></button>
+      <label class="swb pick" title="Any colour"><input id="col" type="color" value="#ff00ff"></label>
+    </div>
+    <input id="hex" type="text" value="#FF00FF" maxlength="7" spellcheck="false" title="Marker colour (hex)">
+    <button id="eyed" disabled title="Pick the marker colour from the canvas"><svg viewBox="0 0 24 24"><path d="m14.5 5.5 4 4M16.5 3.5a2.1 2.1 0 0 1 3 3l-2 2-3-3zM15 8 6.5 16.5 5 20l3.5-1.5L17 10"/></svg></button>
+</nav>
   <div id="stage">
     <canvas id="cvb"></canvas><canvas id="cvs"></canvas><canvas id="cv"></canvas>
     <div id="intro"><div>
@@ -134,7 +178,7 @@ dialog h3{margin:0 0 12px;font-size:16px}
       <ol>
         <li><b>Open</b> a PSD or a single PNG.</li>
         <li>Layers that belong to one part still separate? Select them in <b>Layers</b> and click <b>Merge</b>.</li>
-        <li>Click the layer to cut from, select a part with <b>Lasso</b>, <b>Polygon</b> or <b>Selection pen</b> (turn up <b>Stabilizer</b> for smoother lines), then click <b>Cut</b>. The part moves to a new layer above, and the hole it leaves is painted with the marker colour <span class="sw"></span><code id="mhex">#FF00FF</code>.</li>
+        <li>Click the layer to cut from, select a part with <b>Lasso</b>, <b>Polygon</b> or <b>Selection pen</b> (turn up the <b>Stabilizer</b> in the ⋯ menu for smoother lines), then click <b>Cut</b>. The part moves to a new layer above, and the hole it leaves is painted with the marker colour <span class="sw"></span><code id="mhex">#FF00FF</code>.</li>
         <li>Repeat for every part. Touch up the marker with the <b>Marker brush</b> or <b>Eraser</b> if needed.</li>
         <li>Click <b>Patch marked areas</b>, check <b>Before / After</b>, then <b>Download PSD</b>.</li>
       </ol>
@@ -143,42 +187,25 @@ dialog h3{margin:0 0 12px;font-size:16px}
     </div></div>
   </div>
   <aside>
-    <details open id="optbox">
-      <summary id="optt">Lasso</summary>
-      <div id="o-mode" class="frow"><span>Selection</span><div class="seg full" id="mode"><button data-m="new" class="on" title="Start a new selection">New</button><button data-m="add" title="Add to the selection (or hold Shift)">Add</button><button data-m="sub" title="Take away from the selection (or hold Alt)">Subtract</button></div></div>
-      <div id="o-size" class="frow"><label for="size">Size</label><input id="size" type="range" min="1" max="400" value="40"><output id="sizev">40</output></div>
-      <div id="o-stab" class="frow"><label for="stab">Stabilizer</label><input id="stab" type="range" min="0" max="10" value="4"><output id="stabv">4</output></div>
-      <div id="o-sel" class="brow"><button id="slay" title="Select the pixels of the active layer (or Ctrl+click its thumbnail)">From layer</button><button id="sall" title="Ctrl+A">Select all</button><button id="snone" title="Ctrl+D">Deselect</button><button id="sinv" title="Ctrl+Shift+I">Invert</button></div>
-      <p class="hint" id="thint"></p>
-    </details>
-    <details open>
-      <summary>Cut</summary>
-      <input id="pname" type="text" placeholder="Name for the new part (optional)" style="width:100%" spellcheck="false">
-      <button id="cut" class="b-pink wide" disabled title="Ctrl+X">✂ Cut selection to a new layer</button>
-      <p class="hint">Cuts the selection out of the active layer into a new layer just above it. The hole left in the active layer is painted with the marker colour, ready to patch.</p>
-      <div style="font-size:12.5px;font-weight:650;margin:12px 0 0">Already cut in your art app?</div>
-      <button id="markb" class="wide" disabled title="Uses the pixels of the selected part layer(s) and paints the marker on the next layer below each one">Mark the layer below this part</button>
-      <button id="mark" class="wide" disabled title="Paints the marker in the selection on the active layer">Fill selection with marker</button>
-      <p class="hint">Select the part layer(s) and click <b>Mark the layer below</b>: the area each part covers is marked on the layer under it. For another layer: Ctrl+click the part's thumbnail or use <b>From layer</b> in the selection tools (selects its pixels), click the layer to mark, then <b>Fill selection with marker</b>.</p>
-    </details>
-    <details open>
-      <summary>Marker &amp; patch</summary>
-      <div class="sws" id="sws">
-        <button class="swb" data-c="#ff00ff" style="--c:#ff00ff" title="#FF00FF"></button>
-        <button class="swb" data-c="#00ffff" style="--c:#00ffff" title="#00FFFF"></button>
-        <button class="swb" data-c="#ffff00" style="--c:#ffff00" title="#FFFF00"></button>
-        <button class="swb" data-c="#00ff00" style="--c:#00ff00" title="#00FF00"></button>
-        <button class="swb" data-c="#0000ff" style="--c:#0000ff" title="#0000FF"></button>
-        <label class="swb pick" title="Any colour"><input id="col" type="color" value="#ff00ff"></label>
-      </div>
-      <div class="frow"><label for="hex">Hex</label><input id="hex" class="full" type="text" value="#FF00FF" maxlength="7" spellcheck="false"></div>
+    <details open id="patchbox">
+      <summary>Patch</summary>
       <div class="frow"><label for="tol">Tolerance</label><input id="tol" type="range" min="4" max="120" value="40"><output id="tolv">40</output></div>
       <div class="frow"><label for="fmode">Fill style</label><select id="fmode" class="full"><option value="blend">Blend with surrounding colours</option><option value="main">One main colour</option></select></div>
-      <label class="chk"><input id="dots" type="checkbox"> Use colour dots inside marked areas</label>
-      <button id="eyed" class="wide" disabled>Pick the marker colour from the canvas</button>
+      <label class="chk" title="Paint a small dot of the colour you want inside a big marked area; it leads the fill there"><input id="dots" type="checkbox"> Use colour dots inside marked areas</label>
       <button id="patch" class="b-mint wide" disabled>Patch marked areas</button>
-      <p class="hint">Use a marker colour that is not in your art (pink hair? use cyan). Colour dots: paint a small dot of the colour you want inside a big marked area, it leads the fill there.</p>
     </details>
+    <section class="panel" id="cutbox">
+      <div class="tabs" id="ctabs"><button data-tab="cut" class="on">✂ Cut</button><button data-tab="mark" title="For parts already cut in your art app">Mark under parts</button></div>
+      <div id="tab-cut">
+        <input id="pname" type="text" placeholder="Name for the new layer (optional)" style="width:100%" spellcheck="false">
+        <button id="cut" class="b-pink wide" disabled title="Moves the selection to a new layer above and marks the hole (Ctrl+X)">✂ Cut selection to a new layer</button>
+      </div>
+      <div id="tab-mark" hidden>
+        <button id="markb" class="wide" style="margin-top:0" disabled title="Uses the pixels of the selected part layer(s) and paints the marker on the next layer below each one">Mark the layer below this part</button>
+        <button id="mark" class="wide" disabled title="Paints the marker in the selection on the active layer">Fill selection with marker</button>
+        <p class="hint">Pick the part layer(s), then <b>Mark the layer below</b>. Other layer: select the part (Ctrl+click its thumbnail or ⋯ › From layer), pick the layer to mark, then <b>Fill selection</b>.</p>
+      </div>
+    </section>
     <details open id="layers">
       <summary id="lh">Layers</summary>
       <div id="ltools">
@@ -763,10 +790,10 @@ let dlNs = null;
 (async () => { if (window.claude && claude.use) { try { dlNs = await claude.use('downloads'); } catch (e) { dlNs = null; } } })();
 
 // ---------- settings (remembered) ----------
-const T = { tool: 'lasso', mode: 'new', stab: 4, size: { selpen: 40, brush: 24, eraser: 40 }, color: [255, 0, 255], tol: 40, fill: 'blend', dots: false };
-try { const s = JSON.parse(localStorage.getItem('pc-set') || 'null'); if (s) { if (s.stab >= 0) T.stab = s.stab; if (s.size) Object.assign(T.size, s.size); if (s.fill) T.fill = s.fill; } } catch (e) {}
+const T = { tool: 'lasso', mode: 'new', stab: 4, penOnly: false, size: { selpen: 40, brush: 24, eraser: 40 }, color: [255, 0, 255], tol: 40, fill: 'blend', dots: false };
+try { const s = JSON.parse(localStorage.getItem('pc-set') || 'null'); if (s) { if (s.stab >= 0) T.stab = s.stab; if (s.size) Object.assign(T.size, s.size); if (s.fill) T.fill = s.fill; T.penOnly = !!s.penOnly; } } catch (e) {}
 try { const s = JSON.parse(localStorage.getItem('mp-colour') || 'null'); if (s && s.c && s.c.length === 3) { T.color = s.c; T.tol = s.t || 40; } } catch (e) {}
-const saveSet = () => { try { localStorage.setItem('pc-set', JSON.stringify({ stab: T.stab, size: T.size, fill: T.fill })); localStorage.setItem('mp-colour', JSON.stringify({ c: T.color, t: T.tol })); } catch (e) {} };
+const saveSet = () => { try { localStorage.setItem('pc-set', JSON.stringify({ stab: T.stab, size: T.size, fill: T.fill, penOnly: T.penOnly })); localStorage.setItem('mp-colour', JSON.stringify({ c: T.color, t: T.tol })); } catch (e) {} };
 
 // ---------- document: a tree of layers and folders, top -> bottom ----------
 let D = null, act = null, picked = new Set(), nid = 0;
@@ -1005,7 +1032,7 @@ function setTool(t) {
   cancelTool(); T.tool = t;
   document.querySelectorAll('#tools [data-t]').forEach(b => b.classList.toggle('on', b.dataset.t === t));
   $('optt').textContent = TOOLS[t][0]; $('thint').textContent = TOOLS[t][1];
-  $('o-mode').hidden = !isSelTool(t); $('o-sel').hidden = !isSelTool(t); $('o-size').hidden = !hasSize(t); $('o-stab').hidden = !hasStab(t);
+  $('mode').hidden = !isSelTool(t); $('o-sel').hidden = !isSelTool(t); $('o-size').hidden = !hasSize(t); $('o-stab').hidden = !hasStab(t);
   if (hasSize(t)) { $('size').value = T.size[t]; $('sizev').textContent = T.size[t]; }
   stageCls(); requestDraw('tool');
 }
@@ -1028,11 +1055,42 @@ function chaikin(p, closed, it = 2) {
   }
   return p;
 }
-function stabMove(p) { // stabilizer: the line is pulled behind the pointer on a string; longer string = steadier line
-  const L = I.lazy, R = T.stab * 5 / view.s, dx = p.x - L.x, dy = p.y - L.y, d = Math.hypot(dx, dy);
-  I.cur = p; if (d <= R) return;
-  const k = (d - R) / d; L.x += dx * k; L.y += dy * k;
-  const q = I.pts[I.pts.length - 1]; if (Math.hypot(L.x - q[0], L.y - q[1]) * view.s >= 1.5) I.pts.push([L.x, L.y]);
+// ---------- stabilizer ----------
+// 1) jitter filter: the 1€ filter (Casiez, Roussel, Vogel, CHI 2012) smooths strongly when the pen moves slowly and barely lags when it moves fast.
+// 2) rubber band: the line point is pulled toward the pen like a spring; drawn fast it trails behind, but never further than the band length;
+//    held still it keeps creeping in to the pen. Both grow with the Stabilizer value. 3) the finished line is smoothed once more (Chaikin).
+function oneEuro(minCut, beta) {
+  let x = null, dx = 0, t = 0; const a = (fc, dt) => { const r = 2 * Math.PI * fc * dt; return r / (r + 1); };
+  return (v, ts) => { if (x === null) { x = v; t = ts; return v; } const dt = Math.max((ts - t) / 1000, 0.001); t = ts; dx += a(1, dt) * ((v - x) / dt - dx); x += a(minCut + beta * Math.abs(dx), dt) * (v - x); return x; };
+}
+const bandLen = () => T.stab * 7, bandTau = () => T.stab * 14; // screen px, ms
+function stabStart(e, r) {
+  const q = { x: e.clientX - r.left, y: e.clientY - r.top }, mc = 8 - T.stab * 0.7;
+  Object.assign(I, { fx: oneEuro(mc, 0.004), fy: oneEuro(mc, 0.004), raw: { ...q }, P: { ...q }, B: { ...q }, last: { ...q }, t: e.timeStamp || performance.now() }); I.te = I.t;
+  I.fx(q.x, I.t); I.fy(q.y, I.t);
+  const tick = () => { if (!I || I.kind !== 'stroke' || !I.B) return; const now = performance.now(); if (now - I.te > 16) { I.P = { x: I.fx(I.raw.x, now), y: I.fy(I.raw.y, now) }; } stabStep(now); requestDraw('tool'); requestAnimationFrame(tick); }; // the pen held still keeps feeding its position, so the line arrives there
+  if (T.stab > 0) requestAnimationFrame(tick);
+}
+function stabInput(ev, r) {
+  const ts = ev.timeStamp || performance.now(); I.te = ts; I.raw = { x: ev.clientX - r.left, y: ev.clientY - r.top };
+  I.P = T.stab > 0 ? { x: I.fx(I.raw.x, ts), y: I.fy(I.raw.y, ts) } : { ...I.raw };
+  stabStep(ts);
+}
+function stabStep(now) {
+  const B = I.B, P = I.P;
+  if (T.stab <= 0) { B.x = P.x; B.y = P.y; }
+  else {
+    let dt = Math.max(0, now - I.t); I.t = Math.max(I.t, now); const tau = bandTau(), L = bandLen();
+    while (dt > 0) { const h = Math.min(dt, 8); dt -= h; const k = 1 - Math.exp(-h / tau); B.x += (P.x - B.x) * k; B.y += (P.y - B.y) * k; }
+    const R = I.raw, dx = R.x - B.x, dy = R.y - B.y, d = Math.hypot(dx, dy); if (d > L) { const f = (d - L) / d; B.x += dx * f; B.y += dy * f; } // the band never stretches past its length from the pen itself
+  }
+  I.lazy = toDoc(B.x, B.y); I.cur = toDoc(I.raw.x, I.raw.y);
+  if (Math.hypot(B.x - I.last.x, B.y - I.last.y) >= 1.5) { I.pts.push([I.lazy.x, I.lazy.y]); I.last = { ...B }; }
+}
+function stabFinish() { // let the band catch up with where the pen was lifted, so the line ends there
+  if (T.stab <= 0 || !I.B) return; I.P = { ...I.raw };
+  for (let i = 0; i < 90 && Math.hypot(I.P.x - I.B.x, I.P.y - I.B.y) > 0.75; i++) stabStep(I.t + 16);
+  const e = toDoc(I.raw.x, I.raw.y); I.pts.push([e.x, e.y]);
 }
 function activeLayer(forPaint) {
   if (!act || act.kids) { status('Choose a single layer first (click it in Layers).'); return null; }
@@ -1048,7 +1106,8 @@ function pinchMove() {
   let r = P.r0 + t.ang - P.ang; r = Math.atan2(Math.sin(r), Math.cos(r)); const q = Math.round(r / (Math.PI / 2)) * Math.PI / 2; if (Math.abs(r - q) < 0.07) r = q; // snaps to straight angles
   view.r = r; setO(P.doc, t.mx, t.my); zl(); requestDraw();
 }
-cv.addEventListener('pointerdown', e => { if (e.pointerType === 'touch') { touches.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (touches.size === 2) { pinchStart(); e.stopImmediatePropagation(); } } }, true);
+cv.addEventListener('pointerdown', e => { if (e.pointerType === 'touch' && I && I.kind === 'stroke' && I.ptype === 'pen') { e.stopImmediatePropagation(); return; }
+  if (e.pointerType === 'touch') { touches.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (touches.size === 2) { pinchStart(); e.stopImmediatePropagation(); } } }, true);
 cv.addEventListener('pointermove', e => { if (touches.has(e.pointerId)) { touches.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (pinch) { if (touches.size >= 2) pinchMove(); e.stopImmediatePropagation(); } } }, true);
 const touchEnd = e => { if (!touches.has(e.pointerId)) return; touches.delete(e.pointerId); if (pinch) { e.stopImmediatePropagation(); if (touches.size < 2) pinch = null; if (!touches.size) I = null; } };
 cv.addEventListener('pointerup', touchEnd, true); cv.addEventListener('pointercancel', touchEnd, true);
@@ -1056,26 +1115,27 @@ cv.addEventListener('pointerdown', e => {
   if (!D || pinch) return; const p = pt(e); hover = p;
   if (picking) { pickColour(p); return; }
   try { cv.setPointerCapture(e.pointerId); } catch (er) {}
-  if (spaceDown || T.tool === 'hand' || e.button === 1) { I = { kind: 'pan', sx: e.clientX, sy: e.clientY, ox: view.ox, oy: view.oy }; $('stage').classList.add('panning'); return; }
+  if (I) return; // another pointer (a palm, a second finger) while drawing
+  if (spaceDown || T.tool === 'hand' || e.button === 1 || (T.penOnly && e.pointerType === 'touch')) { I = { kind: 'pan', pid: e.pointerId, sx: e.clientX, sy: e.clientY, ox: view.ox, oy: view.oy }; $('stage').classList.add('panning'); return; }
   if (e.button !== 0) return;
   const mode = e.shiftKey ? 'add' : e.altKey ? 'sub' : T.mode;
   const t = T.tool;
   if (t === 'brush' || t === 'eraser') { if (!activeLayer(true)) return; }
-  if (t === 'lasso' || t === 'selpen' || t === 'brush' || t === 'eraser') I = { kind: 'stroke', tool: t, mode, pts: [[p.x, p.y]], lazy: { x: p.x, y: p.y }, cur: p };
-  else if (t === 'rect') I = { kind: 'rect', mode, a: p, b: p };
+  if (t === 'lasso' || t === 'selpen' || t === 'brush' || t === 'eraser') { I = { kind: 'stroke', pid: e.pointerId, ptype: e.pointerType, tool: t, mode, pts: [[p.x, p.y]], lazy: { x: p.x, y: p.y }, cur: p }; stabStart(e, cv.getBoundingClientRect()); }
+  else if (t === 'rect') I = { kind: 'rect', pid: e.pointerId, mode, a: p, b: p };
   else if (t === 'poly') polyClick(p, mode, e);
   requestDraw('tool');
 });
 cv.addEventListener('pointermove', e => {
-  if (!D) return; const r = cv.getBoundingClientRect(); hover = pt(e, r);
+  if (!D || (I && e.pointerId !== I.pid)) return; const r = cv.getBoundingClientRect(); hover = pt(e, r);
   if (I && I.kind === 'pan') { view.ox = I.ox + e.clientX - I.sx; view.oy = I.oy + e.clientY - I.sy; requestDraw(); return; }
-  if (I && I.kind === 'stroke') { for (const ev of (e.getCoalescedEvents ? e.getCoalescedEvents() : null) || [e]) stabMove(pt(ev, r)); }
+  if (I && I.kind === 'stroke') { let evs = e.getCoalescedEvents ? e.getCoalescedEvents() : []; if (!evs.length) evs = [e]; for (const ev of evs) stabInput(ev, r); }
   else if (I && I.kind === 'rect') I.b = hover;
   requestDraw('tool');
 });
 cv.addEventListener('pointerleave', () => { hover = null; requestDraw('tool'); });
 const endPointer = e => {
-  if (!I) return; const it = I; I = null; $('stage').classList.remove('panning');
+  if (!I || e.pointerId !== I.pid) return; if (I.kind === 'stroke') stabFinish(); const it = I; I = null; $('stage').classList.remove('panning');
   if (it.kind === 'stroke') finishStroke(it);
   else if (it.kind === 'rect') {
     const x = Math.min(it.a.x, it.b.x), y = Math.min(it.a.y, it.b.y), w = Math.abs(it.a.x - it.b.x), h = Math.abs(it.a.y - it.b.y);
@@ -1536,8 +1596,20 @@ document.addEventListener('keydown', e => {
 });
 document.addEventListener('keyup', e => { if (e.key === ' ') { spaceDown = false; stageCls(); requestDraw('tool'); } });
 window.addEventListener('blur', () => { spaceDown = false; stageCls(); });
+// ⋯ menu, cut tabs, pencil only, theme, patch panel
+const pop = $('morepop');
+$('more').onclick = e => { e.stopPropagation(); pop.hidden = !pop.hidden; $('more').classList.toggle('on', !pop.hidden); $('more').setAttribute('aria-expanded', !pop.hidden); };
+document.addEventListener('pointerdown', e => { if (!pop.hidden && !pop.contains(e.target) && e.target !== $('more')) { pop.hidden = true; $('more').classList.remove('on'); $('more').setAttribute('aria-expanded', 'false'); } });
+$('ctabs').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (!b) return; [...$('ctabs').children].forEach(x => x.classList.toggle('on', x === b)); $('tab-cut').hidden = b.dataset.tab !== 'cut'; $('tab-mark').hidden = b.dataset.tab !== 'mark'; });
+$('penonly').checked = T.penOnly;
+$('penonly').addEventListener('change', e => { T.penOnly = e.target.checked; saveSet(); status(T.penOnly ? 'Pencil only: the Apple Pencil draws, fingers move, zoom and rotate the view.' : 'Fingers draw too.'); });
+const setTheme = t => { document.documentElement.dataset.theme = t; $('theme').textContent = t === 'dark' ? '☀' : '☾'; $('theme').title = t === 'dark' ? 'Light mode' : 'Dark mode'; try { localStorage.setItem('pc-theme', t); } catch (e) {} };
+setTheme((() => { try { return localStorage.getItem('pc-theme') || 'dark'; } catch (e) { return 'dark'; } })());
+$('theme').onclick = () => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
+try { if (localStorage.getItem('pc-patch-open') === '0') $('patchbox').open = false; } catch (e) {}
+$('patchbox').addEventListener('toggle', () => { try { localStorage.setItem('pc-patch-open', $('patchbox').open ? '1' : '0'); } catch (e) {} });
 setTool('lasso'); ui();
-window.__PC = { get D() { return D; }, get act() { return act; }, set act(n) { act = n; picked = new Set([n]); list(); ui(); }, picked: () => picked, T, H, open, cut, patch, mergeNodes, undo, redo, addSel, buildPSD, layers, setTool, get view() { return view; }, renderNodes, newFolder, moveNodes, where, setPicked: ns => { picked = new Set(ns); act = ns[0]; list(); ui(); } };
+window.__PC = { get I() { return I; }, get D() { return D; }, get act() { return act; }, set act(n) { act = n; picked = new Set([n]); list(); ui(); }, picked: () => picked, T, H, open, cut, patch, mergeNodes, undo, redo, addSel, buildPSD, layers, setTool, get view() { return view; }, renderNodes, newFolder, moveNodes, where, setPicked: ns => { picked = new Set(ns); act = ns[0]; list(); ui(); } };
 }
 </script>
 </body>

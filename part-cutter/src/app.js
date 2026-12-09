@@ -18,10 +18,10 @@ let dlNs = null;
 (async () => { if (window.claude && claude.use) { try { dlNs = await claude.use('downloads'); } catch (e) { dlNs = null; } } })();
 
 // ---------- settings (remembered) ----------
-const T = { tool: 'lasso', mode: 'new', stab: 4, size: { selpen: 40, brush: 24, eraser: 40 }, color: [255, 0, 255], tol: 40, fill: 'blend', dots: false };
-try { const s = JSON.parse(localStorage.getItem('pc-set') || 'null'); if (s) { if (s.stab >= 0) T.stab = s.stab; if (s.size) Object.assign(T.size, s.size); if (s.fill) T.fill = s.fill; } } catch (e) {}
+const T = { tool: 'lasso', mode: 'new', stab: 4, penOnly: false, size: { selpen: 40, brush: 24, eraser: 40 }, color: [255, 0, 255], tol: 40, fill: 'blend', dots: false };
+try { const s = JSON.parse(localStorage.getItem('pc-set') || 'null'); if (s) { if (s.stab >= 0) T.stab = s.stab; if (s.size) Object.assign(T.size, s.size); if (s.fill) T.fill = s.fill; T.penOnly = !!s.penOnly; } } catch (e) {}
 try { const s = JSON.parse(localStorage.getItem('mp-colour') || 'null'); if (s && s.c && s.c.length === 3) { T.color = s.c; T.tol = s.t || 40; } } catch (e) {}
-const saveSet = () => { try { localStorage.setItem('pc-set', JSON.stringify({ stab: T.stab, size: T.size, fill: T.fill })); localStorage.setItem('mp-colour', JSON.stringify({ c: T.color, t: T.tol })); } catch (e) {} };
+const saveSet = () => { try { localStorage.setItem('pc-set', JSON.stringify({ stab: T.stab, size: T.size, fill: T.fill, penOnly: T.penOnly })); localStorage.setItem('mp-colour', JSON.stringify({ c: T.color, t: T.tol })); } catch (e) {} };
 
 // ---------- document: a tree of layers and folders, top -> bottom ----------
 let D = null, act = null, picked = new Set(), nid = 0;
@@ -260,7 +260,7 @@ function setTool(t) {
   cancelTool(); T.tool = t;
   document.querySelectorAll('#tools [data-t]').forEach(b => b.classList.toggle('on', b.dataset.t === t));
   $('optt').textContent = TOOLS[t][0]; $('thint').textContent = TOOLS[t][1];
-  $('o-mode').hidden = !isSelTool(t); $('o-sel').hidden = !isSelTool(t); $('o-size').hidden = !hasSize(t); $('o-stab').hidden = !hasStab(t);
+  $('mode').hidden = !isSelTool(t); $('o-sel').hidden = !isSelTool(t); $('o-size').hidden = !hasSize(t); $('o-stab').hidden = !hasStab(t);
   if (hasSize(t)) { $('size').value = T.size[t]; $('sizev').textContent = T.size[t]; }
   stageCls(); requestDraw('tool');
 }
@@ -283,11 +283,42 @@ function chaikin(p, closed, it = 2) {
   }
   return p;
 }
-function stabMove(p) { // stabilizer: the line is pulled behind the pointer on a string; longer string = steadier line
-  const L = I.lazy, R = T.stab * 5 / view.s, dx = p.x - L.x, dy = p.y - L.y, d = Math.hypot(dx, dy);
-  I.cur = p; if (d <= R) return;
-  const k = (d - R) / d; L.x += dx * k; L.y += dy * k;
-  const q = I.pts[I.pts.length - 1]; if (Math.hypot(L.x - q[0], L.y - q[1]) * view.s >= 1.5) I.pts.push([L.x, L.y]);
+// ---------- stabilizer ----------
+// 1) jitter filter: the 1€ filter (Casiez, Roussel, Vogel, CHI 2012) smooths strongly when the pen moves slowly and barely lags when it moves fast.
+// 2) rubber band: the line point is pulled toward the pen like a spring; drawn fast it trails behind, but never further than the band length;
+//    held still it keeps creeping in to the pen. Both grow with the Stabilizer value. 3) the finished line is smoothed once more (Chaikin).
+function oneEuro(minCut, beta) {
+  let x = null, dx = 0, t = 0; const a = (fc, dt) => { const r = 2 * Math.PI * fc * dt; return r / (r + 1); };
+  return (v, ts) => { if (x === null) { x = v; t = ts; return v; } const dt = Math.max((ts - t) / 1000, 0.001); t = ts; dx += a(1, dt) * ((v - x) / dt - dx); x += a(minCut + beta * Math.abs(dx), dt) * (v - x); return x; };
+}
+const bandLen = () => T.stab * 7, bandTau = () => T.stab * 14; // screen px, ms
+function stabStart(e, r) {
+  const q = { x: e.clientX - r.left, y: e.clientY - r.top }, mc = 8 - T.stab * 0.7;
+  Object.assign(I, { fx: oneEuro(mc, 0.004), fy: oneEuro(mc, 0.004), raw: { ...q }, P: { ...q }, B: { ...q }, last: { ...q }, t: e.timeStamp || performance.now() }); I.te = I.t;
+  I.fx(q.x, I.t); I.fy(q.y, I.t);
+  const tick = () => { if (!I || I.kind !== 'stroke' || !I.B) return; const now = performance.now(); if (now - I.te > 16) { I.P = { x: I.fx(I.raw.x, now), y: I.fy(I.raw.y, now) }; } stabStep(now); requestDraw('tool'); requestAnimationFrame(tick); }; // the pen held still keeps feeding its position, so the line arrives there
+  if (T.stab > 0) requestAnimationFrame(tick);
+}
+function stabInput(ev, r) {
+  const ts = ev.timeStamp || performance.now(); I.te = ts; I.raw = { x: ev.clientX - r.left, y: ev.clientY - r.top };
+  I.P = T.stab > 0 ? { x: I.fx(I.raw.x, ts), y: I.fy(I.raw.y, ts) } : { ...I.raw };
+  stabStep(ts);
+}
+function stabStep(now) {
+  const B = I.B, P = I.P;
+  if (T.stab <= 0) { B.x = P.x; B.y = P.y; }
+  else {
+    let dt = Math.max(0, now - I.t); I.t = Math.max(I.t, now); const tau = bandTau(), L = bandLen();
+    while (dt > 0) { const h = Math.min(dt, 8); dt -= h; const k = 1 - Math.exp(-h / tau); B.x += (P.x - B.x) * k; B.y += (P.y - B.y) * k; }
+    const R = I.raw, dx = R.x - B.x, dy = R.y - B.y, d = Math.hypot(dx, dy); if (d > L) { const f = (d - L) / d; B.x += dx * f; B.y += dy * f; } // the band never stretches past its length from the pen itself
+  }
+  I.lazy = toDoc(B.x, B.y); I.cur = toDoc(I.raw.x, I.raw.y);
+  if (Math.hypot(B.x - I.last.x, B.y - I.last.y) >= 1.5) { I.pts.push([I.lazy.x, I.lazy.y]); I.last = { ...B }; }
+}
+function stabFinish() { // let the band catch up with where the pen was lifted, so the line ends there
+  if (T.stab <= 0 || !I.B) return; I.P = { ...I.raw };
+  for (let i = 0; i < 90 && Math.hypot(I.P.x - I.B.x, I.P.y - I.B.y) > 0.75; i++) stabStep(I.t + 16);
+  const e = toDoc(I.raw.x, I.raw.y); I.pts.push([e.x, e.y]);
 }
 function activeLayer(forPaint) {
   if (!act || act.kids) { status('Choose a single layer first (click it in Layers).'); return null; }
@@ -303,7 +334,8 @@ function pinchMove() {
   let r = P.r0 + t.ang - P.ang; r = Math.atan2(Math.sin(r), Math.cos(r)); const q = Math.round(r / (Math.PI / 2)) * Math.PI / 2; if (Math.abs(r - q) < 0.07) r = q; // snaps to straight angles
   view.r = r; setO(P.doc, t.mx, t.my); zl(); requestDraw();
 }
-cv.addEventListener('pointerdown', e => { if (e.pointerType === 'touch') { touches.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (touches.size === 2) { pinchStart(); e.stopImmediatePropagation(); } } }, true);
+cv.addEventListener('pointerdown', e => { if (e.pointerType === 'touch' && I && I.kind === 'stroke' && I.ptype === 'pen') { e.stopImmediatePropagation(); return; }
+  if (e.pointerType === 'touch') { touches.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (touches.size === 2) { pinchStart(); e.stopImmediatePropagation(); } } }, true);
 cv.addEventListener('pointermove', e => { if (touches.has(e.pointerId)) { touches.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (pinch) { if (touches.size >= 2) pinchMove(); e.stopImmediatePropagation(); } } }, true);
 const touchEnd = e => { if (!touches.has(e.pointerId)) return; touches.delete(e.pointerId); if (pinch) { e.stopImmediatePropagation(); if (touches.size < 2) pinch = null; if (!touches.size) I = null; } };
 cv.addEventListener('pointerup', touchEnd, true); cv.addEventListener('pointercancel', touchEnd, true);
@@ -311,26 +343,27 @@ cv.addEventListener('pointerdown', e => {
   if (!D || pinch) return; const p = pt(e); hover = p;
   if (picking) { pickColour(p); return; }
   try { cv.setPointerCapture(e.pointerId); } catch (er) {}
-  if (spaceDown || T.tool === 'hand' || e.button === 1) { I = { kind: 'pan', sx: e.clientX, sy: e.clientY, ox: view.ox, oy: view.oy }; $('stage').classList.add('panning'); return; }
+  if (I) return; // another pointer (a palm, a second finger) while drawing
+  if (spaceDown || T.tool === 'hand' || e.button === 1 || (T.penOnly && e.pointerType === 'touch')) { I = { kind: 'pan', pid: e.pointerId, sx: e.clientX, sy: e.clientY, ox: view.ox, oy: view.oy }; $('stage').classList.add('panning'); return; }
   if (e.button !== 0) return;
   const mode = e.shiftKey ? 'add' : e.altKey ? 'sub' : T.mode;
   const t = T.tool;
   if (t === 'brush' || t === 'eraser') { if (!activeLayer(true)) return; }
-  if (t === 'lasso' || t === 'selpen' || t === 'brush' || t === 'eraser') I = { kind: 'stroke', tool: t, mode, pts: [[p.x, p.y]], lazy: { x: p.x, y: p.y }, cur: p };
-  else if (t === 'rect') I = { kind: 'rect', mode, a: p, b: p };
+  if (t === 'lasso' || t === 'selpen' || t === 'brush' || t === 'eraser') { I = { kind: 'stroke', pid: e.pointerId, ptype: e.pointerType, tool: t, mode, pts: [[p.x, p.y]], lazy: { x: p.x, y: p.y }, cur: p }; stabStart(e, cv.getBoundingClientRect()); }
+  else if (t === 'rect') I = { kind: 'rect', pid: e.pointerId, mode, a: p, b: p };
   else if (t === 'poly') polyClick(p, mode, e);
   requestDraw('tool');
 });
 cv.addEventListener('pointermove', e => {
-  if (!D) return; const r = cv.getBoundingClientRect(); hover = pt(e, r);
+  if (!D || (I && e.pointerId !== I.pid)) return; const r = cv.getBoundingClientRect(); hover = pt(e, r);
   if (I && I.kind === 'pan') { view.ox = I.ox + e.clientX - I.sx; view.oy = I.oy + e.clientY - I.sy; requestDraw(); return; }
-  if (I && I.kind === 'stroke') { for (const ev of (e.getCoalescedEvents ? e.getCoalescedEvents() : null) || [e]) stabMove(pt(ev, r)); }
+  if (I && I.kind === 'stroke') { let evs = e.getCoalescedEvents ? e.getCoalescedEvents() : []; if (!evs.length) evs = [e]; for (const ev of evs) stabInput(ev, r); }
   else if (I && I.kind === 'rect') I.b = hover;
   requestDraw('tool');
 });
 cv.addEventListener('pointerleave', () => { hover = null; requestDraw('tool'); });
 const endPointer = e => {
-  if (!I) return; const it = I; I = null; $('stage').classList.remove('panning');
+  if (!I || e.pointerId !== I.pid) return; if (I.kind === 'stroke') stabFinish(); const it = I; I = null; $('stage').classList.remove('panning');
   if (it.kind === 'stroke') finishStroke(it);
   else if (it.kind === 'rect') {
     const x = Math.min(it.a.x, it.b.x), y = Math.min(it.a.y, it.b.y), w = Math.abs(it.a.x - it.b.x), h = Math.abs(it.a.y - it.b.y);
@@ -791,6 +824,18 @@ document.addEventListener('keydown', e => {
 });
 document.addEventListener('keyup', e => { if (e.key === ' ') { spaceDown = false; stageCls(); requestDraw('tool'); } });
 window.addEventListener('blur', () => { spaceDown = false; stageCls(); });
+// ⋯ menu, cut tabs, pencil only, theme, patch panel
+const pop = $('morepop');
+$('more').onclick = e => { e.stopPropagation(); pop.hidden = !pop.hidden; $('more').classList.toggle('on', !pop.hidden); $('more').setAttribute('aria-expanded', !pop.hidden); };
+document.addEventListener('pointerdown', e => { if (!pop.hidden && !pop.contains(e.target) && e.target !== $('more')) { pop.hidden = true; $('more').classList.remove('on'); $('more').setAttribute('aria-expanded', 'false'); } });
+$('ctabs').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (!b) return; [...$('ctabs').children].forEach(x => x.classList.toggle('on', x === b)); $('tab-cut').hidden = b.dataset.tab !== 'cut'; $('tab-mark').hidden = b.dataset.tab !== 'mark'; });
+$('penonly').checked = T.penOnly;
+$('penonly').addEventListener('change', e => { T.penOnly = e.target.checked; saveSet(); status(T.penOnly ? 'Pencil only: the Apple Pencil draws, fingers move, zoom and rotate the view.' : 'Fingers draw too.'); });
+const setTheme = t => { document.documentElement.dataset.theme = t; $('theme').textContent = t === 'dark' ? '☀' : '☾'; $('theme').title = t === 'dark' ? 'Light mode' : 'Dark mode'; try { localStorage.setItem('pc-theme', t); } catch (e) {} };
+setTheme((() => { try { return localStorage.getItem('pc-theme') || 'dark'; } catch (e) { return 'dark'; } })());
+$('theme').onclick = () => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
+try { if (localStorage.getItem('pc-patch-open') === '0') $('patchbox').open = false; } catch (e) {}
+$('patchbox').addEventListener('toggle', () => { try { localStorage.setItem('pc-patch-open', $('patchbox').open ? '1' : '0'); } catch (e) {} });
 setTool('lasso'); ui();
-window.__PC = { get D() { return D; }, get act() { return act; }, set act(n) { act = n; picked = new Set([n]); list(); ui(); }, picked: () => picked, T, H, open, cut, patch, mergeNodes, undo, redo, addSel, buildPSD, layers, setTool, get view() { return view; }, renderNodes, newFolder, moveNodes, where, setPicked: ns => { picked = new Set(ns); act = ns[0]; list(); ui(); } };
+window.__PC = { get I() { return I; }, get D() { return D; }, get act() { return act; }, set act(n) { act = n; picked = new Set([n]); list(); ui(); }, picked: () => picked, T, H, open, cut, patch, mergeNodes, undo, redo, addSel, buildPSD, layers, setTool, get view() { return view; }, renderNodes, newFolder, moveNodes, where, setPicked: ns => { picked = new Set(ns); act = ns[0]; list(); ui(); } };
 }

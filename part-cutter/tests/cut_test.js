@@ -93,7 +93,7 @@ function testPSD() {
   // parts already cut elsewhere: mark the layer below from the part's pixels
   const bodyAt = () => page.evaluate(() => [...window.__PC.layers()[2].c.getContext('2d').getImageData(290, 145, 1, 1).data].join());
   const bodyBefore = await bodyAt();
-  await page.click('.lr:has-text("Arm")'); await page.click('#markb');
+  await page.click('[data-tab=mark]'); await page.click('.lr:has-text("Arm")'); await page.click('#markb');
   ok(await bodyAt() === '255,0,255,255', 'Mark the layer below paints the marker under the part');
   ok(await page.evaluate(() => [...window.__PC.layers()[2].c.getContext('2d').getImageData(200, 150, 1, 1).data][1] !== 0), '…and nowhere else');
   await page.keyboard.press('Control+z');
@@ -103,6 +103,7 @@ function testPSD() {
   await page.click('.lr:has-text("Body")'); await page.click('#mark');
   ok(await bodyAt() === '255,0,255,255', 'Fill selection with marker marks the active layer');
   await page.keyboard.press('Control+z'); await page.keyboard.press('Control+d');
+  await page.click('[data-tab=cut]');
 
   // two-finger zoom (touch screens)
   const s0 = await page.evaluate(() => window.__PC.view.s);
@@ -135,6 +136,55 @@ function testPSD() {
   ok(await page.evaluate(() => [...window.__PC.picked()].map(n => n.name).sort().join() === 'Arm,Body'), 'swiping a layer right adds it to the selection');
   await page.click('#lmulti'); await page.click('.lr:has-text("Arm") .n'); await page.click('#lmulti');
   ok(await page.evaluate(() => [...window.__PC.picked()].map(n => n.name).join() === 'Body'), 'Select several: a tap takes a layer out again');
+
+  // stabilizer: rubber band and jitter filter (real timing, synthetic pen events)
+  await page.evaluate(() => { window.__PC.T.stab = 10; window.__PC.setTool('lasso'); });
+  const band = await page.evaluate(async () => {
+    const cv = document.getElementById('cv'), r = cv.getBoundingClientRect(), x0 = r.left + 200, y0 = r.top + 300, wait = ms => new Promise(f => setTimeout(f, ms));
+    const ev = (type, x, y) => cv.dispatchEvent(new PointerEvent(type, { pointerId: 41, pointerType: 'pen', clientX: x, clientY: y, bubbles: true, button: 0, buttons: 1 }));
+    const scr = d => { const v = window.__PC.view, c = Math.cos(v.r), s = Math.sin(v.r); return [v.ox + c * d.x * v.s - s * d.y * v.s, v.oy + s * d.x * v.s + c * d.y * v.s]; };
+    ev('pointerdown', x0, y0); await wait(30); ev('pointermove', x0 + 300, y0); // a fast jump
+    const I = window.__PC.I, [bx] = scr(I.lazy), stretch = (x0 + 300 - r.left) - bx;
+    await wait(900); const [cx] = scr(window.__PC.I.lazy), still = (x0 + 300 - r.left) - cx; // held still
+    ev('pointerup', x0 + 300, y0); return { stretch, still };
+  });
+  ok(band.stretch > 20 && band.stretch <= 72, 'a fast pull stretches the band, but not past its length (' + band.stretch.toFixed(1) + ' px of max 70)');
+  ok(band.still < 2, 'held still, the line creeps in to the pen (' + band.still.toFixed(2) + ' px left)');
+  const jit = await page.evaluate(async () => {
+    const cv = document.getElementById('cv'), r = cv.getBoundingClientRect(), x0 = r.left + 150, y0 = r.top + 250, wait = ms => new Promise(f => setTimeout(f, ms));
+    const ev = (type, x, y) => cv.dispatchEvent(new PointerEvent(type, { pointerId: 42, pointerType: 'pen', clientX: x, clientY: y, bubbles: true, button: 0, buttons: 1 }));
+    let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5;
+    ev('pointerdown', x0, y0); let rawDev = 0;
+    for (let i = 1; i <= 50; i++) { const n = rnd() * 8; rawDev += n * n; ev('pointermove', x0 + i * 4, y0 + n); await wait(16); }
+    const v = window.__PC.view, ys = window.__PC.I.pts.slice(5).map(p => p[1] * v.s + v.oy - (y0 - r.top)); ev('pointerup', x0 + 200, y0);
+    return { raw: Math.sqrt(rawDev / 50), out: Math.sqrt(ys.reduce((a, y) => a + y * y, 0) / ys.length) };
+  });
+  ok(jit.out < jit.raw / 3, 'shaky input comes out steady (wobble ' + jit.raw.toFixed(2) + ' px in, ' + jit.out.toFixed(2) + ' px out)');
+  await page.keyboard.press('Control+d');
+
+  // pencil only: one finger moves the view, the pencil draws, a resting palm is ignored
+  await page.click('#more'); await page.check('#penonly'); await page.click('#optt');
+  ok(await page.isHidden('#morepop'), 'the ⋯ menu closes when tapping elsewhere');
+  const po = await page.evaluate(async () => {
+    const cv = document.getElementById('cv'), r = cv.getBoundingClientRect(), x0 = r.left + 300, y0 = r.top + 300, wait = ms => new Promise(f => setTimeout(f, ms)), P = window.__PC;
+    const ev = (type, id, kind, x, y) => cv.dispatchEvent(new PointerEvent(type, { pointerId: id, pointerType: kind, clientX: x, clientY: y, bubbles: true, button: 0, buttons: 1 }));
+    const ox = P.view.ox, sel0 = P.D.sel.length;
+    ev('pointerdown', 51, 'touch', x0, y0); ev('pointermove', 51, 'touch', x0 + 40, y0 + 10); ev('pointerup', 51, 'touch', x0 + 40, y0 + 10);
+    const moved = P.view.ox - ox, selAfterFinger = P.D.sel.length;
+    P.T.stab = 0; ev('pointerdown', 52, 'pen', x0, y0);
+    ev('pointerdown', 53, 'touch', x0 + 200, y0 + 200); ev('pointermove', 53, 'touch', x0 + 260, y0 + 260); // palm lands and slides
+    for (let i = 1; i <= 30; i++) { const a = i / 30 * Math.PI * 2; ev('pointermove', 52, 'pen', x0 + 60 * Math.sin(a), y0 - 60 + 60 * Math.cos(a)); await wait(5); }
+    ev('pointerup', 53, 'touch', x0 + 260, y0 + 260); ev('pointerup', 52, 'pen', x0, y0);
+    return { moved, selAfterFinger: selAfterFinger - sel0, sel: P.D.sel.length, ox: P.view.ox - ox };
+  });
+  ok(po.moved === 40 && po.selAfterFinger === 0, 'with Pencil only, one finger moves the view and selects nothing');
+  ok(po.sel === 1 && po.ox === 40, 'the pencil still draws a selection while a palm rests on the screen');
+  await page.click('#more'); await page.uncheck('#penonly'); await page.click('#optt'); await page.evaluate(() => { window.__PC.T.stab = 4; }); await page.keyboard.press('Control+d');
+
+  // theme and cut tabs
+  await page.click('#theme'); ok(await page.evaluate(() => document.documentElement.dataset.theme === 'light'), 'theme button switches to light');
+  await page.click('#theme'); ok(await page.evaluate(() => document.documentElement.dataset.theme === 'dark'), '…and back to dark');
+  ok(await page.isVisible('#cut') && await page.isHidden('#markb'), 'the Cut panel shows only the name and Cut button by default');
 
   // folders, drag order and canvas size
   await page.evaluate(() => { const P = window.__PC, arm = P.layers()[1]; P.setPicked([arm]); P.newFolder(); });
