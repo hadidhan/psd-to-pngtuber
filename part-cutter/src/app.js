@@ -1,0 +1,707 @@
+{
+// ===== Part Cutter: open, merge, select (with stabilizer), cut to new layers with a marker, patch, save =====
+const $ = id => document.getElementById(id), C = Core;
+const mkc = (w, h, cpu) => { const c = document.createElement('canvas'); c.width = Math.max(1, Math.ceil(w)); c.height = Math.max(1, Math.ceil(h)); if (cpu) c.getContext('2d', { willReadFrequently: true }); return c; };
+const cpu = (w, h) => mkc(w, h, true); // layer pixels live in CPU canvases (fast reads, no GPU memory limits)
+const g2 = c => c.getContext('2d');
+const tick = () => new Promise(r => setTimeout(r, 16));
+const status = t => $('status').textContent = t;
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const hex = c => '#' + c.map(v => v.toString(16).padStart(2, '0')).join('').toUpperCase();
+const parseHex = v => { const m = /^#?([0-9a-f]{6})$/i.exec(String(v).trim()); return m ? [0, 2, 4].map(i => parseInt(m[1].slice(i, i + 2), 16)) : null; };
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const inter = (a, b) => { if (!a || !b) return null; const x = Math.max(a.x, b.x), y = Math.max(a.y, b.y), x1 = Math.min(a.x + a.w, b.x + b.w), y1 = Math.min(a.y + a.h, b.y + b.h); return x1 > x && y1 > y ? { x, y, w: x1 - x, h: y1 - y } : null; };
+const union = (a, b) => { if (!a) return b; if (!b) return a; const x = Math.min(a.x, b.x), y = Math.min(a.y, b.y); return { x, y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y }; };
+const roundR = r => { const x = Math.floor(r.x), y = Math.floor(r.y); return { x, y, w: Math.ceil(r.x + r.w) - x, h: Math.ceil(r.y + r.h) - y }; };
+const rectOf = L => L.c ? { x: L.x, y: L.y, w: L.c.width, h: L.c.height } : null;
+let dlNs = null;
+(async () => { if (window.claude && claude.use) { try { dlNs = await claude.use('downloads'); } catch (e) { dlNs = null; } } })();
+
+// ---------- settings (remembered) ----------
+const T = { tool: 'lasso', mode: 'new', stab: 4, size: { selpen: 40, brush: 24, eraser: 40 }, color: [255, 0, 255], tol: 40, fill: 'blend', dots: false };
+try { const s = JSON.parse(localStorage.getItem('pc-set') || 'null'); if (s) { if (s.stab >= 0) T.stab = s.stab; if (s.size) Object.assign(T.size, s.size); if (s.fill) T.fill = s.fill; } } catch (e) {}
+try { const s = JSON.parse(localStorage.getItem('mp-colour') || 'null'); if (s && s.c && s.c.length === 3) { T.color = s.c; T.tol = s.t || 40; } } catch (e) {}
+const saveSet = () => { try { localStorage.setItem('pc-set', JSON.stringify({ stab: T.stab, size: T.size, fill: T.fill })); localStorage.setItem('mp-colour', JSON.stringify({ c: T.color, t: T.tol })); } catch (e) {} };
+
+// ---------- document: a tree of layers and folders, top -> bottom ----------
+let D = null, act = null, picked = new Set(), nid = 0;
+const newLayer = (name, c, x, y, o = {}) => Object.assign({ id: ++nid, name, c, x, y, hidden: false, opacity: 255, blend: 'norm', clip: false, state: null }, o);
+const newGroup = (name, kids = [], o = {}) => Object.assign({ id: ++nid, name, kids, hidden: false, opacity: 255, blend: 'pass', open: true }, o);
+function walk(fn, arr = D.root, depth = 0, parent = null) { for (let i = 0; i < arr.length; i++) { const n = arr[i]; if (fn(n, arr, i, depth, parent) === false) return false; if (n.kids && walk(fn, n.kids, depth + 1, n) === false) return false; } }
+function where(n) { let r = null; walk((m, arr, i, d, p) => { if (m === n) { r = { arr, i, parent: p }; return false; } }); return r; }
+const layers = () => { const o = []; if (D) walk(n => { if (!n.kids) o.push(n); }); return o; };
+const byId = id => { let r = null; walk(n => { if (n.id === id) { r = n; return false; } }); return r; };
+const isDesc = (n, anc) => { if (!anc.kids) return false; let f = false; walk(m => { if (m === n) { f = true; return false; } }, anc.kids); return f; };
+function pickedTop() { const o = []; const rec = (arr, anc) => { for (const n of arr) { const p = picked.has(n); if (p && !anc) o.push(n); if (n.kids) rec(n.kids, anc || p); } }; rec(D.root, false); return o; }
+function visibleRows() { const o = []; const rec = arr => { for (const n of arr) { o.push(n); if (n.kids && n.open) rec(n.kids); } }; rec(D.root); return o; }
+const touchC = c => { c._v = (c._v || 0) + 1; };
+
+// ---------- history: every change is undoable (structure snapshots + pixel regions) ----------
+const PROPS = ['name', 'hidden', 'opacity', 'blend', 'clip', 'x', 'y', 'c', 'state'];
+function snap() { const f = arr => arr.map(n => { const p = {}; for (const k of PROPS) if (k in n) p[k] = n[k]; return { n, p, k: n.kids ? f(n.kids) : null }; }); return { w: D.w, h: D.h, sel: D.sel, root: f(D.root) }; }
+function restore(s) { const f = arr => arr.map(e => { Object.assign(e.n, e.p); if (e.k) e.n.kids = f(e.k); return e.n; }); D.w = s.w; D.h = s.h; D.sel = s.sel; D.root = f(s.root); }
+const H = { list: [], i: 0 };
+const begin = () => ({ before: snap(), pix: [] });
+function commit(tx, label, kind) {
+  const e = { label, kind, before: tx.before, after: snap(), pix: tx.pix, bytes: tx.pix.reduce((a, p) => a + p.before.data.length, 0) };
+  H.list.length = H.i; H.list.push(e);
+  let tot = H.list.reduce((a, x) => a + x.bytes, 0);
+  while (H.list.length > 1 && (H.list.length > 60 || tot > 900e6)) tot -= H.list.shift().bytes;
+  H.i = H.list.length; kind === 'sel' ? selChanged() : changed();
+}
+function edit(label, fn, kind) { const tx = begin(); if (fn(tx.pix) === false) { restore(tx.before); return false; } commit(tx, label, kind); return true; }
+function grab(pix, L, r) { // remember a region of a layer before painting on it
+  const x = Math.max(0, r.x - L.x), y = Math.max(0, r.y - L.y), x1 = Math.min(L.c.width, r.x + r.w - L.x), y1 = Math.min(L.c.height, r.y + r.h - L.y);
+  if (x1 > x && y1 > y) pix.push({ c: L.c, x, y, before: g2(L.c).getImageData(x, y, x1 - x, y1 - y) });
+}
+function undo() {
+  if (!D || !H.i) return; cancelTool(); const e = H.list[--H.i];
+  for (const a of e.pix.slice().reverse()) { const g = g2(a.c); a.after = g.getImageData(a.x, a.y, a.before.width, a.before.height); g.putImageData(a.before, a.x, a.y); touchC(a.c); }
+  restore(e.before); fixAct(); e.kind === 'sel' ? selChanged() : changed(); status('Undo: ' + e.label);
+}
+function redo() {
+  if (!D || H.i >= H.list.length) return; cancelTool(); const e = H.list[H.i++];
+  restore(e.after); for (const a of e.pix) { g2(a.c).putImageData(a.after, a.x, a.y); touchC(a.c); }
+  fixAct(); e.kind === 'sel' ? selChanged() : changed(); status('Redo: ' + e.label);
+}
+function fixAct() {
+  const all = []; walk(n => { all.push(n); });
+  picked = new Set([...picked].filter(n => all.includes(n)));
+  if (!act || !all.includes(act)) act = layers()[0] || all[0] || null;
+  if (act && !picked.size) picked.add(act);
+}
+function changed() { D.ver++; compDirty = true; list(); ui(); requestDraw(); }
+function selChanged() { ui(); requestDraw(); }
+
+// ---------- rendering ----------
+const BL = { 'mul ': 'multiply', 'scrn': 'screen', 'over': 'overlay', 'dark': 'darken', 'lite': 'lighten', 'lddg': 'lighter', 'sLit': 'soft-light', 'hLit': 'hard-light', 'diff': 'difference', 'smud': 'exclusion', 'div ': 'color-dodge', 'idiv': 'color-burn', 'hue ': 'hue', 'sat ': 'saturation', 'colr': 'color', 'lum ': 'luminosity' };
+let TS = 1; // thumbnail scale: the whole-canvas preview is built from small copies of every layer
+const tsOf = () => Math.min(1, 2800 / Math.max(D.w, D.h));
+function thumbOf(c) {
+  if (c._t && c._tv === c._v && c._ts === TS) return c._t;
+  const w = Math.max(1, Math.round(c.width * TS)), h = Math.max(1, Math.round(c.height * TS));
+  const t = c._t && c._t.width === w && c._t.height === h ? c._t : cpu(w, h), g = g2(t);
+  g.clearRect(0, 0, w, h); g.imageSmoothingQuality = 'high'; g.drawImage(c, 0, 0, w, h);
+  c._t = t; c._tv = c._v; c._ts = TS; return t;
+}
+const pools = { true: [], false: [] };
+function tmp(d, w, h, isCpu) { const p = pools[isCpu]; let c = p[d]; if (!c || c.width !== w || c.height !== h) c = p[d] = mkc(w, h, isCpu); else g2(c).clearRect(0, 0, w, h); return c; }
+// R = { s: scale, ox, oy: target origin (target px = doc px * s - o), mode: 'thumb' | 'full', vis }
+function drawImg(g, L, R) {
+  const c = L.c; if (!c) return;
+  if (R.mode === 'thumb') { g.drawImage(thumbOf(c), L.x * R.s - R.ox, L.y * R.s - R.oy, c.width * R.s, c.height * R.s); return; }
+  const s = R.s, W = g.canvas.width, Hh = g.canvas.height;
+  const x0 = Math.max(0, Math.floor(R.ox / s - L.x)), y0 = Math.max(0, Math.floor(R.oy / s - L.y));
+  const x1 = Math.min(c.width, Math.ceil((R.ox + W) / s - L.x)), y1 = Math.min(c.height, Math.ceil((R.oy + Hh) / s - L.y));
+  if (x1 <= x0 || y1 <= y0) return;
+  g.drawImage(c, x0, y0, x1 - x0, y1 - y0, (L.x + x0) * s - R.ox, (L.y + y0) * s - R.oy, (x1 - x0) * s, (y1 - y0) * s);
+}
+function put(g, src, op, blend, x = 0, y = 0) { g.globalAlpha = op / 255; g.globalCompositeOperation = BL[blend] || 'source-over'; g.drawImage(src, x, y); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; }
+function drawNode(g, n, R, d) {
+  if (!n.kids) { g.globalAlpha = n.opacity / 255; g.globalCompositeOperation = BL[n.blend] || 'source-over'; drawImg(g, n, R); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; return; }
+  if (n.blend === 'pass' && n.opacity === 255) return renderNodes(g, n.kids, R, d);
+  const t = tmp(d, g.canvas.width, g.canvas.height, R.mode === 'full'), tg = g2(t); tg.imageSmoothingEnabled = g.imageSmoothingEnabled;
+  renderNodes(tg, n.kids, R, d + 1); put(g, t, n.opacity, n.blend === 'pass' ? 'norm' : n.blend);
+}
+function renderNodes(g, nodes, R, d = 0) {
+  for (let i = nodes.length - 1; i >= 0;) { // bottom -> top
+    const base = nodes[i]; let j = i - 1; const clips = [];
+    if (!base.kids) while (j >= 0 && nodes[j].clip && !nodes[j].kids) { clips.push(nodes[j]); j--; }
+    i = j;
+    if (!R.vis(base)) continue;
+    const vc = clips.filter(R.vis);
+    if (!vc.length) { drawNode(g, base, R, d); continue; }
+    if (!base.c) continue;
+    const W = g.canvas.width, Hh = g.canvas.height;
+    const x0 = Math.max(0, Math.floor(base.x * R.s - R.ox)), y0 = Math.max(0, Math.floor(base.y * R.s - R.oy));
+    const x1 = Math.min(W, Math.ceil((base.x + base.c.width) * R.s - R.ox)), y1 = Math.min(Hh, Math.ceil((base.y + base.c.height) * R.s - R.oy));
+    if (x1 <= x0 || y1 <= y0) continue;
+    const t = tmp(d, x1 - x0, y1 - y0, R.mode === 'full'), tg = g2(t), R2 = { ...R, ox: R.ox + x0, oy: R.oy + y0 };
+    tg.imageSmoothingEnabled = g.imageSmoothingEnabled;
+    drawImg(tg, base, R2);
+    for (const c of vc) { tg.globalAlpha = c.opacity / 255; tg.globalCompositeOperation = BL[c.blend] || 'source-over'; drawImg(tg, c, R2); }
+    tg.globalAlpha = 1; tg.globalCompositeOperation = 'destination-in'; drawImg(tg, base, R2); tg.globalCompositeOperation = 'source-over';
+    put(g, t, base.opacity, base.blend, x0, y0);
+  }
+}
+const visN = n => !n.hidden;
+
+// ---------- view ----------
+const cv = $('cv'), ctx = cv.getContext('2d');
+let view = { s: 1, ox: 0, oy: 0 }, raf = 0, compT = null, compDirty = true, det = null, detKey = '', detTimer = 0;
+const requestDraw = () => { if (!raf) raf = requestAnimationFrame(draw); };
+const checker = (() => { const c = mkc(16, 16), g = g2(c); g.fillStyle = '#ffffff'; g.fillRect(0, 0, 16, 16); g.fillStyle = '#f1ebf6'; g.fillRect(0, 0, 8, 8); g.fillRect(8, 8, 8, 8); return ctx.createPattern(c, 'repeat'); })();
+function rebuildComp() {
+  TS = tsOf(); const w = Math.ceil(D.w * TS), h = Math.ceil(D.h * TS);
+  if (!compT || compT.width !== w || compT.height !== h) compT = mkc(w, h);
+  const g = g2(compT); g.clearRect(0, 0, w, h); renderNodes(g, D.root, { s: TS, ox: 0, oy: 0, mode: 'thumb', vis: visN }); compDirty = false;
+}
+function draw() {
+  raf = 0; const r = $('stage').getBoundingClientRect(), dpr = devicePixelRatio || 1, W = Math.round(r.width * dpr), Hh = Math.round(r.height * dpr);
+  if (cv.width !== W || cv.height !== Hh) { cv.width = W; cv.height = Hh; }
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, W, Hh); if (!D) return;
+  if (compDirty) rebuildComp();
+  const s = view.s * dpr, ox = view.ox * dpr, oy = view.oy * dpr;
+  ctx.save(); ctx.beginPath(); ctx.rect(ox, oy, D.w * s, D.h * s); ctx.clip();
+  ctx.fillStyle = checker; ctx.fillRect(ox, oy, D.w * s, D.h * s);
+  const key = [view.s, view.ox, view.oy, W, Hh, D.ver].join(), needDet = s > TS * 1.3;
+  if (needDet && det && detKey === key) ctx.drawImage(det, 0, 0);
+  else {
+    const k = s / TS; ctx.imageSmoothingEnabled = k < 3; ctx.setTransform(k, 0, 0, k, ox, oy); ctx.drawImage(compT, 0, 0); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.imageSmoothingEnabled = true;
+    if (needDet) schedDet(key, W, Hh, s, ox, oy);
+  }
+  ctx.restore();
+  ctx.strokeStyle = 'rgba(143,117,209,.45)'; ctx.lineWidth = 1; ctx.strokeRect(Math.round(ox) - .5, Math.round(oy) - .5, Math.round(D.w * s) + 1, Math.round(D.h * s) + 1);
+  drawSel(W, Hh, s, ox, oy); drawTool(s, ox, oy, dpr);
+}
+function schedDet(key, W, Hh, s, ox, oy) { // sharp render of the visible area from the full-size layers, after the view settles
+  clearTimeout(detTimer);
+  detTimer = setTimeout(() => {
+    if (!D) return; if (!det || det.width !== W || det.height !== Hh) det = cpu(W, Hh);
+    const g = g2(det); g.clearRect(0, 0, W, Hh); g.imageSmoothingEnabled = s < 2.5;
+    renderNodes(g, D.root, { s, ox: -ox, oy: -oy, mode: 'full', vis: visN }); detKey = key; requestDraw();
+  }, 140);
+}
+function fit() { if (!D) return; const r = $('stage').getBoundingClientRect(); const s = Math.min(r.width / D.w, r.height / D.h) * 0.92; view = { s, ox: (r.width - D.w * s) / 2, oy: (r.height - D.h * s) / 2 }; zl(); requestDraw(); }
+function zoomAt(ns, cx, cy) { ns = clamp(ns, 0.01, 32); view.ox = cx - (cx - view.ox) * ns / view.s; view.oy = cy - (cy - view.oy) * ns / view.s; view.s = ns; zl(); requestDraw(); }
+const zl = () => { $('zv').textContent = Math.round(view.s * 100) + '%'; };
+const centre = () => { const r = $('stage').getBoundingClientRect(); return [r.width / 2, r.height / 2]; };
+new ResizeObserver(() => requestDraw()).observe($('stage'));
+
+// ---------- selection: a list of shapes (add / subtract / invert), drawn as vectors ----------
+function pathOf(op) {
+  if (op._p) return op._p; const p = new Path2D(), q = op.pts;
+  p.moveTo(q[0][0], q[0][1]); for (let i = 1; i < q.length; i++) p.lineTo(q[i][0], q[i][1]);
+  if (op.t === 'poly') p.closePath(); else if (q.length === 1) p.lineTo(q[0][0] + 0.01, q[0][1]);
+  op._p = p; return p;
+}
+function paintSel(g, ops = D.sel) {
+  g.fillStyle = g.strokeStyle = '#000'; g.lineCap = g.lineJoin = 'round';
+  for (const op of ops) {
+    if (op.t === 'inv') { g.globalCompositeOperation = 'xor'; g.fillRect(0, 0, D.w, D.h); continue; }
+    g.globalCompositeOperation = op.m === 'sub' ? 'destination-out' : 'source-over';
+    if (op.t === 'poly') g.fill(pathOf(op), 'nonzero'); else { g.lineWidth = op.r * 2; g.stroke(pathOf(op)); }
+  }
+  g.globalCompositeOperation = 'source-over';
+}
+function opBox(op) {
+  if (op.t === 'inv') return { x: 0, y: 0, w: D.w, h: D.h };
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const [x, y] of op.pts) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+  const r = (op.r || 0) + 2; return { x: x0 - r, y: y0 - r, w: x1 - x0 + 2 * r, h: y1 - y0 + 2 * r };
+}
+function selBox() { let b = null; for (const op of D.sel) if (op.m !== 'sub') b = union(b, opBox(op)); return b && roundR(b); }
+function selMask(r) { const m = cpu(r.w, r.h), g = g2(m); g.translate(-r.x, -r.y); paintSel(g); return m; }
+function addSel(op, mode) {
+  if (mode === 'sub' && !D.sel.length) return;
+  edit(mode === 'sub' ? 'Subtract from selection' : mode === 'add' ? 'Add to selection' : 'Select', () => {
+    D.sel = mode === 'new' ? [{ ...op, m: 'add' }] : [...D.sel, { ...op, m: mode }];
+  }, 'sel');
+}
+const selectAll = () => D && edit('Select all', () => { D.sel = [{ t: 'poly', m: 'add', pts: [[0, 0], [D.w, 0], [D.w, D.h], [0, D.h]] }]; }, 'sel');
+const deselect = () => D && D.sel.length && edit('Deselect', () => { D.sel = []; }, 'sel');
+const invertSel = () => D && edit('Invert selection', () => { D.sel = [...D.sel, { t: 'inv' }]; }, 'sel');
+let selC = null, insC = null, edgC = null;
+const fitC = (c, W, Hh) => c && c.width === W && c.height === Hh ? c : mkc(W, Hh);
+function drawSel(W, Hh, s, ox, oy) {
+  if (!D.sel.length) return;
+  selC = fitC(selC, W, Hh); insC = fitC(insC, W, Hh); edgC = fitC(edgC, W, Hh);
+  const a = g2(selC), b = g2(insC), e = g2(edgC);
+  a.setTransform(1, 0, 0, 1, 0, 0); a.clearRect(0, 0, W, Hh); a.setTransform(s, 0, 0, s, ox, oy); paintSel(a); a.setTransform(1, 0, 0, 1, 0, 0);
+  b.globalCompositeOperation = 'source-over'; b.clearRect(0, 0, W, Hh); b.drawImage(selC, 0, 0);
+  b.globalCompositeOperation = 'destination-in'; for (const [dx, dy] of [[2, 0], [-2, 0], [0, 2], [0, -2]]) b.drawImage(selC, dx, dy);
+  e.globalCompositeOperation = 'source-over'; e.clearRect(0, 0, W, Hh); e.drawImage(selC, 0, 0); e.globalCompositeOperation = 'destination-out'; e.drawImage(insC, 0, 0);
+  e.globalCompositeOperation = 'source-in'; e.fillStyle = '#6a4fb0'; e.fillRect(0, 0, W, Hh);
+  b.globalCompositeOperation = 'source-over'; b.clearRect(0, 0, W, Hh); b.drawImage(selC, 0, 0); b.globalCompositeOperation = 'source-in'; b.fillStyle = '#7cb6e6'; b.fillRect(0, 0, W, Hh);
+  ctx.globalAlpha = 0.28; ctx.drawImage(insC, 0, 0); ctx.globalAlpha = 1; ctx.drawImage(edgC, 0, 0);
+}
+
+// ---------- tools ----------
+const TOOLS = {
+  hand: ['Hand', 'Drag to move the view. Scroll to zoom. Hold Space with any tool to move the view.'],
+  lasso: ['Lasso', 'Drag around a part. Shift adds, Alt subtracts. Turn up Stabilizer for smoother lines.'],
+  poly: ['Polygon', 'Click points along the edge. Click the first point, double-click or press Enter to close. Backspace removes the last point, Esc cancels.'],
+  rect: ['Rectangle', 'Drag a box. Shift adds, Alt subtracts. A single click deselects.'],
+  selpen: ['Selection pen', 'Paint a selection with a round brush. Alt (or Subtract) paints it away. [ and ] change the size.'],
+  brush: ['Marker brush', 'Paints the marker colour on the active layer: add marker where something should be patched.'],
+  eraser: ['Eraser', 'Erases on the active layer: remove marker (or art) that should not be there.'],
+};
+const isSelTool = t => ['lasso', 'poly', 'rect', 'selpen'].includes(t);
+const hasSize = t => ['selpen', 'brush', 'eraser'].includes(t);
+const hasStab = t => ['lasso', 'selpen', 'brush', 'eraser'].includes(t);
+let I = null, poly = null, hover = null, spaceDown = false, picking = false;
+function setTool(t) {
+  cancelTool(); T.tool = t;
+  document.querySelectorAll('#tools [data-t]').forEach(b => b.classList.toggle('on', b.dataset.t === t));
+  $('optt').textContent = TOOLS[t][0]; $('thint').textContent = TOOLS[t][1];
+  $('o-mode').hidden = !isSelTool(t); $('o-sel').hidden = !isSelTool(t); $('o-size').hidden = !hasSize(t); $('o-stab').hidden = !hasStab(t);
+  if (hasSize(t)) { $('size').value = T.size[t]; $('sizev').textContent = T.size[t]; }
+  stageCls(); requestDraw();
+}
+function stageCls() { const st = $('stage'); st.classList.toggle('pan', spaceDown || T.tool === 'hand'); st.classList.toggle('brush', !spaceDown && hasSize(T.tool) && !picking); }
+function cancelTool() { I = null; poly = null; requestDraw(); }
+document.querySelectorAll('#tools [data-t]').forEach(b => b.addEventListener('click', () => setTool(b.dataset.t)));
+$('mode').addEventListener('click', e => { const b = e.target.closest('[data-m]'); if (!b) return; T.mode = b.dataset.m; [...$('mode').children].forEach(x => x.classList.toggle('on', x === b)); });
+$('size').addEventListener('input', e => { T.size[T.tool] = +e.target.value; $('sizev').textContent = e.target.value; saveSet(); requestDraw(); });
+$('stab').addEventListener('input', e => { T.stab = +e.target.value; $('stabv').textContent = e.target.value; saveSet(); });
+$('stab').value = T.stab; $('stabv').textContent = T.stab;
+$('sall').onclick = selectAll; $('snone').onclick = deselect; $('sinv').onclick = invertSel;
+
+const pt = e => { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left - view.ox) / view.s, y: (e.clientY - r.top - view.oy) / view.s }; };
+function chaikin(p, closed, it = 2) {
+  for (let k = 0; k < it; k++) {
+    const n = p.length; if (n < 3) return p; const o = []; if (!closed) o.push(p[0]);
+    for (let i = 0; i < (closed ? n : n - 1); i++) { const a = p[i], b = p[(i + 1) % n]; o.push([a[0] * .75 + b[0] * .25, a[1] * .75 + b[1] * .25], [a[0] * .25 + b[0] * .75, a[1] * .25 + b[1] * .75]); }
+    if (!closed) o.push(p[n - 1]); p = o;
+  }
+  return p;
+}
+function stabMove(p) { // stabilizer: the line is pulled behind the pointer on a string; longer string = steadier line
+  const L = I.lazy, R = T.stab * 5 / view.s, dx = p.x - L.x, dy = p.y - L.y, d = Math.hypot(dx, dy);
+  I.cur = p; if (d <= R) return;
+  const k = (d - R) / d; L.x += dx * k; L.y += dy * k;
+  const q = I.pts[I.pts.length - 1]; if (Math.hypot(L.x - q[0], L.y - q[1]) * view.s >= 1.5) I.pts.push([L.x, L.y]);
+}
+function activeLayer(forPaint) {
+  if (!act || act.kids) { status('Choose a single layer first (click it in Layers).'); return null; }
+  if (forPaint && act.hidden) { status('The active layer is hidden. Show it first.'); return null; }
+  return act;
+}
+cv.addEventListener('pointerdown', e => {
+  if (!D) return; const p = pt(e); hover = p;
+  if (picking) { pickColour(p); return; }
+  cv.setPointerCapture(e.pointerId);
+  if (spaceDown || T.tool === 'hand' || e.button === 1) { I = { kind: 'pan', sx: e.clientX, sy: e.clientY, ox: view.ox, oy: view.oy }; $('stage').classList.add('panning'); return; }
+  if (e.button !== 0) return;
+  const mode = e.shiftKey ? 'add' : e.altKey ? 'sub' : T.mode;
+  const t = T.tool;
+  if (t === 'brush' || t === 'eraser') { if (!activeLayer(true)) return; }
+  if (t === 'lasso' || t === 'selpen' || t === 'brush' || t === 'eraser') I = { kind: 'stroke', tool: t, mode, pts: [[p.x, p.y]], lazy: { x: p.x, y: p.y }, cur: p };
+  else if (t === 'rect') I = { kind: 'rect', mode, a: p, b: p };
+  else if (t === 'poly') polyClick(p, mode, e);
+  requestDraw();
+});
+cv.addEventListener('pointermove', e => {
+  if (!D) return; hover = pt(e);
+  if (I && I.kind === 'pan') { view.ox = I.ox + e.clientX - I.sx; view.oy = I.oy + e.clientY - I.sy; }
+  else if (I && I.kind === 'stroke') { for (const ev of (e.getCoalescedEvents ? e.getCoalescedEvents() : null) || [e]) stabMove(pt(ev)); }
+  else if (I && I.kind === 'rect') I.b = hover;
+  requestDraw();
+});
+cv.addEventListener('pointerleave', () => { hover = null; requestDraw(); });
+const endPointer = e => {
+  if (!I) return; const it = I; I = null; $('stage').classList.remove('panning');
+  if (it.kind === 'stroke') finishStroke(it);
+  else if (it.kind === 'rect') {
+    const x = Math.min(it.a.x, it.b.x), y = Math.min(it.a.y, it.b.y), w = Math.abs(it.a.x - it.b.x), h = Math.abs(it.a.y - it.b.y);
+    if (w * view.s < 3 || h * view.s < 3) { if (it.mode === 'new') deselect(); }
+    else addSel({ t: 'poly', pts: [[x, y], [x + w, y], [x + w, y + h], [x, y + h]] }, it.mode);
+  }
+  requestDraw();
+};
+cv.addEventListener('pointerup', endPointer); cv.addEventListener('pointercancel', () => { I = null; requestDraw(); });
+function finishStroke(it) {
+  let pts = it.pts; const closed = it.tool === 'lasso';
+  if (T.stab > 0 && pts.length > 3) pts = chaikin(pts, closed);
+  if (it.tool === 'lasso') {
+    let len = 0; for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+    if (pts.length < 3 || len * view.s < 8) { if (it.mode === 'new') deselect(); return; }
+    addSel({ t: 'poly', pts }, it.mode);
+  } else if (it.tool === 'selpen') addSel({ t: 'line', pts, r: T.size.selpen / 2 }, it.mode);
+  else paintStroke(pts, T.size[it.tool], it.tool === 'eraser');
+}
+function polyClick(p, mode, e) {
+  if (!poly) { poly = { pts: [[p.x, p.y]], mode }; return; }
+  const f = poly.pts[0];
+  if (e.detail >= 2 || (poly.pts.length >= 3 && Math.hypot(p.x - f[0], p.y - f[1]) * view.s < 10)) return closePoly();
+  poly.pts.push([p.x, p.y]);
+}
+function closePoly() { if (!poly) return; const pp = poly; poly = null; if (pp.pts.length >= 3) addSel({ t: 'poly', pts: pp.pts }, pp.mode); requestDraw(); }
+cv.addEventListener('wheel', e => { if (!D) return; e.preventDefault(); const r = cv.getBoundingClientRect(); zoomAt(view.s * Math.exp(-e.deltaY * 0.0015), e.clientX - r.left, e.clientY - r.top); }, { passive: false });
+
+function drawTool(s, ox, oy, dpr) {
+  ctx.setTransform(s, 0, 0, s, ox, oy); const px = 1 / s;
+  const line = (pts, closed, dash) => { if (!pts.length) return; ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]); for (const q of pts) ctx.lineTo(q[0], q[1]); if (closed) ctx.closePath();
+    ctx.setLineDash([]); ctx.lineWidth = 3 * px * dpr; ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.stroke(); ctx.lineWidth = 1.4 * px * dpr; ctx.strokeStyle = '#6a4fb0'; if (dash) ctx.setLineDash([5 * px * dpr, 4 * px * dpr]); ctx.stroke(); ctx.setLineDash([]); };
+  if (I && I.kind === 'stroke') {
+    const pts = I.pts.concat([[I.lazy.x, I.lazy.y]]);
+    if (I.tool === 'lasso') line(pts, false, false);
+    else {
+      ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]); for (const q of pts) ctx.lineTo(q[0], q[1]); if (pts.length === 1) ctx.lineTo(pts[0][0] + .01, pts[0][1]);
+      ctx.lineCap = ctx.lineJoin = 'round'; ctx.lineWidth = T.size[I.tool];
+      ctx.strokeStyle = I.tool === 'brush' ? hex(T.color) : I.tool === 'eraser' ? 'rgba(255,255,255,.85)' : 'rgba(124,182,230,.55)';
+      if (I.tool === 'selpen' && I.mode === 'sub') ctx.strokeStyle = 'rgba(217,119,159,.5)';
+      ctx.stroke();
+    }
+    if (T.stab > 0 && I.cur) { ctx.beginPath(); ctx.moveTo(I.lazy.x, I.lazy.y); ctx.lineTo(I.cur.x, I.cur.y); ctx.lineWidth = 1 * px * dpr; ctx.strokeStyle = 'rgba(106,79,176,.6)'; ctx.stroke(); }
+  }
+  if (I && I.kind === 'rect') { const a = I.a, b = I.b; line([[a.x, a.y], [b.x, a.y], [b.x, b.y], [a.x, b.y]], true, true); }
+  if (poly) {
+    line(hover ? poly.pts.concat([[hover.x, hover.y]]) : poly.pts, false, true);
+    const f = poly.pts[0]; ctx.beginPath(); ctx.arc(f[0], f[1], 5 * px * dpr, 0, 7); ctx.fillStyle = '#fff'; ctx.fill(); ctx.lineWidth = 1.5 * px * dpr; ctx.strokeStyle = '#6a4fb0'; ctx.stroke();
+  }
+  const c = I && I.kind === 'stroke' ? I.lazy : hover;
+  if (c && hasSize(T.tool) && !spaceDown && !picking) {
+    ctx.beginPath(); ctx.arc(c.x, c.y, Math.max(T.size[T.tool] / 2, 1.5 * px), 0, 7); ctx.lineWidth = 2.5 * px * dpr; ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.stroke(); ctx.lineWidth = 1.2 * px * dpr; ctx.strokeStyle = '#6a4fb0'; ctx.stroke();
+  }
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+}
+
+// ---------- painting (marker brush, eraser) ----------
+function ensureCovers(L, b) { // grow a layer's canvas when painting outside it
+  if (!L.c) { L.c = cpu(b.w, b.h); L.x = b.x; L.y = b.y; return; }
+  const u = union(rectOf(L), b); if (u.x === L.x && u.y === L.y && u.w === L.c.width && u.h === L.c.height) return;
+  const n = cpu(u.w, u.h); g2(n).drawImage(L.c, L.x - u.x, L.y - u.y); L.c = n; L.x = u.x; L.y = u.y;
+}
+function paintStroke(pts, size, erase) {
+  const L = activeLayer(true); if (!L) return;
+  if (erase && !L.c) return;
+  let b = null; for (const [x, y] of pts) b = union(b, { x: x - size / 2 - 2, y: y - size / 2 - 2, w: size + 4, h: size + 4 });
+  b = inter(roundR(b), erase ? rectOf(L) : { x: 0, y: 0, w: D.w, h: D.h }); if (!b) return;
+  edit(erase ? 'Erase' : 'Marker brush', pix => {
+    if (!erase) ensureCovers(L, b);
+    grab(pix, L, b);
+    const g = g2(L.c); g.save(); g.translate(-L.x, -L.y); g.lineCap = g.lineJoin = 'round'; g.lineWidth = size;
+    g.globalCompositeOperation = erase ? 'destination-out' : 'source-over'; g.strokeStyle = g.fillStyle = erase ? '#000' : hex(T.color);
+    g.beginPath(); g.moveTo(pts[0][0], pts[0][1]); for (const q of pts) g.lineTo(q[0], q[1]); if (pts.length === 1) g.lineTo(pts[0][0] + .01, pts[0][1]);
+    g.stroke(); g.restore(); touchC(L.c);
+  });
+}
+
+// ---------- cut ----------
+function alphaBox(c) {
+  const w = c.width, h = c.height, d = g2(c).getImageData(0, 0, w, h).data; let x0 = w, y0 = h, x1 = -1, y1 = -1;
+  for (let y = 0; y < h; y++) { const o = y * w * 4; for (let x = 0; x < w; x++) if (d[o + x * 4 + 3]) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; y1 = y; } }
+  return x1 < 0 ? null : { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
+}
+function partName(L) { const names = new Set(layers().map(l => l.name)); let k = 1, n = L.name + ' part'; while (names.has(n)) n = L.name + ' part ' + (++k); return n; }
+function cut() {
+  if (!D) return; const L = activeLayer(false); if (!L) return;
+  if (!L.c) return status('"' + L.name + '" is empty.');
+  if (!D.sel.length) return status('Select a part first (Lasso, Polygon, Rectangle or Selection pen).');
+  const r = inter(selBox(), rectOf(L)); if (!r) return status('The selection does not touch "' + L.name + '".');
+  const m = selMask(r);
+  const P = cpu(r.w, r.h), pg = g2(P); pg.drawImage(L.c, r.x - L.x, r.y - L.y, r.w, r.h, 0, 0, r.w, r.h); pg.globalCompositeOperation = 'destination-in'; pg.drawImage(m, 0, 0); pg.globalCompositeOperation = 'source-over';
+  const bb = alphaBox(P); if (!bb) return status('Nothing of "' + L.name + '" is inside the selection. Is the right layer active?');
+  const part = cpu(bb.w, bb.h); g2(part).drawImage(P, -bb.x, -bb.y);
+  const name = $('pname').value.trim() || partName(L);
+  edit('Cut', pix => {
+    grab(pix, L, r);
+    const mc = cpu(r.w, r.h), mg = g2(mc); mg.fillStyle = hex(T.color); mg.fillRect(0, 0, r.w, r.h); mg.globalCompositeOperation = 'destination-in'; mg.drawImage(m, 0, 0);
+    const lg = g2(L.c); lg.globalCompositeOperation = 'source-atop'; lg.drawImage(mc, r.x - L.x, r.y - L.y); lg.globalCompositeOperation = 'source-over'; touchC(L.c);
+    const N = newLayer(name, part, r.x + bb.x, r.y + bb.y, { opacity: L.opacity, blend: L.blend, clip: L.clip });
+    const w = where(L); w.arr.splice(w.i, 0, N);
+    D.sel = [];
+  });
+  $('pname').value = '';
+  status(`Cut "${name}" from "${L.name}". The hole in "${L.name}" is marked ${hex(T.color)}. Select the next part, or click Patch marked areas when done.`);
+}
+
+// ---------- merge / organise ----------
+function baseOf(n) { const w = where(n); for (let i = w.i + 1; i < w.arr.length; i++) if (!w.arr[i].clip || w.arr[i].kids) return w.arr[i]; return null; }
+function mergeNodes() {
+  if (!D) return; let ns = pickedTop();
+  if (ns.length === 1 && !ns[0].kids) { const w = where(ns[0]), below = w.arr[w.i + 1]; if (!below) return status('There is no layer below "' + ns[0].name + '" to merge with.'); ns = [ns[0], below]; }
+  if (!ns.length) return;
+  const vis = ns.filter(n => !n.hidden); if (!vis.length) return status('The chosen layers are all hidden. Show them first.');
+  let b = null; const addB = n => { if (n.hidden) return; if (n.kids) n.kids.forEach(addB); else if (n.c) b = union(b, rectOf(n)); }; vis.forEach(addB);
+  const top = vis[0], name = top.name, skipped = ns.length - vis.length;
+  edit('Merge', () => {
+    let c = null;
+    if (b) { c = cpu(b.w, b.h); const lst = vis.map(n => n.clip && !n.kids && !vis.includes(baseOf(n)) ? Object.assign(Object.create(n), { clip: false }) : n); renderNodes(g2(c), lst, { s: 1, ox: b.x, oy: b.y, mode: 'full', vis: visN }); }
+    const N = newLayer(name, c, b ? b.x : 0, b ? b.y : 0, { clip: !top.kids && top.clip && !vis.includes(baseOf(top)) });
+    const w = where(top); w.arr.splice(w.i, 0, N);
+    for (const n of vis) { const q = where(n); q.arr.splice(q.i, 1); }
+    act = N; picked = new Set([N]);
+  });
+  status(`Merged ${vis.length} into "${name}".` + (skipped ? ` ${skipped} hidden layer(s) were left as they are.` : ''));
+}
+function newFolder() {
+  if (!D) return; const ns = pickedTop();
+  edit('New folder', () => {
+    const g = newGroup('Folder');
+    if (ns.length) { const w = where(ns[0]); w.arr.splice(w.i, 0, g); for (const n of ns) { const q = where(n); q.arr.splice(q.i, 1); } g.kids.push(...ns); }
+    else if (act) { const w = where(act); w.arr.splice(w.i, 0, g); } else D.root.unshift(g);
+    act = g; picked = new Set([g]);
+  });
+}
+function cloneNode(n) {
+  if (n.kids) return newGroup(n.name, n.kids.map(cloneNode), { hidden: n.hidden, opacity: n.opacity, blend: n.blend, open: n.open });
+  let c = null; if (n.c) { c = cpu(n.c.width, n.c.height); g2(c).drawImage(n.c, 0, 0); }
+  return newLayer(n.name, c, n.x, n.y, { hidden: n.hidden, opacity: n.opacity, blend: n.blend, clip: n.clip });
+}
+function duplicate() {
+  if (!D) return; const ns = pickedTop(); if (!ns.length) return;
+  edit('Duplicate', () => { const made = []; for (const n of ns) { const k = cloneNode(n); k.name = n.name + ' copy'; const w = where(n); w.arr.splice(w.i, 0, k); made.push(k); } act = made[0]; picked = new Set(made); });
+}
+function del() {
+  if (!D) return; const ns = pickedTop(); if (!ns.length) return;
+  const rows = visibleRows(), after = rows.slice(rows.indexOf(ns[ns.length - 1]) + 1).find(n => !ns.some(m => m === n || isDesc(n, m)));
+  edit('Delete', () => { for (const n of ns) { const q = where(n); q.arr.splice(q.i, 1); } act = after || null; picked = new Set(act ? [act] : []); fixAct(); });
+}
+function nudge(dir) {
+  if (!D || !act) return; const w = where(act), j = w.i + dir; if (j < 0 || j >= w.arr.length) return;
+  edit(dir < 0 ? 'Move up' : 'Move down', () => { const a = w.arr; [a[w.i], a[j]] = [a[j], a[w.i]]; });
+}
+function moveNodes(ns, target, pos) {
+  if (!ns || !ns.length) return;
+  if (target && (ns.includes(target) || ns.some(m => isDesc(target, m)))) return;
+  edit('Move layers', () => {
+    for (const m of ns) { const w = where(m); w.arr.splice(w.i, 1); }
+    if (!target) D.root.push(...ns);
+    else if (pos === 'into') { target.kids.unshift(...ns); target.open = true; }
+    else { const w = where(target); w.arr.splice(w.i + (pos === 'after' ? 1 : 0), 0, ...ns); }
+  });
+}
+$('lmerge').onclick = mergeNodes; $('lfolder').onclick = newFolder; $('ldup').onclick = duplicate; $('ldel').onclick = del;
+$('lup').onclick = () => nudge(-1); $('ldown').onclick = () => nudge(1);
+
+// ---------- layer list ----------
+const EYE = '<svg viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+const EYE_OFF = '<svg viewBox="0 0 24 24" style="opacity:.45"><path d="M4 4l16 16M9.9 5.8A9.6 9.6 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a16 16 0 0 1-3 3.7M6.2 7.4C3.9 9.2 2.5 12 2.5 12S6 18.5 12 18.5c1.7 0 3.2-.5 4.4-1.2"/></svg>';
+function list() {
+  if (!D) { $('list').innerHTML = ''; return; }
+  let h = '';
+  const rec = (arr, d) => { for (const n of arr) {
+    const cls = ['lr', n === act ? 'act' : '', picked.has(n) ? 'pk' : '', n.kids ? 'grp' : '', n.hidden ? 'off' : ''].join(' ');
+    h += `<div class="${cls}" draggable="true" data-id="${n.id}" style="--d:${d}"><button class="eye" data-eye title="Show or hide">${n.hidden ? EYE_OFF : EYE}</button>`
+      + (n.kids ? `<button class="tw" data-tw title="Open or close the folder">${n.open ? '▾' : '▸'}</button>` : '<canvas class="th" width="34" height="34"></canvas>')
+      + `<span class="n" title="Double-click to rename">${n.clip && !n.kids ? '<i class="cl">↳</i>' : ''}${esc(n.name)}</span>`
+      + (n.state === 'ok' ? '<span class="tag ok">patched</span>' : n.state === 'bad' ? '<span class="tag bad">failed</span>' : '<span></span>') + '</div>';
+    if (n.kids && n.open) rec(n.kids, d + 1);
+  } };
+  rec(D.root, 0); $('list').innerHTML = h;
+  const map = new Map(); walk(n => { map.set(n.id, n); });
+  $('list').querySelectorAll('canvas.th').forEach(c => { const n = map.get(+c.parentNode.dataset.id); if (!n || !n.c) return; const t = thumbOf(n.c), k = Math.min(34 / t.width, 34 / t.height), w = t.width * k, hh = t.height * k; const g = g2(c); g.imageSmoothingQuality = 'high'; g.drawImage(t, (34 - w) / 2, (34 - hh) / 2, w, hh); });
+  $('lh').textContent = `Layers (${layers().length})`;
+}
+const rowNode = el => { const r = el && el.closest && el.closest('.lr'); return r ? byId(+r.dataset.id) : null; };
+$('list').addEventListener('click', e => {
+  const n = rowNode(e.target); if (!n) return;
+  if (e.target.closest('[data-eye]')) { edit(n.hidden ? 'Show layer' : 'Hide layer', () => { n.hidden = !n.hidden; }); return; }
+  if (e.target.closest('[data-tw]')) { n.open = !n.open; list(); return; }
+  if (e.ctrlKey || e.metaKey) { if (picked.has(n) && picked.size > 1) { picked.delete(n); if (act === n) act = [...picked][0]; } else { picked.add(n); act = n; } }
+  else if (e.shiftKey && act) { const rows = visibleRows(), a = rows.indexOf(act), b = rows.indexOf(n); picked = new Set(rows.slice(Math.min(a, b), Math.max(a, b) + 1)); act = n; }
+  else { act = n; picked = new Set([n]); }
+  list(); ui();
+});
+$('list').addEventListener('dblclick', e => {
+  const sp = e.target.closest('.n'); if (!sp) return; const row = sp.closest('.lr'), n = byId(+row.dataset.id); row.draggable = false;
+  const inp = document.createElement('input'); inp.type = 'text'; inp.value = n.name; inp.className = 'ren'; sp.replaceWith(inp); inp.focus(); inp.select();
+  let done = false; const fin = ok => { if (done) return; done = true; const v = inp.value.trim(); if (ok && v && v !== n.name) edit('Rename', () => { n.name = v; }); else list(); };
+  inp.addEventListener('keydown', ev => { ev.stopPropagation(); if (ev.key === 'Enter') fin(true); if (ev.key === 'Escape') fin(false); });
+  inp.addEventListener('blur', () => fin(true));
+});
+let dragNs = null;
+const clearDr = () => $('list').querySelectorAll('.dr-before,.dr-after,.dr-into').forEach(r => r.classList.remove('dr-before', 'dr-after', 'dr-into'));
+const dropPos = (row, n, e) => { const r = row.getBoundingClientRect(), y = (e.clientY - r.top) / r.height; return n.kids && y > .28 && y < .72 ? 'into' : y < .5 ? 'before' : 'after'; };
+$('list').addEventListener('dragstart', e => { const n = rowNode(e.target); if (!n) return; if (!picked.has(n)) { act = n; picked = new Set([n]); } dragNs = pickedTop(); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', 'layers'); });
+$('list').addEventListener('dragover', e => { if (!dragNs) return; e.preventDefault(); clearDr(); const row = e.target.closest('.lr'); if (!row) return; row.classList.add('dr-' + dropPos(row, byId(+row.dataset.id), e)); });
+$('list').addEventListener('drop', e => { if (!dragNs) return; e.preventDefault(); e.stopPropagation(); clearDr(); const row = e.target.closest('.lr'), ns = dragNs; dragNs = null;
+  if (!row) return moveNodes(ns, null, 'end'); const n = byId(+row.dataset.id); moveNodes(ns, n, dropPos(row, n, e)); });
+$('list').addEventListener('dragend', () => { dragNs = null; clearDr(); });
+let opTx = null;
+$('lop').addEventListener('input', e => { if (!act) return; if (!opTx) opTx = begin(); act.opacity = Math.round(e.target.value * 2.55); $('lopv').textContent = e.target.value; D.ver++; compDirty = true; requestDraw(); });
+$('lop').addEventListener('change', () => { if (opTx) { commit(opTx, 'Opacity'); opTx = null; } });
+$('lclip').addEventListener('change', e => { if (act && !act.kids) edit(e.target.checked ? 'Clip to layer below' : 'Release clipping', () => { act.clip = e.target.checked; }); });
+
+// ---------- marker colour ----------
+function setColor(c) {
+  T.color = c; $('hex').value = hex(c); $('col').value = hex(c).toLowerCase(); $('tol').value = T.tol; $('tolv').textContent = T.tol; $('mhex').textContent = hex(c);
+  document.querySelectorAll('.swb[data-c]').forEach(b => b.classList.toggle('on', b.dataset.c.toUpperCase() === hex(c)));
+  document.querySelectorAll('.sw,#tools .dot').forEach(e => e.style.background = hex(c));
+  saveSet();
+}
+$('sws').addEventListener('click', e => { const b = e.target.closest('.swb[data-c]'); if (b) setColor(parseHex(b.dataset.c)); });
+$('col').addEventListener('input', e => setColor(parseHex(e.target.value)));
+$('hex').addEventListener('change', e => { const c = parseHex(e.target.value); if (c) setColor(c); else $('hex').value = hex(T.color); });
+$('tol').addEventListener('input', e => { T.tol = +e.target.value; $('tolv').textContent = T.tol; saveSet(); });
+$('fmode').value = T.fill; $('fmode').addEventListener('change', e => { T.fill = e.target.value; saveSet(); });
+$('dots').addEventListener('change', e => { T.dots = e.target.checked; });
+$('eyed').onclick = () => { picking = !picking; $('eyed').classList.toggle('on', picking); stageCls(); if (picking) status('Click on the canvas to take the marker colour from there.'); };
+function pickColour(p) {
+  const c = cpu(1, 1); renderNodes(g2(c), D.root, { s: 1, ox: Math.floor(p.x), oy: Math.floor(p.y), mode: 'full', vis: visN });
+  const d = g2(c).getImageData(0, 0, 1, 1).data;
+  picking = false; $('eyed').classList.remove('on'); stageCls();
+  if (d[3] > 0) { setColor([d[0], d[1], d[2]]); status('Marker colour is now ' + hex(T.color) + '. New cuts use it, and Patch looks for it.'); } else status('Nothing there to pick. Try again on a coloured spot.');
+}
+setColor(T.color);
+
+// ---------- patch ----------
+function showBusy(t) { $('busyt').textContent = t; $('busy').style.display = 'grid'; bar(0); }
+function hideBusy() { $('busy').style.display = 'none'; }
+function bar(p) { $('bar').firstChild.style.width = Math.round(p * 100) + '%'; }
+const lastPatch = () => H.i > 0 && H.list[H.i - 1].kind === 'patch' ? 'after' : H.i < H.list.length && H.list[H.i].kind === 'patch' ? 'before' : null;
+async function patch() {
+  if (!D) return; cancelTool();
+  if (lastPatch() === 'after') undo(); // patch again with the current settings
+  showBusy('Looking for marked areas…'); await tick();
+  const tx = begin(), ls = layers().filter(l => l.c), bad = []; let found = 0;
+  try {
+    for (const l of layers()) l.state = null;
+    const [R, G, B] = T.color, t2 = T.tol * T.tol * 3;
+    for (let i = 0; i < ls.length; i++) {
+      const L = ls[i], w = L.c.width, h = L.c.height, n = w * h, id = g2(L.c).getImageData(0, 0, w, h), d = id.data, fill = new Uint8Array(n), src = new Uint8Array(n); let m = 0;
+      for (let k = 0, j = 0; k < n; k++, j += 4) { const a = d[j + 3]; if (!a) continue; const dr = d[j] - R, dg = d[j + 1] - G, db = d[j + 2] - B; if (dr * dr + dg * dg + db * db <= t2) { fill[k] = 1; m++; } else if (a > 127) src[k] = 1; }
+      if (m >= 16) { // ignore a few stray pixels that happen to match
+        found++; $('busyt').textContent = 'Patching "' + L.name + '"…'; await tick();
+        const r = C.autofill(d, src, fill, w, h, { clean: 2, mode: T.fill === 'blend' ? 'blend' : null, dots: T.dots });
+        if (r.ok) { tx.pix.push({ c: L.c, x: 0, y: 0, before: id }); g2(L.c).putImageData(new ImageData(new Uint8ClampedArray(r.rgba.buffer, r.rgba.byteOffset, n * 4), w, h), 0, 0); touchC(L.c); L.state = 'ok'; }
+        else { L.state = 'bad'; bad.push(L.name); }
+      }
+      bar((i + 1) / ls.length); if (i % 4 === 3) await tick();
+    }
+  } catch (e) { console.error(e); for (const a of tx.pix) g2(a.c).putImageData(a.before, a.x, a.y), touchC(a.c); restore(tx.before); changed(); hideBusy(); return status('Patching failed: ' + e.message); }
+  hideBusy();
+  if (!found) { restore(tx.before); changed(); return status(`No ${hex(T.color)} marked areas found. Cut some parts first, or pick the colour you marked with.`); }
+  commit(tx, 'Patch', 'patch');
+  status(`${found - bad.length} of ${found} marked layers patched.` + (bad.length ? ' Could not patch (nothing left on the layer to take colour from): ' + bad.join(', ') + '. Their marker was left; paint a colour dot inside and turn on colour dots, then patch again.' : ' Compare with Before / After, then download.'));
+}
+$('patch').onclick = patch;
+$('ba').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const s = lastPatch(); if (b.dataset.v === 'before' && s === 'after') undo(); if (b.dataset.v === 'after' && s === 'before') redo(); });
+
+// ---------- canvas size ----------
+let anchor = [0.5, 0.5];
+$('anc').innerHTML = [0, 0.5, 1].flatMap(y => [0, 0.5, 1].map(x => `<button type="button" data-a="${x},${y}" title="Anchor"></button>`)).join('');
+const showAnc = () => $('anc').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.a === anchor.join(',')));
+$('anc').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { anchor = b.dataset.a.split(',').map(Number); showAnc(); } });
+$('csize').onclick = () => { if (!D) return; $('cw').value = D.w; $('ch').value = D.h; showAnc(); $('dsize').showModal(); };
+$('dsize').addEventListener('close', () => {
+  if ($('dsize').returnValue !== 'ok' || !D) return;
+  const nw = Math.round(+$('cw').value), nh = Math.round(+$('ch').value);
+  if (!(nw >= 1 && nh >= 1 && nw <= 30000 && nh <= 30000)) return status('Canvas size must be between 1 and 30000 px.');
+  if (nw === D.w && nh === D.h) return;
+  const dx = Math.round((nw - D.w) * anchor[0]), dy = Math.round((nh - D.h) * anchor[1]);
+  edit('Canvas size', () => { walk(n => { if (!n.kids) { n.x += dx; n.y += dy; } }); D.w = nw; D.h = nh; D.sel = []; });
+  fit(); status(`Canvas is now ${nw} × ${nh} px.`);
+});
+
+// ---------- open / add / download ----------
+async function readImage(f) { const bmp = await createImageBitmap(f); const c = cpu(bmp.width, bmp.height); g2(c).drawImage(bmp, 0, 0); bmp.close && bmp.close(); return c; }
+function startDoc(w, h, name, root) {
+  D = { w, h, name, root, sel: [], ver: 0 }; H.list = []; H.i = 0; H.saved = 0; compT = null; det = null; detKey = ''; TS = tsOf();
+  act = layers()[0] || D.root[0] || null; picked = new Set(act ? [act] : []);
+  $('intro').hidden = true; fit(); changed();
+}
+async function open(f) {
+  if (!f) return; cancelTool();
+  if (D && H.list.length && !confirm('Open "' + f.name + '"? Changes to the current file that were not downloaded will be lost.')) return;
+  const name = f.name.replace(/\.[^.]+$/, '');
+  showBusy('Reading ' + f.name + '…');
+  try {
+    if (/\.psd$/i.test(f.name)) {
+      const psd = await C.readPSD(await f.arrayBuffer(), p => { bar(p * 0.6); return tick(); });
+      const root = [], gmap = new Map();
+      for (let i = 0; i < psd.layers.length; i++) {
+        const l = psd.layers[i]; let arr = root;
+        for (const g of l.path) { let gn = gmap.get(g.id); if (!gn) { gn = newGroup(g.name, [], { hidden: g.hidden, opacity: g.opacity ?? 255, blend: g.blend || 'pass', open: g.open !== false }); gmap.set(g.id, gn); arr.push(gn); } arr = gn.kids; }
+        let c = null; if (l.rgba && l.w > 0 && l.h > 0) { c = cpu(l.w, l.h); g2(c).putImageData(new ImageData(l.rgba, l.w, l.h), 0, 0); l.rgba = null; }
+        arr.push(newLayer(l.name, c, l.left, l.top, { hidden: l.hidden, opacity: l.opacity, blend: l.blend, clip: l.clip }));
+        if (i % 8 === 0) { bar(0.6 + 0.4 * i / psd.layers.length); await tick(); }
+      }
+      startDoc(psd.width, psd.height, name, root);
+      status(`Opened ${f.name}: ${psd.width} × ${psd.height} px, ${layers().length} layers.`);
+    } else if (/^image\//.test(f.type) || /\.(png|jpe?g|webp)$/i.test(f.name)) {
+      const c = await readImage(f);
+      startDoc(c.width, c.height, name, [newLayer(name, c, 0, 0)]);
+      status(`Opened ${f.name}: ${c.width} × ${c.height} px.`);
+    } else status('Please choose a PSD, PNG or JPG file.');
+  } catch (e) { console.error(e); status('Could not open the file: ' + e.message); }
+  finally { hideBusy(); }
+}
+async function addImages(files) {
+  files = [...files].filter(f => /^image\//.test(f.type) || /\.(png|jpe?g|webp)$/i.test(f.name)); if (!files.length) return;
+  if (!D) return open(files[0]);
+  showBusy('Adding…');
+  try {
+    const made = []; for (const f of files) { const c = await readImage(f); made.push(newLayer(f.name.replace(/\.[^.]+$/, ''), c, Math.round((D.w - c.width) / 2), Math.round((D.h - c.height) / 2))); }
+    edit('Add image', () => { const w = act ? where(act) : null; if (w) w.arr.splice(w.i, 0, ...made); else D.root.unshift(...made); act = made[0]; picked = new Set(made); });
+    status('Added ' + made.map(m => '"' + m.name + '"').join(', ') + ' as new layer' + (made.length > 1 ? 's.' : '.'));
+  } catch (e) { console.error(e); status('Could not add the image: ' + e.message); }
+  finally { hideBusy(); }
+}
+$('file').addEventListener('change', e => { open(e.target.files[0]); e.target.value = ''; });
+$('addf').addEventListener('change', e => { addImages(e.target.files); e.target.value = ''; });
+['dragover', 'drop'].forEach(ev => document.addEventListener(ev, e => {
+  if (dragNs) return; e.preventDefault(); if (ev !== 'drop') return;
+  const fs = [...e.dataTransfer.files]; if (!fs.length) return;
+  if (D && !/\.psd$/i.test(fs[0].name)) addImages(fs); else open(fs[0]);
+}));
+const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+function zipStore(name, chunks) {
+  let crc = 0xFFFFFFFF, size = 0; for (const c of chunks) { for (let i = 0; i < c.length; i++) crc = CRC[(crc ^ c[i]) & 255] ^ (crc >>> 8); size += c.length; } crc = (crc ^ 0xFFFFFFFF) >>> 0;
+  const nb = new TextEncoder().encode(name), lh = new DataView(new ArrayBuffer(30)), cd = new DataView(new ArrayBuffer(46)), end = new DataView(new ArrayBuffer(22));
+  lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(6, 0x0800, true); lh.setUint32(14, crc, true); lh.setUint32(18, size, true); lh.setUint32(22, size, true); lh.setUint16(26, nb.length, true);
+  cd.setUint32(0, 0x02014b50, true); cd.setUint16(4, 20, true); cd.setUint16(6, 20, true); cd.setUint16(8, 0x0800, true); cd.setUint32(16, crc, true); cd.setUint32(20, size, true); cd.setUint32(24, size, true); cd.setUint16(28, nb.length, true);
+  end.setUint32(0, 0x06054b50, true); end.setUint16(8, 1, true); end.setUint16(10, 1, true); end.setUint32(12, 46 + nb.length, true); end.setUint32(16, 30 + nb.length + size, true);
+  return new Blob([lh, nb, ...chunks, cd, nb, end], { type: 'application/zip' });
+}
+function buildPSD() {
+  const out = []; let gid = 0;
+  const rec = (arr, path) => { for (const n of arr) {
+    if (n.kids) { rec(n.kids, [...path, { id: ++gid, name: n.name, hidden: n.hidden, open: n.open, opacity: n.opacity, blend: n.blend }]); continue; }
+    out.push({ name: n.name, x: n.x, y: n.y, w: n.c ? n.c.width : 0, h: n.c ? n.c.height : 0, rgba: n.c ? g2(n.c).getImageData(0, 0, n.c.width, n.c.height).data : null, hidden: n.hidden, opacity: n.opacity, blend: n.blend, clip: n.clip, path });
+  } };
+  rec(D.root, []);
+  let composite = null;
+  try { const full = cpu(D.w, D.h); renderNodes(g2(full), D.root, { s: 1, ox: 0, oy: 0, mode: 'full', vis: visN }); composite = g2(full).getImageData(0, 0, D.w, D.h).data; } catch (e) { console.warn('composite skipped', e); }
+  return C.writePSD({ width: D.w, height: D.h, layers: out, composite });
+}
+$('dl').onclick = async () => {
+  if (!D) return; cancelTool(); showBusy('Building the PSD…'); await tick(); await tick();
+  try {
+    const chunks = buildPSD(), fname = D.name + '_cut.psd';
+    if (dlNs) {
+      try { await dlNs.save({ filename: D.name + '_cut.zip', data: zipStore(fname, chunks) }); status('Saved as ' + D.name + '_cut.zip. Unzip it, then open the PSD in your art app.'); }
+      catch (e) { status(e.code === 'declined' ? 'Download cancelled.' : 'Download failed (' + e.code + ').'); }
+    } else {
+      const url = URL.createObjectURL(new Blob(chunks)), a = document.createElement('a'); a.href = url; a.download = fname; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000);
+      status('Saved: ' + fname + '. Layer names, order, folders, opacity, blend modes and clipping are kept.');
+    }
+    H.saved = H.i;
+  } catch (e) { console.error(e); status('Could not build the PSD: ' + e.message); }
+  finally { hideBusy(); }
+};
+window.addEventListener('beforeunload', e => { if (D && H.list.length && H.saved !== H.i) { e.preventDefault(); e.returnValue = ''; } });
+
+// ---------- buttons, keys ----------
+function ui() {
+  const has = !!D;
+  $('undo').disabled = !has || !H.i; $('redo').disabled = !has || H.i >= H.list.length;
+  $('undo').title = 'Undo' + (has && H.i ? ': ' + H.list[H.i - 1].label : '') + ' (Ctrl+Z)'; $('redo').title = 'Redo' + (has && H.i < H.list.length ? ': ' + H.list[H.i].label : '') + ' (Ctrl+Shift+Z)';
+  ['csize', 'dl', 'patch', 'eyed'].forEach(id => $(id).disabled = !has);
+  $('cut').disabled = !has || !D.sel.length || !act || !!act.kids;
+  const lp = has && lastPatch(); $('ba').hidden = !lp;
+  [...$('ba').children].forEach(b => b.classList.toggle('on', b.dataset.v === lp));
+  $('patch').textContent = lp === 'after' ? 'Patch again with these settings' : 'Patch marked areas';
+  const layerAct = has && act && !act.kids; $('lprops').hidden = !(has && act);
+  if (has && act) { $('lop').value = Math.round(act.opacity / 2.55); $('lopv').textContent = $('lop').value; $('lclip').checked = !!act.clip; $('lclip').disabled = !layerAct; }
+  ['lmerge', 'lfolder', 'ldup', 'lup', 'ldown', 'ldel'].forEach(id => $(id).disabled = !has || !act);
+}
+$('undo').onclick = undo; $('redo').onclick = redo; $('cut').onclick = cut;
+$('zin').onclick = () => { const [x, y] = centre(); zoomAt(view.s * 1.25, x, y); };
+$('zout').onclick = () => { const [x, y] = centre(); zoomAt(view.s / 1.25, x, y); };
+$('zfit').onclick = fit; $('z100').onclick = () => { const [x, y] = centre(); zoomAt(1, x, y); };
+const KEYS = { h: 'hand', l: 'lasso', p: 'poly', m: 'rect', s: 'selpen', b: 'brush', e: 'eraser' };
+document.addEventListener('keydown', e => {
+  const t = e.target; if ((t.tagName === 'INPUT' && !['range', 'checkbox', 'color', 'button'].includes(t.type)) || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA' || $('dsize').open) return;
+  const k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
+  if (k === ' ') { if (!spaceDown) { spaceDown = true; stageCls(); requestDraw(); } e.preventDefault(); return; }
+  if (mod && k === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
+  if (mod && k === 'y') { e.preventDefault(); redo(); return; }
+  if (!D) return;
+  if (mod && k === 'd') { e.preventDefault(); deselect(); return; }
+  if (mod && k === 'a') { e.preventDefault(); selectAll(); return; }
+  if (mod && e.shiftKey && k === 'i') { e.preventDefault(); invertSel(); return; }
+  if (mod && k === 'x') { e.preventDefault(); cut(); return; }
+  if (mod) return;
+  if (k === 'enter' && poly) { e.preventDefault(); closePoly(); return; }
+  if (k === 'escape') { if (picking) { picking = false; $('eyed').classList.remove('on'); stageCls(); } cancelTool(); return; }
+  if (k === 'backspace' && poly) { e.preventDefault(); poly.pts.pop(); if (!poly.pts.length) poly = null; requestDraw(); return; }
+  if (KEYS[k]) { setTool(KEYS[k]); return; }
+  if ((k === '[' || k === ']') && hasSize(T.tool)) { const v = clamp(Math.round(T.size[T.tool] * (k === '[' ? 0.85 : 1.18) + (k === ']' ? 1 : -1)), 1, 400); T.size[T.tool] = v; $('size').value = v; $('sizev').textContent = v; saveSet(); requestDraw(); }
+});
+document.addEventListener('keyup', e => { if (e.key === ' ') { spaceDown = false; stageCls(); requestDraw(); } });
+window.addEventListener('blur', () => { spaceDown = false; stageCls(); });
+setTool('lasso'); ui();
+window.__PC = { get D() { return D; }, get act() { return act; }, set act(n) { act = n; picked = new Set([n]); list(); ui(); }, picked: () => picked, T, H, open, cut, patch, mergeNodes, undo, redo, addSel, buildPSD, layers, setTool, get view() { return view; }, renderNodes, newFolder, moveNodes, where, setPicked: ns => { picked = new Set(ns); act = ns[0]; list(); ui(); } };
+}

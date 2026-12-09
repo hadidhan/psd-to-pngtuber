@@ -1,0 +1,8 @@
+# Rebuild part-cutter/index.html from part-cutter/src/ (run from the repo root or this folder: python3 build.py)
+# The PSD reader/writer and the patch fill are shared with Magenta Patch (magenta-patch/src/core.js).
+import os
+here = os.path.dirname(os.path.abspath(__file__))
+rd = lambda p: open(os.path.join(here, p), encoding='utf-8').read()
+s = rd('src/shell.html').replace('/*CORE*/', rd('../magenta-patch/src/core.js')).replace('/*APP*/', rd('src/app.js'))
+open(os.path.join(here, 'index.html'), 'w', encoding='utf-8').write(s)
+print('part-cutter/index.html rebuilt')

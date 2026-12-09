@@ -1,0 +1,114 @@
+// End-to-end check in headless Chromium: node part-cutter/tests/cut_test.js
+// Builds a small layered PSD, opens it in part-cutter/index.html, merges, lasso-selects with the mouse,
+// cuts, patches, undoes/redoes, resizes the canvas, then saves the PSD and reads it back.
+const path = require('path'), fs = require('fs'), os = require('os');
+globalThis.DecompressionStream ??= require('stream/web').DecompressionStream;
+const C = require('../../magenta-patch/src/core.js');
+const { chromium } = require('playwright');
+const ok = (c, m) => { if (!c) throw new Error('FAILED: ' + m); console.log('  ok', m); };
+
+function testPSD() {
+  const W = 400, H = 300, body = new Uint8ClampedArray(W * H * 4), eyes = new Uint8ClampedArray(60 * 20 * 4), shade = new Uint8ClampedArray(60 * 20 * 4);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const k = (y * W + x) * 4, inBody = ((x - 200) / 150) ** 2 + ((y - 150) / 120) ** 2 < 1, inArm = x > 250 && x < 330 && y > 120 && y < 170;
+    if (inArm) body.set([120, 160, 220, 255], k); else if (inBody) body.set([240, 200 - y / 6, 170, 255], k);
+  }
+  for (let k = 0; k < 60 * 20; k++) { eyes.set([40, 40, 60, 255], k * 4); shade.set([255, 255, 255, (k % 60) < 30 ? 255 : 0], k * 4); }
+  const chunks = C.writePSD({ width: W, height: H, layers: [
+    { name: 'Eyes shade', x: 170, y: 100, w: 60, h: 20, rgba: shade, clip: true, path: [{ id: 1, name: 'Face' }] },
+    { name: 'Eyes', x: 170, y: 100, w: 60, h: 20, rgba: eyes, path: [{ id: 1, name: 'Face' }] },
+    { name: 'Body', x: 0, y: 0, w: W, h: H, rgba: body, path: [] },
+    { name: 'Hidden sketch', x: 0, y: 0, w: 10, h: 10, rgba: new Uint8ClampedArray(400).fill(255), hidden: true, path: [] },
+  ] });
+  const f = path.join(os.tmpdir(), 'pc_test.psd'); fs.writeFileSync(f, Buffer.concat(chunks.map(c => Buffer.from(c.buffer, c.byteOffset, c.length)))); return f;
+}
+
+(async () => {
+  const psd = testPSD(), browser = await chromium.launch(), page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  const errs = []; page.on('pageerror', e => errs.push(e.message)); page.on('console', m => { if (m.type() === 'error') errs.push(m.text()); });
+  await page.goto('file://' + path.resolve(__dirname, '../index.html'));
+  await page.setInputFiles('#file', psd);
+  await page.waitForFunction(() => window.__PC.D && document.getElementById('busy').style.display === 'none');
+  const names = () => page.evaluate(() => window.__PC.layers().map(l => l.name));
+  ok((await names()).join() === 'Eyes shade,Eyes,Body,Hidden sketch', 'PSD opens with layers and folder');
+
+  // merge the eyes and their clipped shade
+  await page.click('.lr:has-text("Eyes shade")'); await page.click('.lr:has-text("Eyes") >> nth=1', { modifiers: ['Control'] });
+  await page.click('#lmerge');
+  ok((await names()).join() === 'Eyes shade,Body,Hidden sketch', 'Merge makes one layer');
+  const eyePx = await page.evaluate(() => { const L = window.__PC.layers()[0]; const d = L.c.getContext('2d').getImageData(0, 0, L.c.width, L.c.height).data; return [d[0], d[1], d[2], d[(40) * 4], d[40 * 4 + 1]]; });
+  ok(eyePx[0] === 255 && eyePx[3] === 40, 'clipping is applied when merging (white shade on left half only)');
+
+  // pick Body, lasso around the arm with the mouse (stabilizer on)
+  await page.click('.lr:has-text("Body")');
+  const box = await page.locator('#cv').boundingBox();
+  const toScr = await page.evaluate(() => { const v = window.__PC.view; return { s: v.s, ox: v.ox, oy: v.oy }; });
+  const P = (x, y) => [box.x + toScr.ox + x * toScr.s, box.y + toScr.oy + y * toScr.s];
+  const ring = [[244, 114], [336, 114], [336, 176], [244, 176], [244, 114]];
+  await page.mouse.move(...P(...ring[0])); await page.mouse.down();
+  for (let i = 1; i < ring.length; i++) { const [ax, ay] = ring[i - 1], [bx, by] = ring[i]; for (let t = 1; t <= 20; t++) await page.mouse.move(...P(ax + (bx - ax) * t / 20, ay + (by - ay) * t / 20)); }
+  for (let t = 0; t < 12; t++) await page.mouse.move(...P(244, 114)); // let the stabilizer catch up
+  await page.mouse.up();
+  ok(await page.evaluate(() => window.__PC.D.sel.length === 1), 'lasso makes a selection');
+  await page.fill('#pname', 'Arm');
+  await page.click('#cut');
+  ok((await names()).join() === 'Eyes shade,Arm,Body,Hidden sketch', 'Cut puts the part on a new layer just above');
+  const cutInfo = await page.evaluate(() => {
+    const [, arm, body] = window.__PC.layers(); const bd = body.c.getContext('2d').getImageData(290, 145, 1, 1).data, out = body.c.getContext('2d').getImageData(200, 150, 1, 1).data;
+    const ad = arm.c.getContext('2d').getImageData(290 - arm.x, 145 - arm.y, 1, 1).data;
+    return { body: [...bd], out: [...out], arm: [...ad], armRect: [arm.x, arm.y, arm.c.width, arm.c.height] };
+  });
+  ok(cutInfo.body.join() === '255,0,255,255', 'the hole in Body is painted with the marker');
+  ok(cutInfo.arm.join() === '120,160,220,255', 'the part keeps its colours');
+  ok(cutInfo.out[0] === 240, 'Body outside the selection is unchanged');
+
+  // patch
+  await page.click('#patch');
+  await page.waitForFunction(() => document.getElementById('busy').style.display === 'none' && window.__PC.H.list.at(-1).kind === 'patch');
+  const patched = await page.evaluate(() => { const b = window.__PC.layers()[2], d = b.c.getContext('2d').getImageData(0, 0, b.c.width, b.c.height).data; let mk = 0; for (let k = 0; k < d.length; k += 4) if (d[k] > 200 && d[k + 1] < 60 && d[k + 2] > 200 && d[k + 3]) mk++; const p = b.c.getContext('2d').getImageData(290, 145, 1, 1).data; return { mk, p: [...p], state: b.state }; });
+  ok(patched.state === 'ok' && patched.mk === 0, 'Patch removes every marker pixel');
+  ok(patched.p[0] > 220 && patched.p[2] > 150 && patched.p[2] < 190, 'patched colour continues the skin (' + patched.p.slice(0, 3) + ')');
+  ok(await page.isVisible('#ba'), 'Before / After toggle shows');
+  await page.click('#ba [data-v=before]');
+  ok(await page.evaluate(() => window.__PC.layers()[2].c.getContext('2d').getImageData(290, 145, 1, 1).data[1] === 0), 'Before shows the marker again');
+  await page.click('#ba [data-v=after]');
+  ok(await page.evaluate(() => window.__PC.layers()[2].c.getContext('2d').getImageData(290, 145, 1, 1).data[1] > 100), 'After shows the patch');
+
+  // undo all the way, redo all the way
+  const n = await page.evaluate(() => window.__PC.H.i);
+  for (let i = 0; i < n; i++) await page.keyboard.press('Control+z');
+  ok((await names()).join() === 'Eyes shade,Eyes,Body,Hidden sketch', 'undo restores the original layers');
+  ok(await page.evaluate(() => window.__PC.layers()[2].c.getContext('2d').getImageData(290, 145, 1, 1).data.join() === '120,160,220,255'), 'undo restores the original pixels');
+  for (let i = 0; i < n; i++) await page.keyboard.press('Control+Shift+z');
+  ok((await names()).join() === 'Eyes shade,Arm,Body,Hidden sketch', 'redo brings everything back');
+
+  // marker brush + eraser on Body
+  await page.keyboard.press('b');
+  await page.mouse.move(...P(60, 150)); await page.mouse.down(); for (let t = 0; t <= 20; t++) await page.mouse.move(...P(60 + t * 3, 150)); await page.mouse.up();
+  ok(await page.evaluate(() => window.__PC.layers()[2].c.getContext('2d').getImageData(80, 150, 1, 1).data.join() === '255,0,255,255'), 'marker brush paints the marker colour');
+  await page.keyboard.press('e');
+  await page.mouse.move(...P(60, 150)); await page.mouse.down(); for (let t = 0; t <= 20; t++) await page.mouse.move(...P(60 + t * 3, 150)); await page.mouse.up();
+  ok(await page.evaluate(() => window.__PC.layers()[2].c.getContext('2d').getImageData(80, 150, 1, 1).data[3] === 0), 'eraser erases');
+
+  // folders, drag order and canvas size
+  await page.evaluate(() => { const P = window.__PC, arm = P.layers()[1]; P.setPicked([arm]); P.newFolder(); });
+  ok(await page.evaluate(() => window.__PC.D.root[1].kids && window.__PC.D.root[1].kids[0].name === 'Arm'), 'New folder wraps the selected layer');
+  await page.click('#csize'); await page.fill('#cw', '500'); await page.fill('#ch', '300'); await page.click('#anc button >> nth=3'); await page.click('#csok');
+  await page.waitForFunction(() => window.__PC.D.w !== 400, null, { timeout: 3000 }).catch(() => {});
+  ok(await page.evaluate(() => window.__PC.D.w === 500 && window.__PC.layers()[2].x === 0), 'canvas size grows to the right with a left anchor');
+
+  // save and read back
+  const back = await page.evaluate(async () => { const ch = window.__PC.buildPSD(); const b = await new Blob(ch).arrayBuffer(); const r = await Core.readPSD(b); return { w: r.width, names: r.layers.map(l => l.name + '|' + l.path.map(g => g.name).join('/') + '|' + l.hidden + '|' + l.clip) }; });
+  ok(back.w === 500, 'saved PSD has the new canvas size');
+  ok(back.names.join() === 'Eyes shade|Face|false|false,Arm|Folder|false|false,Body||false|false,Hidden sketch||true|false', 'saved PSD keeps names, folders and hidden state: ' + back.names.join(' ; '));
+
+  // PNG open
+  await page.evaluate(() => { window.confirm = () => true; });
+  const png = path.join(os.tmpdir(), 'pc_test.png'); const shot = await page.screenshot({ path: path.join(os.tmpdir(), 'pc_shot.png') });
+  fs.writeFileSync(png, shot);
+  await page.setInputFiles('#file', png);
+  await page.waitForFunction(() => window.__PC.D.root.length === 1);
+  ok((await names()).length === 1, 'a PNG opens as a one-layer document');
+  ok(!errs.length, 'no errors in the page console' + (errs.length ? ': ' + errs.join(' | ') : ''));
+  await browser.close(); console.log('all good');
+})().catch(e => { console.error(e); process.exit(1); });

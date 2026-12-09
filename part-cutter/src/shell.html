@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Part Cutter</title>
+<style>
+/* VOICE: a small, friendly cutting desk; one job, few controls
+   COLOUR: pastel lavender base, pink for Cut, mint for Patch, sky for the selection; dark plum ink for contrast
+   LAYOUT: top bar (file, undo, canvas, patch, download), tool strip left, canvas middle, options and layers right */
+:root{--bg:#f4eff9;--pn:#fffcfe;--pn2:#f6f0fb;--ln:#e6dcef;--ink:#463e52;--mut:#857b93;--lav:#dccff7;--lavd:#8f75d1;--pink:#f9cfe0;--pinkd:#d9779f;--mint:#c9ecdc;--mintd:#4f9d7d;--sky:#d3e8f8;--skyd:#5b97c7;--peach:#ffe0cc}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;display:grid;grid-template-rows:auto 1fr auto;overflow:hidden}
+header{display:flex;gap:8px;align-items:center;padding:8px 12px;background:var(--pn);border-bottom:1px solid var(--ln);flex-wrap:wrap}
+h1{font-size:17px;margin:0 10px 0 2px;letter-spacing:.2px}h1 span{color:var(--pinkd)}
+.sp{flex:1}
+.vr{width:1px;height:26px;background:var(--ln);margin:0 2px}
+button,.btn{font:inherit;color:var(--ink);background:var(--pn2);border:1px solid var(--ln);border-radius:10px;padding:6px 12px;cursor:pointer;min-height:36px;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+button:hover:not(:disabled),.btn:hover{background:#efe6f8}
+button:disabled{opacity:.42;cursor:default}
+button:focus-visible,.btn:focus-within{outline:2px solid var(--lavd);outline-offset:2px}
+.b-pink{background:var(--pink);border-color:#efb3cc;font-weight:650}.b-pink:hover:not(:disabled){background:#f6bdd4}
+.b-mint{background:var(--mint);border-color:#a9dcc5;font-weight:650}.b-mint:hover:not(:disabled){background:#b7e5d1}
+.b-lav{background:var(--lav);border-color:#c7b5ee;font-weight:650}.b-lav:hover:not(:disabled){background:#cfbff3}
+.seg{display:inline-flex;border:1px solid var(--ln);border-radius:10px;overflow:hidden;background:var(--pn2)}
+.seg button{border:0;border-radius:0;min-height:32px;padding:4px 11px;background:transparent}
+.seg button.on{background:var(--lav);font-weight:650}
+main{display:grid;grid-template-columns:56px 1fr 318px;min-height:0}
+#tools{background:var(--pn);border-right:1px solid var(--ln);display:flex;flex-direction:column;gap:4px;padding:8px 6px;align-items:center}
+#tools button{width:42px;height:42px;min-height:42px;padding:0;justify-content:center;border-radius:12px;background:transparent;border-color:transparent;position:relative}
+#tools button svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+#tools button.on{background:var(--lav);border-color:#c7b5ee}
+#tools hr{width:30px;border:0;border-top:1px solid var(--ln);margin:4px 0}
+#tools .dot{position:absolute;right:6px;bottom:6px;width:9px;height:9px;border-radius:50%;border:1px solid #fff;background:#f0f}
+#stage{position:relative;background:#ebe4f2;overflow:hidden;touch-action:none}
+#cv{position:absolute;inset:0;width:100%;height:100%;cursor:crosshair}
+#stage.pan #cv{cursor:grab}#stage.panning #cv{cursor:grabbing}#stage.brush #cv{cursor:none}
+#intro{position:absolute;inset:0;display:grid;place-items:center;padding:24px;overflow:auto}
+#intro>div{max-width:540px;background:var(--pn);border:1px solid var(--ln);border-radius:18px;padding:22px 26px;box-shadow:0 8px 30px #8f75d11a}
+#intro h2{margin:0 0 10px;font-size:20px}
+#intro ol{padding-left:20px;margin:0 0 14px}#intro li{margin-bottom:6px}
+.drop{border:2px dashed #d4c5ea;border-radius:14px;padding:16px;text-align:center;color:var(--mut);background:var(--pn2)}
+.sw{display:inline-block;width:13px;height:13px;border-radius:4px;background:#f0f;vertical-align:-2px;margin-right:3px;border:1px solid #0002}
+code{background:var(--pn2);padding:1px 6px;border-radius:5px;font-size:12.5px}
+aside{background:var(--pn);border-left:1px solid var(--ln);overflow:auto;padding:6px 12px 12px;display:flex;flex-direction:column}
+details{border-bottom:1px solid var(--ln);padding:6px 0 10px}
+summary{font-size:12px;font-weight:700;color:var(--mut);text-transform:uppercase;letter-spacing:.6px;cursor:pointer;padding:4px 0 6px;list-style:none}
+summary::before{content:"▸ ";color:#bcaed3}details[open]>summary::before{content:"▾ "}
+.frow{display:grid;grid-template-columns:78px 1fr 36px;gap:8px;align-items:center;margin:6px 0;color:var(--mut);font-size:13px}
+.frow input[type=range]{accent-color:var(--lavd)}
+.frow output{text-align:right;font-variant-numeric:tabular-nums;color:var(--ink)}
+.frow .full{grid-column:span 2}
+input[type=text],input[type=number],select{font:inherit;color:var(--ink);background:#fff;border:1px solid var(--ln);border-radius:8px;padding:6px 8px}
+input[type=text]:focus,input[type=number]:focus,select:focus{outline:2px solid var(--lav);border-color:var(--lavd)}
+.brow{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}.brow button{min-height:32px;padding:4px 10px;font-size:13px}
+.wide{width:100%;justify-content:center;margin-top:8px;min-height:40px}
+.hint{color:var(--mut);font-size:12.5px;margin:8px 0 0}
+.sws{display:flex;gap:6px;flex-wrap:wrap;margin:4px 0 8px}
+.swb{width:30px;height:30px;min-height:30px;padding:0;border-radius:9px;background:var(--c);border:2px solid #fff;box-shadow:0 0 0 1px var(--ln);cursor:pointer;position:relative}
+.swb:hover:not(:disabled){background:var(--c)}
+.swb.on{box-shadow:0 0 0 2px var(--lavd)}
+.swb.pick{background:conic-gradient(red,yellow,lime,cyan,blue,magenta,red);overflow:hidden;display:block}
+.swb.pick input{opacity:0;position:absolute;inset:0;width:100%;height:100%;cursor:pointer}
+.chk{display:flex;gap:8px;align-items:center;margin:6px 0 0;font-size:13px}.chk input{accent-color:var(--lavd);width:16px;height:16px;margin:0}
+#eyed.on{background:var(--lav)}
+#layers{flex:1;display:flex;flex-direction:column;min-height:300px;padding-bottom:0;border-bottom:0}
+#layers[open]{flex:1}
+#ltools{display:flex;gap:4px;flex-wrap:wrap;margin-bottom:6px}#ltools button{min-height:30px;padding:3px 8px;font-size:12.5px}
+#list{flex:1;overflow:auto;border:1px solid var(--ln);border-radius:12px;background:#fff;padding:4px;min-height:200px;max-height:60vh}
+.lr{display:grid;grid-template-columns:26px 38px 1fr auto;gap:6px;align-items:center;padding:3px 6px 3px calc(var(--d) * 14px + 4px);border-radius:9px;font-size:13px;border:1px solid transparent;user-select:none}
+.lr:hover{background:var(--pn2)}
+.lr.pk{background:#f1eafb}.lr.act{background:var(--lav);border-color:#c7b5ee}
+.lr.off .n,.lr.off .th{opacity:.45}
+.lr .n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:default}
+.lr.grp .n{font-weight:650}
+.lr .eye,.lr .tw{width:26px;height:26px;min-height:26px;padding:0;justify-content:center;border-radius:7px;background:transparent;border-color:transparent;font-size:12px}
+.lr .eye svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.7}
+.lr .th{width:34px;height:34px;border-radius:6px;background:repeating-conic-gradient(#f3eef8 0 25%,#fff 0 50%) 0 0/10px 10px;border:1px solid var(--ln)}
+.lr .tw{width:38px;font-size:15px;color:var(--lavd)}
+.lr.dr-before{box-shadow:inset 0 2px 0 var(--lavd)}.lr.dr-after{box-shadow:inset 0 -2px 0 var(--lavd)}.lr.dr-into{background:var(--sky)}
+.cl{color:var(--lavd);font-style:normal;margin-right:3px}
+.ren{width:100%;padding:2px 6px}
+.tag{font-size:11px;padding:1px 7px;border-radius:9px;white-space:nowrap}.tag.ok{background:var(--mint);color:#2c6a52}.tag.bad{background:var(--peach);color:#9a4a22}
+#lprops{display:grid;grid-template-columns:60px 1fr 40px;gap:6px;align-items:center;font-size:13px;color:var(--mut);margin-top:8px}
+#lprops input[type=range]{accent-color:var(--lavd)}
+footer{display:flex;gap:10px;align-items:center;padding:5px 12px;background:var(--pn);border-top:1px solid var(--ln);color:var(--mut);font-size:13px}
+#status{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#zoom{display:flex;gap:4px;align-items:center}#zoom button{min-height:28px;padding:2px 9px}#zv{width:52px;text-align:center;font-variant-numeric:tabular-nums}
+#busy{position:fixed;inset:0;background:#463e5233;display:none;place-items:center;z-index:9}
+#busy div{background:var(--pn);border:1px solid var(--ln);border-radius:16px;padding:16px 22px;min-width:300px;box-shadow:0 10px 40px #463e5226}
+#bar{height:7px;background:var(--ln);border-radius:4px;margin-top:10px;overflow:hidden}#bar i{display:block;height:100%;width:0;background:var(--lavd);border-radius:4px}
+dialog{border:1px solid var(--ln);border-radius:16px;padding:18px 20px;background:var(--pn);color:var(--ink);box-shadow:0 14px 50px #463e5233}
+dialog::backdrop{background:#463e5233}
+dialog h3{margin:0 0 12px;font-size:16px}
+.sz{display:grid;grid-template-columns:70px 110px 24px;gap:8px;align-items:center;margin-bottom:8px}
+#anc{display:grid;grid-template-columns:repeat(3,30px);gap:4px;margin:6px 0 12px}
+#anc button{width:30px;height:30px;min-height:30px;padding:0;justify-content:center;border-radius:7px}
+#anc button.on{background:var(--lavd);border-color:var(--lavd)}
+.dbtn{display:flex;gap:8px;justify-content:flex-end}
+@media(max-width:900px){main{grid-template-columns:52px 1fr 270px}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Part <span>Cutter</span></h1>
+  <label class="btn b-lav" title="Open a PSD, PNG or JPG">Open<input id="file" type="file" accept=".psd,.png,.jpg,.jpeg,.webp" hidden></label>
+  <label class="btn" id="addl" title="Add a PNG as a new layer">Add image<input id="addf" type="file" accept=".png,.jpg,.jpeg,.webp" multiple hidden></label>
+  <div class="vr"></div>
+  <button id="undo" title="Undo (Ctrl+Z)" disabled>↶ Undo</button>
+  <button id="redo" title="Redo (Ctrl+Shift+Z)" disabled>↷ Redo</button>
+  <div class="vr"></div>
+  <button id="csize" title="Change the canvas size" disabled>Canvas size</button>
+  <div class="sp"></div>
+  <div class="seg" id="ba" hidden><button data-v="before">Before</button><button data-v="after">After</button></div>
+  <button id="dl" class="b-lav" disabled>Download PSD</button>
+</header>
+<main>
+  <nav id="tools" aria-label="Tools">
+    <button data-t="hand" title="Hand: move the view (H, or hold Space)"><svg viewBox="0 0 24 24"><path d="M8 12V5.5a1.5 1.5 0 0 1 3 0V11M11 10.5V4a1.5 1.5 0 0 1 3 0v7M14 10.5V5.5a1.5 1.5 0 0 1 3 0V14a7 7 0 0 1-7 7h-.5a6 6 0 0 1-5-2.6L3 15.6a1.6 1.6 0 0 1 2.6-1.8L8 16"/></svg></button>
+    <hr>
+    <button data-t="lasso" title="Lasso: draw around a part (L)"><svg viewBox="0 0 24 24"><ellipse cx="12.5" cy="9" rx="8" ry="5.5" stroke-dasharray="3 2.4"/><path d="M7.5 13.5c-1.2 2.6.2 5.5 2.6 4.6 1.8-.7.8-3-1.2-2.4"/></svg></button>
+    <button data-t="poly" title="Polygon: click points, click the first point or double-click to close (P)"><svg viewBox="0 0 24 24"><path d="M4 18 7.5 5l9 3.5L20 18z" stroke-dasharray="3 2.4"/><circle cx="4" cy="18" r="1.3" fill="currentColor"/><circle cx="7.5" cy="5" r="1.3" fill="currentColor"/><circle cx="16.5" cy="8.5" r="1.3" fill="currentColor"/></svg></button>
+    <button data-t="rect" title="Rectangle selection (M)"><svg viewBox="0 0 24 24"><rect x="4" y="5.5" width="16" height="13" rx="1" stroke-dasharray="3 2.4"/></svg></button>
+    <button data-t="selpen" title="Selection pen: paint a selection (S)"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" stroke-dasharray="3 2.4"/><circle cx="12" cy="12" r="3" fill="currentColor"/></svg></button>
+    <hr>
+    <button data-t="brush" title="Marker brush: paint the marker colour on the active layer (B)"><svg viewBox="0 0 24 24"><path d="M15 4.5 19.5 9 10 18.5H5.5V14z"/><path d="m12.5 7 4.5 4.5"/></svg><i class="dot"></i></button>
+    <button data-t="eraser" title="Eraser: erase on the active layer (E)"><svg viewBox="0 0 24 24"><path d="M4.5 15.5 13 7l6 6-6.5 6.5H8.5z"/><path d="m9 11 6 6M12.5 19.5H20"/></svg></button>
+  </nav>
+  <div id="stage">
+    <canvas id="cv"></canvas>
+    <div id="intro"><div>
+      <h2>Cut your parts, then patch behind them</h2>
+      <ol>
+        <li><b>Open</b> a PSD or a single PNG.</li>
+        <li>Layers that belong to one part still separate? Select them in <b>Layers</b> and click <b>Merge</b>.</li>
+        <li>Click the layer to cut from, select a part with <b>Lasso</b>, <b>Polygon</b> or <b>Selection pen</b> (turn up <b>Stabilizer</b> for smoother lines), then click <b>Cut</b>. The part moves to a new layer above, and the hole it leaves is painted with the marker colour <span class="sw"></span><code id="mhex">#FF00FF</code>.</li>
+        <li>Repeat for every part. Touch up the marker with the <b>Marker brush</b> or <b>Eraser</b> if needed.</li>
+        <li>Click <b>Patch marked areas</b>, check <b>Before / After</b>, then <b>Download PSD</b>.</li>
+      </ol>
+      <div class="drop">or drop a PSD or PNG here</div>
+      <p class="hint">Everything runs in your browser. Your file is not uploaded anywhere.</p>
+    </div></div>
+  </div>
+  <aside>
+    <details open id="optbox">
+      <summary id="optt">Lasso</summary>
+      <div id="o-mode" class="frow"><span>Selection</span><div class="seg full" id="mode"><button data-m="new" class="on" title="Start a new selection">New</button><button data-m="add" title="Add to the selection (or hold Shift)">Add</button><button data-m="sub" title="Take away from the selection (or hold Alt)">Subtract</button></div></div>
+      <div id="o-size" class="frow"><label for="size">Size</label><input id="size" type="range" min="1" max="400" value="40"><output id="sizev">40</output></div>
+      <div id="o-stab" class="frow"><label for="stab">Stabilizer</label><input id="stab" type="range" min="0" max="10" value="4"><output id="stabv">4</output></div>
+      <div id="o-sel" class="brow"><button id="sall" title="Ctrl+A">Select all</button><button id="snone" title="Ctrl+D">Deselect</button><button id="sinv" title="Ctrl+Shift+I">Invert</button></div>
+      <p class="hint" id="thint"></p>
+    </details>
+    <details open>
+      <summary>Cut</summary>
+      <input id="pname" type="text" placeholder="Name for the new part (optional)" style="width:100%" spellcheck="false">
+      <button id="cut" class="b-pink wide" disabled title="Ctrl+X">✂ Cut selection to a new layer</button>
+      <p class="hint">Cuts the selection out of the active layer into a new layer just above it. The hole left in the active layer is painted with the marker colour, ready to patch.</p>
+    </details>
+    <details open>
+      <summary>Marker &amp; patch</summary>
+      <div class="sws" id="sws">
+        <button class="swb" data-c="#ff00ff" style="--c:#ff00ff" title="#FF00FF"></button>
+        <button class="swb" data-c="#00ffff" style="--c:#00ffff" title="#00FFFF"></button>
+        <button class="swb" data-c="#ffff00" style="--c:#ffff00" title="#FFFF00"></button>
+        <button class="swb" data-c="#00ff00" style="--c:#00ff00" title="#00FF00"></button>
+        <button class="swb" data-c="#0000ff" style="--c:#0000ff" title="#0000FF"></button>
+        <label class="swb pick" title="Any colour"><input id="col" type="color" value="#ff00ff"></label>
+      </div>
+      <div class="frow"><label for="hex">Hex</label><input id="hex" class="full" type="text" value="#FF00FF" maxlength="7" spellcheck="false"></div>
+      <div class="frow"><label for="tol">Tolerance</label><input id="tol" type="range" min="4" max="120" value="40"><output id="tolv">40</output></div>
+      <div class="frow"><label for="fmode">Fill style</label><select id="fmode" class="full"><option value="blend">Blend with surrounding colours</option><option value="main">One main colour</option></select></div>
+      <label class="chk"><input id="dots" type="checkbox"> Use colour dots inside marked areas</label>
+      <button id="eyed" class="wide" disabled>Pick the marker colour from the canvas</button>
+      <button id="patch" class="b-mint wide" disabled>Patch marked areas</button>
+      <p class="hint">Use a marker colour that is not in your art (pink hair? use cyan). Colour dots: paint a small dot of the colour you want inside a big marked area, it leads the fill there.</p>
+    </details>
+    <details open id="layers">
+      <summary id="lh">Layers</summary>
+      <div id="ltools">
+        <button id="lmerge" title="Merge the selected layers into one (one layer selected: merge it with the layer below)">Merge</button>
+        <button id="lfolder" title="Put the selected layers in a new folder">Folder</button>
+        <button id="ldup" title="Duplicate">Duplicate</button>
+        <button id="lup" title="Move up">↑</button>
+        <button id="ldown" title="Move down">↓</button>
+        <button id="ldel" title="Delete the selected layers">Delete</button>
+      </div>
+      <div id="list"></div>
+      <div id="lprops" hidden>
+        <label for="lop">Opacity</label><input id="lop" type="range" min="0" max="100" value="100"><output id="lopv">100</output>
+        <span></span><label class="chk" style="margin:0;grid-column:span 2"><input id="lclip" type="checkbox"> Clip to layer below</label>
+      </div>
+      <p class="hint">Ctrl+click or Shift+click to select several. Drag to reorder or drop onto a folder. Double-click a name to rename.</p>
+    </details>
+  </aside>
+</main>
+<footer><span id="status">No file yet.</span><div id="zoom"><button id="zout" title="Zoom out">−</button><span id="zv">100%</span><button id="zin" title="Zoom in">+</button><button id="zfit" title="Fit to window">Fit</button><button id="z100" title="Actual size">1:1</button></div></footer>
+<div id="busy"><div><b id="busyt">Working…</b><div id="bar"><i></i></div></div></div>
+<dialog id="dsize"><form method="dialog">
+  <h3>Canvas size</h3>
+  <div class="sz"><label for="cw">Width</label><input id="cw" type="number" min="1" max="30000"><span>px</span></div>
+  <div class="sz"><label for="ch">Height</label><input id="ch" type="number" min="1" max="30000"><span>px</span></div>
+  <div style="font-size:13px;color:var(--mut)">Anchor (where the art stays)</div>
+  <div id="anc"></div>
+  <p class="hint" style="margin:0 0 12px">Layers are moved, not cropped. Parts outside the canvas are kept.</p>
+  <div class="dbtn"><button value="cancel">Cancel</button><button value="ok" class="b-lav" id="csok">Apply</button></div>
+</form></dialog>
+<script>/*CORE*/</script>
+<script>/*APP*/</script>
+</body>
+</html>

@@ -1,0 +1,25 @@
+# Part Cutter
+
+Cut a drawing into parts and patch what is hidden behind them, in one page. Runs entirely in the browser; nothing is uploaded.
+
+1. **Open** a PSD (8-bit RGB) or a single PNG/JPG. **Add image** puts more PNGs in as new layers.
+2. Layers that belong to one part still separate? Select them in **Layers** (Ctrl+click / Shift+click) and click **Merge**. One layer selected: Merge joins it with the layer below. A selected folder is merged into one layer. Clipping, opacity and blend modes are baked in; hidden layers are left as they are.
+3. Click the layer to cut from and select a part:
+   - **Lasso** (L): drag around the part.
+   - **Polygon** (P): click points; click the first point, double-click or press Enter to close.
+   - **Rectangle** (M) and **Selection pen** (S, a round brush that paints a selection).
+   - **Stabilizer** (0–10) pulls the line behind the pointer on a string, so it comes out smooth.
+   - New / Add / Subtract, or hold Shift to add and Alt to subtract. Ctrl+A select all, Ctrl+D deselect, Ctrl+Shift+I invert.
+4. Click **Cut** (Ctrl+X). The selected pixels move to a new layer just above, named from the box (or "Body part"). The area they leave in the original layer is painted with the marker colour (default **#FF00FF**). Cut as many parts as you need; a part cut from an already marked area keeps that marker too.
+5. Fix the marker by hand where needed: **Marker brush** (B) adds it, **Eraser** (E) removes it (for example where the marker sticks out past the silhouette of the layer behind).
+6. Click **Patch marked areas**. Every marked area is filled with colours continued from its own layer (the same fill as Magenta Patch: *Blend* or *One main colour*, optional colour dots). Switch **Before / After** to compare; **Patch again** reruns it with new settings.
+7. **Download PSD**. Layer names, order, folders, visibility, opacity, blend modes and clipping are kept.
+
+Also: **Canvas size** with a 9-point anchor (layers are moved, not cropped), folders, drag-to-reorder, rename (double-click), duplicate, delete, opacity, clipping, and undo/redo for everything (Ctrl+Z, Ctrl+Shift+Z). Scroll to zoom, hold Space (or the Hand tool) to move the view.
+
+Pick a marker colour that does not appear in the art (pink hair: use cyan). The colour is shared with Magenta Patch on the same site.
+
+## Development
+Edit `src/shell.html` (markup, CSS) and `src/app.js` (UI), then run `python3 part-cutter/build.py` to rebuild `index.html`. The PSD reader/writer and the fill come from `magenta-patch/src/core.js`, so rebuild this page after changing that file too.
+
+Test in headless Chromium (Playwright): `node part-cutter/tests/cut_test.js`.

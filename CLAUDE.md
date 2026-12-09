@@ -12,11 +12,13 @@ Notes for Claude Code working in this repo.
 |---|---|---|
 | `/` (root) | PSD to PNGTuber+ / PNGTube Remix exporter | `https://kusimi-lgtm.github.io/psd-to-pngtuber/` |
 | `magenta-patch/` | Magenta Patch: fills the hidden areas behind cut parts | `https://kusimi-lgtm.github.io/psd-to-pngtuber/magenta-patch/` |
+| `part-cutter/` | Part Cutter: open, merge, select, cut parts with a marker, patch, save | `https://kusimi-lgtm.github.io/psd-to-pngtuber/part-cutter/` |
 
 Both are single self-contained HTML pages built from `src/` files. Never edit an `index.html` by hand; edit `src/` and rebuild.
 
 - Root tool: `python3 build.py` (sources in `src/`, tests in `tests/`).
 - Magenta Patch: `python3 magenta-patch/build.py`, test with `node magenta-patch/tests/fill_test.js`.
+- Part Cutter: `python3 part-cutter/build.py` (also pulls in `magenta-patch/src/core.js`, so rebuild it after changing core), test with `node part-cutter/tests/cut_test.js` (Playwright, headless Chromium).
 
 ## Magenta Patch
 Workflow: Hadi cuts parts manually in CSP, paints the area hidden behind other parts with a marker colour on each part layer, saves a PSD, opens it in the page, checks Before/After, and downloads the patched PSD. Everything runs in the browser; nothing is uploaded.
@@ -38,3 +40,19 @@ Tested on his model `Shade_1.psd` (5769x11523, 160 layers, not in the repo): 68 
 History, so it is not retried: automatic cutting (seeded watershed with Claude placing points, rough-selection refine, a Photoshop UXP plugin) worked technically but he found it too fiddly and the cuts did not match his own part choices. He settled on cutting manually and letting this tool do the patching. AI decomposition (See-through) needs an NVIDIA GPU with 8 GB+ VRAM; his laptop only has Intel UHD.
 
 Possible next steps if he asks: per-layer re-patch with a different fill style; a brush to fix a patch inside the page; outline continuation along the hidden silhouette.
+
+## Part Cutter
+His idea after Magenta Patch: a CSP-like page that only does cutting, so the marker is placed automatically. Flow: open PSD or PNG, merge layers that belong to one part, select a part, Cut (selected pixels go to a new layer just above; the hole in the original layer is painted with the marker colour via `source-atop`, alpha kept), repeat, then Patch (same `Core.autofill` as Magenta Patch) and download the PSD. Pastel UI, few controls, English.
+
+Files: `src/app.js` (everything), `src/shell.html`. Core is shared from `magenta-patch/src/core.js`.
+
+Design notes:
+- Document is a tree (`D.root`, top -> bottom, folders have `kids`). Layer pixels live in CPU canvases (`willReadFrequently`) with x/y offsets, not full-canvas.
+- Preview: a composite of per-layer thumbnails (scale `TS`, longest side 2800) redrawn on change; when zoomed in, a sharp render of only the visible area from full-size layers after the view settles (`schedDet`). Clipping runs render in a temp the size of the base layer.
+- Selection is a list of vector ops (`poly`, `line` with radius, `inv`; mode add/sub), rasterised only when cutting. Overlay: tint plus an outline made from the mask.
+- Stabilizer: lazy string (radius = stabilizer x 5 screen px) plus Chaikin smoothing at the end.
+- Undo: every change goes through `edit()` / `begin()+commit()`; an entry stores structure snapshots (node props incl. canvas refs, doc size, selection) and the pixel regions painted over. Capped at 60 entries / ~900 MB. Before/After after a patch is just undo/redo of the patch entry.
+- Merge renders the chosen nodes with clipping/opacity/blend into one layer; hidden ones are left alone.
+- Canvas size moves layers by the anchor; nothing is cropped.
+
+Tested with a synthetic 5769x11523 PSD (61 layers): open ~3 s, cut ~0.2 s, patch of a 5000x10500 layer ~18 s (headless Chromium).
