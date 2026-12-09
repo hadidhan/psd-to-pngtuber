@@ -16,3 +16,6 @@ Layer names, order, folders, blend modes and clipping are kept. Runs entirely in
 Without dots, layers whose part is completely hidden (for example teeth behind lips) have no colour to sample; they are marked as failed and keep their marker.
 
 Only colours within the chosen tolerance of the marker are treated as marks; layers with fewer than 16 matching pixels are ignored.
+
+## Development
+Edit the files in `src/`, then run `python3 magenta-patch/build.py` to rebuild `index.html`. Quick check without a browser: `node magenta-patch/tests/fill_test.js`.

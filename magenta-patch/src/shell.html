@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Magenta Patch</title>
+<style>
+/* VOICE: single-purpose studio tool, calm
+   IDEA: an inspection desk: the model large in the middle, the layer list beside it
+   PICTURE: the model preview itself
+   COLOUR and TYPE: charcoal #1c1d21, panel #26282d, lemon accent #f2d43a, magenta #ff00ff as the marker; system font
+   LAYOUT: top bar with three buttons, preview left, layer list right */
+:root{--bg:#1c1d21;--pn:#26282d;--pn2:#30333a;--ln:#3b3e46;--ink:#ecebe6;--mut:#a0a2a9;--acc:#f2d43a}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;display:grid;grid-template-rows:auto 1fr auto}
+header{display:flex;gap:10px;align-items:center;padding:10px 14px;background:var(--pn);border-bottom:1px solid var(--ln);flex-wrap:wrap}
+h1{font-size:17px;margin:0 8px 0 0}h1 i{font-style:normal;color:#ff00ff}
+.sp{flex:1}
+button,.btn{font:inherit;color:var(--ink);background:var(--pn2);border:1px solid var(--ln);border-radius:8px;padding:8px 14px;cursor:pointer;min-height:40px;display:inline-flex;align-items:center}
+button:disabled{opacity:.4;cursor:default}.pri{background:var(--acc);border-color:var(--acc);color:#1c1d21;font-weight:700}
+button:focus-visible,.btn:focus-within{outline:2px solid var(--acc);outline-offset:2px}
+.seg{display:inline-flex;border:1px solid var(--ln);border-radius:8px;overflow:hidden}.seg button{border:0;border-radius:0;min-height:38px}.seg button.on{background:#3a3722;color:var(--acc)}
+main{display:grid;grid-template-columns:1fr 320px;min-height:0}
+#stage{position:relative;background:#141518 repeating-conic-gradient(#18191d 0 25%,#141518 0 50%) 0 0/22px 22px;overflow:hidden}
+#cv{position:absolute;inset:0;width:100%;height:100%}
+#intro{position:absolute;inset:0;display:grid;place-items:center;padding:24px}
+#intro>div{max-width:520px;background:var(--pn);border:1px solid var(--ln);border-radius:14px;padding:22px 24px}
+#intro h2{margin:0 0 10px;font-size:20px}
+#intro ol{padding-left:20px;margin:0 0 14px}#intro li{margin-bottom:6px}
+.sw{display:inline-block;width:14px;height:14px;border-radius:3px;background:#ff00ff;vertical-align:-2px;margin-right:4px}
+code{background:var(--pn2);padding:1px 6px;border-radius:4px;font-size:13px}
+.drop{border:2px dashed var(--ln);border-radius:10px;padding:14px;text-align:center;color:var(--mut)}
+aside{background:var(--pn);border-left:1px solid var(--ln);overflow:auto;padding:12px}
+aside h3{font-size:12px;color:var(--mut);margin:0 0 8px;font-weight:600}
+.row{display:grid;grid-template-columns:1fr auto;gap:6px;align-items:center;padding:7px 8px;border-radius:8px;cursor:pointer}
+.row:hover{background:var(--pn2)}.row.off{opacity:.45}
+.row .n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.row .g{color:var(--mut);font-size:12px}
+.tag{font-size:11px;padding:2px 7px;border-radius:9px;white-space:nowrap}.ok{background:#1f4a35;color:#bdf2d4}.bad{background:#5a2a1f;color:#ffd0c4}
+.hint{color:var(--mut);font-size:12.5px;margin:10px 0 0}
+footer{padding:7px 14px;background:var(--pn);border-top:1px solid var(--ln);color:var(--mut);font-size:13px}
+#busy{position:fixed;inset:0;background:#000a;display:none;place-items:center;z-index:9}#busy div{background:var(--pn);border:1px solid var(--ln);border-radius:12px;padding:16px 22px;min-width:280px}
+#bar{height:6px;background:var(--ln);border-radius:3px;margin-top:10px;overflow:hidden}#bar i{display:block;height:100%;width:0;background:var(--acc)}
+
+.box{margin-bottom:16px}
+.sws{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+.swb{width:34px;height:34px;min-height:34px;padding:0;border-radius:8px;background:var(--c);border:2px solid var(--ln);cursor:pointer;position:relative}
+.swb.on{border-color:#fff;box-shadow:0 0 0 2px var(--acc)}
+.swb.pick{background:conic-gradient(red,yellow,lime,cyan,blue,magenta,red);overflow:hidden;display:block}
+.swb.pick input{opacity:0;position:absolute;inset:0;width:100%;height:100%;cursor:pointer}
+.frow{display:grid;grid-template-columns:76px 1fr auto;gap:8px;align-items:center;margin-bottom:8px;color:var(--mut)}
+.frow input[type=text]{font:14px/1 ui-monospace,monospace;background:var(--pn2);color:var(--ink);border:1px solid var(--ln);border-radius:6px;padding:7px 8px;grid-column:span 2}
+.frow input[type=range]{accent-color:var(--acc)}
+.frow output{width:28px;text-align:right;font-variant-numeric:tabular-nums}
+.chk2{display:flex;gap:8px;align-items:center;margin:4px 0 0;color:var(--ink)}.chk2 input{accent-color:var(--acc);width:16px;height:16px}
+.wide{width:100%;justify-content:center;margin-top:6px}
+.pri2{border-color:var(--acc);color:var(--acc)}
+#eyed.on{background:#3a3722;border-color:var(--acc)}
+.lrow{display:grid;grid-template-columns:22px 1fr auto;gap:6px;align-items:center;padding:4px 6px;border-radius:6px;font-size:13px}
+.lrow:hover{background:var(--pn2)}
+.lrow .n{cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lrow.grp .n{color:var(--mut);font-weight:600;cursor:default}
+.lrow.sel{background:#3a3722}
+.lrow input{accent-color:var(--acc);margin:0}
+.lrow.dim .n{opacity:.5}
+.cl{color:var(--mut);margin-right:3px}
+#solo{display:flex;gap:8px;align-items:center;justify-content:space-between;background:#3a3722;border-radius:8px;padding:6px 8px;margin-bottom:8px;font-size:13px}
+#solo button{min-height:30px;padding:4px 10px}
+#stage.eyedrop canvas{cursor:crosshair}
+@media(max-width:760px){main{grid-template-columns:1fr;grid-template-rows:1fr 220px}aside{border-left:0;border-top:1px solid var(--ln)}}
+</style>
+</head>
+<body>
+<header>
+  <h1><i>Magenta</i> Patch</h1>
+  <label class="btn pri" id="openl">Open PSD<input id="file" type="file" accept=".psd" hidden></label>
+  <div class="seg" id="ba" hidden><button data-v="before">Before</button><button data-v="after" class="on">After</button></div>
+  <div class="sp"></div>
+  <button id="dl" class="pri" disabled>Download patched PSD</button>
+</header>
+<main>
+  <div id="stage">
+    <canvas id="cv"></canvas>
+    <div id="intro"><div>
+      <h2>You cut the parts, this tool patches behind them</h2>
+      <ol>
+        <li>Cut your parts as usual in Clip Studio Paint, Photoshop or any app that saves PSD.</li>
+        <li>On each part layer that has a hidden area, paint over that hidden area with one marker colour, by default <span class="sw"></span><code>#FF00FF</code> (R255 G0 B255). Any brush, 100% opacity, directly on that layer. If your art uses that colour, pick another marker colour on the right first.</li>
+        <li>Save as an 8-bit RGB PSD.</li>
+        <li>Open it here. Every marked area is filled right away with colours from that same layer. Want a specific colour in a big area? Paint a small dot of it inside the mark and turn on <b>Use colour dots</b>.</li>
+        <li>Check the result, then click <b>Download patched PSD</b>.</li>
+      </ol>
+      <div class="drop" id="drop">or drop a PSD file here</div>
+      <p class="hint">Everything runs in your browser. Your file is not uploaded anywhere.</p>
+    </div></div>
+  </div>
+  <aside id="side">
+    <section class="box">
+      <h3>Patch colour</h3>
+      <div class="sws" id="sws">
+        <button class="swb" data-c="#ff00ff" style="--c:#ff00ff" title="#FF00FF"></button>
+        <button class="swb" data-c="#00ffff" style="--c:#00ffff" title="#00FFFF"></button>
+        <button class="swb" data-c="#ffff00" style="--c:#ffff00" title="#FFFF00"></button>
+        <button class="swb" data-c="#00ff00" style="--c:#00ff00" title="#00FF00"></button>
+        <button class="swb" data-c="#0000ff" style="--c:#0000ff" title="#0000FF"></button>
+        <label class="swb pick" title="Any colour"><input id="col" type="color" value="#ff00ff"></label>
+      </div>
+      <div class="frow"><label for="hex">Hex</label><input id="hex" type="text" value="#FF00FF" maxlength="7" spellcheck="false"></div>
+      <div class="frow"><label for="tol">Tolerance</label><input id="tol" type="range" min="4" max="120" value="40"><output id="tolv">40</output></div>
+      <div class="frow"><label for="fmode">Fill style</label><select id="fmode" style="grid-column:span 2;font:inherit;background:var(--pn2);color:var(--ink);border:1px solid var(--ln);border-radius:6px;padding:6px"><option value="blend">Blend with surrounding colours</option><option value="main">One main colour</option></select></div>
+      <label class="chk2"><input id="dots" type="checkbox"> Use colour dots inside marked areas</label>
+      <p class="hint" style="margin:2px 0 8px 24px">Paint a small dot of the colour you want in the middle of a marked area (not the marker colour). The patch takes that colour there and blends it out to the edges. Works for fully hidden parts too, like teeth.</p>
+      <button id="eyed" class="wide" disabled>Pick the colour from the preview</button>
+      <button id="rerun" class="wide pri2" disabled>Patch again with this colour</button>
+      <p class="hint" style="margin-top:6px">Use a colour that does not appear anywhere in your art. Pink hair? Mark with cyan or yellow instead.</p>
+    </section>
+    <section class="box">
+      <h3 id="lh">Layers</h3>
+      <div id="solo" hidden></div>
+      <div id="list"><p class="hint">Open a PSD to see its layers.</p></div>
+      <p class="hint">Eye: show or hide in the preview. Click a name to view that layer on its own. Nothing here changes the downloaded file.</p>
+    </section>
+  </aside>
+</main>
+<footer id="status">No file yet.</footer>
+<div id="busy"><div><b id="busyt">Working…</b><div id="bar"><i></i></div></div></div>
+<script>/*CORE*/</script>
+<script>/*APP*/</script>
+</body>
+</html>
