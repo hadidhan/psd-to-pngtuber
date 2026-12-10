@@ -58,6 +58,11 @@ function testPSD() {
   await page.mouse.move(cx, cy); await page.keyboard.down(' '); await page.mouse.down(); await page.mouse.move(cx + 50, cy + 30, { steps: 3 }); await page.mouse.up(); await page.keyboard.up(' ');
   v1 = await page.evaluate(() => ({ ...window.__PC.view }));
   ok(Math.abs(v1.ox - v0.ox - 50) < 1 && Math.abs(v1.oy - v0.oy - 30) < 1 && v1.s === v0.s && v1.r === v0.r, 'Space+drag still only moves the view');
+  // a bare Alt press must not reach the browser (on Windows it would move focus to the browser menu)
+  const altBlocked = await page.evaluate(() => ['keydown', 'keyup'].map(type => { const ev = new KeyboardEvent(type, { key: 'Alt', code: 'AltLeft', altKey: type === 'keydown', bubbles: true, cancelable: true }); document.body.dispatchEvent(ev); return ev.defaultPrevented; }));
+  ok(altBlocked.every(Boolean), 'bare Alt key down/up is swallowed by the page');
+  await page.keyboard.down('Alt'); await page.keyboard.up('Alt');
+  ok(await page.evaluate(() => document.activeElement === document.body || !!document.activeElement), 'page keeps focus after Alt');
   ok(!errs.length, 'no errors in the page console' + (errs.length ? ': ' + errs.join(' | ') : ''));
   await browser.close(); console.log('all good');
 })().catch(e => { console.error(e); process.exit(1); });

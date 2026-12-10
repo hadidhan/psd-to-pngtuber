@@ -1599,6 +1599,9 @@ $('zin').onclick = () => { const [x, y] = centre(); zoomAt(view.s * 1.25, x, y);
 $('zout').onclick = () => { const [x, y] = centre(); zoomAt(view.s / 1.25, x, y); };
 $('zfit').onclick = fit; $('zrot').onclick = resetRot; $('z100').onclick = () => { const [x, y] = centre(); zoomAt(1, x, y); };
 const KEYS = { h: 'hand', l: 'lasso', p: 'poly', m: 'rect', s: 'selpen', b: 'brush', e: 'eraser' };
+// Alt is a tool modifier here (subtract, zoom out). On Windows, pressing and releasing Alt alone makes the browser
+// jump to its own menu, so the next keys go there. Swallow the bare Alt key on this page.
+['keydown', 'keyup'].forEach(type => window.addEventListener(type, e => { if (e.key === 'Alt' || e.key === 'AltGraph') e.preventDefault(); }, true));
 document.addEventListener('keydown', e => {
   const t = e.target; if ((t.tagName === 'INPUT' && !['range', 'checkbox', 'color', 'button'].includes(t.type)) || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA' || $('dsize').open) return;
   const k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
