@@ -18,7 +18,7 @@ Both are single self-contained HTML pages built from `src/` files. Never edit an
 
 - Root tool: `python3 build.py` (sources in `src/`, tests in `tests/`).
 - Magenta Patch: `python3 magenta-patch/build.py`, test with `node magenta-patch/tests/fill_test.js`.
-- Part Cutter: `python3 part-cutter/build.py` (also pulls in `magenta-patch/src/core.js`, so rebuild it after changing core), test with `node part-cutter/tests/cut_test.js` and `node part-cutter/tests/keys_test.js` (Playwright, headless Chromium).
+- Part Cutter: `python3 part-cutter/build.py` (also pulls in `magenta-patch/src/core.js`, so rebuild it after changing core), test with `node part-cutter/tests/cut_test.js`, `keys_test.js` and `autocut_test.js` (Playwright, headless Chromium).
 
 ## Magenta Patch
 Workflow: Hadi cuts parts manually in CSP, paints the area hidden behind other parts with a marker colour on each part layer, saves a PSD, opens it in the page, checks Before/After, and downloads the patched PSD. Everything runs in the browser; nothing is uploaded.
@@ -42,7 +42,7 @@ History, so it is not retried: automatic cutting (seeded watershed with Claude p
 Possible next steps if he asks: per-layer re-patch with a different fill style; a brush to fix a patch inside the page; outline continuation along the hidden silhouette.
 
 ## Part Cutter
-His idea after Magenta Patch: a CSP-like page that only does cutting, so the marker is placed automatically. Flow: open PSD or PNG, merge layers that belong to one part, select a part, Cut (selected pixels go to a new layer just above; the hole in the original layer is painted with the marker colour via `source-atop`, alpha kept), repeat, then Patch (same `Core.autofill` as Magenta Patch) and download the PSD. Pastel UI (dark by default, light toggle), few controls, English. Layout he asked for: tool options in the top bar with a ⋯ popover (stabilizer, From layer, select all/deselect/invert, Apple Pencil only); marker colours under the tool strip on the left; right side Patch, then Cut with two tabs (Cut / Mark under parts), then Layers.
+His idea after Magenta Patch: a CSP-like page that only does cutting, so the marker is placed automatically. Flow: open PSD or PNG, merge layers that belong to one part, select a part, Cut (selected pixels go to a new layer just above; the hole in the original layer is painted with the marker colour via `source-atop`, alpha kept), repeat, then Patch (same `Core.autofill` as Magenta Patch) and download the PSD. Enter in the name box cuts. Option "Patch the layer below after each cut" (`T.autoPatch`, saved) runs `patchLayer(L)` on the source layer inside the same `edit()` as the cut, so one undo reverts both. Pastel UI (dark by default, light toggle), few controls, English. Layout he asked for: tool options in the top bar with a ⋯ popover (stabilizer, From layer, select all/deselect/invert, Apple Pencil only); marker colours under the tool strip on the left; right side Patch, then Cut with two tabs (Cut / Mark under parts), then Layers.
 
 Files: `src/app.js` (everything), `src/shell.html`. Core is shared from `magenta-patch/src/core.js`.
 

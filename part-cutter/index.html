@@ -198,8 +198,9 @@ dialog h3{margin:0 0 12px;font-size:16px}
     <section class="panel" id="cutbox">
       <div class="tabs" id="ctabs"><button data-tab="cut" class="on">✂ Cut</button><button data-tab="mark" title="For parts already cut in your art app">Mark under parts</button></div>
       <div id="tab-cut">
-        <input id="pname" type="text" placeholder="Name for the new layer (optional)" style="width:100%" spellcheck="false">
-        <button id="cut" class="b-pink wide" disabled title="Moves the selection to a new layer above and marks the hole (Ctrl+X)">✂ Cut selection to a new layer</button>
+        <input id="pname" type="text" placeholder="Name for the new layer, Enter to cut" style="width:100%" spellcheck="false">
+        <button id="cut" class="b-pink wide" disabled title="Moves the selection to a new layer above and marks the hole (Ctrl+X, or Enter in the name box)">✂ Cut selection to a new layer</button>
+        <label class="chk" title="Off: cuts only mark the hole, and you patch everything at the end. On: the layer below is patched right after each cut."><input id="autop" type="checkbox"> Patch the layer below after each cut</label>
       </div>
       <div id="tab-mark" hidden>
         <button id="markb" class="wide" style="margin-top:0" disabled title="Uses the pixels of the selected part layer(s) and paints the marker on the next layer below each one">Mark the layer below this part</button>
@@ -791,10 +792,10 @@ let dlNs = null;
 (async () => { if (window.claude && claude.use) { try { dlNs = await claude.use('downloads'); } catch (e) { dlNs = null; } } })();
 
 // ---------- settings (remembered) ----------
-const T = { tool: 'lasso', mode: 'new', stab: 4, penOnly: false, size: { selpen: 40, brush: 24, eraser: 40 }, color: [255, 0, 255], tol: 40, fill: 'blend', dots: false };
-try { const s = JSON.parse(localStorage.getItem('pc-set') || 'null'); if (s) { if (s.stab >= 0) T.stab = s.stab; if (s.size) Object.assign(T.size, s.size); if (s.fill) T.fill = s.fill; T.penOnly = !!s.penOnly; } } catch (e) {}
+const T = { tool: 'lasso', mode: 'new', stab: 4, penOnly: false, size: { selpen: 40, brush: 24, eraser: 40 }, color: [255, 0, 255], tol: 40, fill: 'blend', dots: false, autoPatch: false };
+try { const s = JSON.parse(localStorage.getItem('pc-set') || 'null'); if (s) { if (s.stab >= 0) T.stab = s.stab; if (s.size) Object.assign(T.size, s.size); if (s.fill) T.fill = s.fill; T.penOnly = !!s.penOnly; T.autoPatch = !!s.autoPatch; } } catch (e) {}
 try { const s = JSON.parse(localStorage.getItem('mp-colour') || 'null'); if (s && s.c && s.c.length === 3) { T.color = s.c; T.tol = s.t || 40; } } catch (e) {}
-const saveSet = () => { try { localStorage.setItem('pc-set', JSON.stringify({ stab: T.stab, size: T.size, fill: T.fill, penOnly: T.penOnly })); localStorage.setItem('mp-colour', JSON.stringify({ c: T.color, t: T.tol })); } catch (e) {} };
+const saveSet = () => { try { localStorage.setItem('pc-set', JSON.stringify({ stab: T.stab, size: T.size, fill: T.fill, penOnly: T.penOnly, autoPatch: T.autoPatch })); localStorage.setItem('mp-colour', JSON.stringify({ c: T.color, t: T.tol })); } catch (e) {} };
 
 // ---------- document: a tree of layers and folders, top -> bottom ----------
 let D = null, act = null, picked = new Set(), nid = 0;
@@ -1278,7 +1279,7 @@ function markBelow() {
     : 'Nothing to mark: the layer below does not overlap ' + miss.join(', ') + '.');
 }
 function partName(L) { const names = new Set(layers().map(l => l.name)); let k = 1, n = L.name + ' part'; while (names.has(n)) n = L.name + ' part ' + (++k); return n; }
-function cut() {
+async function cut() {
   if (!D) return; const L = activeLayer(false); if (!L) return;
   if (!L.c) return status('"' + L.name + '" is empty.');
   if (!D.sel.length) return status('Select a part first (Lasso, Polygon, Rectangle or Selection pen).');
@@ -1287,17 +1288,23 @@ function cut() {
   const P = cpu(r.w, r.h), pg = g2(P); pg.drawImage(L.c, r.x - L.x, r.y - L.y, r.w, r.h, 0, 0, r.w, r.h); pg.globalCompositeOperation = 'destination-in'; pg.drawImage(m, 0, 0); pg.globalCompositeOperation = 'source-over';
   const bb = alphaBox(P); if (!bb) return status('Nothing of "' + L.name + '" is inside the selection. Is the right layer active?');
   const part = cpu(bb.w, bb.h); g2(part).drawImage(P, -bb.x, -bb.y);
-  const name = $('pname').value.trim() || partName(L);
-  edit('Cut', pix => {
+  const name = $('pname').value.trim() || partName(L), auto = T.autoPatch;
+  let res = null;
+  if (auto) { showBusy('Cutting "' + name + '" and patching "' + L.name + '"…'); await tick(); }
+  edit(auto ? 'Cut + patch' : 'Cut', pix => {
     grab(pix, L, r);
     const mc = cpu(r.w, r.h), mg = g2(mc); mg.fillStyle = hex(T.color); mg.fillRect(0, 0, r.w, r.h); mg.globalCompositeOperation = 'destination-in'; mg.drawImage(m, 0, 0);
     const lg = g2(L.c); lg.globalCompositeOperation = 'source-atop'; lg.drawImage(mc, r.x - L.x, r.y - L.y); lg.globalCompositeOperation = 'source-over'; touchC(L.c);
     const N = newLayer(name, part, r.x + bb.x, r.y + bb.y, { opacity: L.opacity, blend: L.blend, clip: L.clip });
     const w = where(L); w.arr.splice(w.i, 0, N);
     D.sel = [];
+    if (auto) { try { res = patchLayer(L, pix); } catch (e) { console.error(e); res = 'err'; } }
   });
+  if (auto) hideBusy();
   $('pname').value = '';
-  status(`Cut "${name}" from "${L.name}". The hole in "${L.name}" is marked ${hex(T.color)}. Select the next part, or click Patch marked areas when done.`);
+  if (!auto) status(`Cut "${name}" from "${L.name}". The hole in "${L.name}" is marked ${hex(T.color)}. Select the next part, or click Patch marked areas when done.`);
+  else if (res === 'ok') status(`Cut "${name}" and patched the hole in "${L.name}". One Ctrl+Z undoes both. Select the next part.`);
+  else status(`Cut "${name}" from "${L.name}", but the hole could not be patched (nothing left on "${L.name}" to take colour from), so it stays marked ${hex(T.color)}.`);
 }
 
 // ---------- merge / organise ----------
@@ -1431,6 +1438,8 @@ $('hex').addEventListener('change', e => { const c = parseHex(e.target.value); i
 $('tol').addEventListener('input', e => { T.tol = +e.target.value; $('tolv').textContent = T.tol; saveSet(); });
 $('fmode').value = T.fill; $('fmode').addEventListener('change', e => { T.fill = e.target.value; saveSet(); });
 $('dots').addEventListener('change', e => { T.dots = e.target.checked; });
+$('autop').checked = T.autoPatch; $('autop').addEventListener('change', e => { T.autoPatch = e.target.checked; saveSet(); status(T.autoPatch ? 'Each cut now patches the layer it was cut from right away.' : 'Cuts only mark the hole; click Patch marked areas when all parts are cut.'); });
+$('pname').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); cut(); } else if (e.key === 'Escape') e.target.blur(); });
 $('eyed').onclick = () => { picking = !picking; $('eyed').classList.toggle('on', picking); stageCls(); if (picking) status('Click on the canvas to take the marker colour from there.'); };
 function pickColour(p) {
   const c = cpu(1, 1); renderNodes(g2(c), D.root, { s: 1, ox: Math.floor(p.x), oy: Math.floor(p.y), mode: 'full', vis: visN });
@@ -1445,6 +1454,17 @@ function showBusy(t) { $('busyt').textContent = t; $('busy').style.display = 'gr
 function hideBusy() { $('busy').style.display = 'none'; }
 function bar(p) { $('bar').firstChild.style.width = Math.round(p * 100) + '%'; }
 const lastPatch = () => H.i > 0 && H.list[H.i - 1].kind === 'patch' ? 'after' : H.i < H.list.length && H.list[H.i].kind === 'patch' ? 'before' : null;
+// patch the marked areas of one layer in place; pix (optional) records the layer for undo first
+function patchLayer(L, pix) {
+  const w = L.c.width, h = L.c.height, n = w * h, id = g2(L.c).getImageData(0, 0, w, h), d = id.data, fill = new Uint8Array(n), src = new Uint8Array(n); let m = 0;
+  const [R, G, B] = T.color, t2 = T.tol * T.tol * 3;
+  for (let k = 0, j = 0; k < n; k++, j += 4) { const a = d[j + 3]; if (!a) continue; const dr = d[j] - R, dg = d[j + 1] - G, db = d[j + 2] - B; if (dr * dr + dg * dg + db * db <= t2) { fill[k] = 1; m++; } else if (a > 127) src[k] = 1; }
+  if (m < 16) return null; // ignore a few stray pixels that happen to match
+  const r = C.autofill(d, src, fill, w, h, { clean: 2, mode: T.fill === 'blend' ? 'blend' : null, dots: T.dots });
+  if (!r.ok) { L.state = 'bad'; return 'bad'; }
+  if (pix) pix.push({ c: L.c, x: 0, y: 0, before: id });
+  g2(L.c).putImageData(new ImageData(new Uint8ClampedArray(r.rgba.buffer, r.rgba.byteOffset, n * 4), w, h), 0, 0); touchC(L.c); L.state = 'ok'; return 'ok';
+}
 async function patch() {
   if (!D) return; cancelTool();
   if (lastPatch() === 'after') undo(); // patch again with the current settings
