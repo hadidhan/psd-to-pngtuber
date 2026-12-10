@@ -71,7 +71,7 @@ function fixAct() {
   if (!act || !all.includes(act)) act = layers()[0] || all[0] || null;
   if (act && !picked.size) picked.add(act);
 }
-function changed() { D.ver++; compDirty = true; list(); ui(); requestDraw(); }
+function changed() { D.ver++; compDirty = true; list(); ui(); requestDraw(); keepLater(); }
 function selChanged() { ui(); requestDraw('sel'); requestDraw('tool'); }
 
 // ---------- rendering ----------
@@ -304,6 +304,19 @@ $('amedgepx').addEventListener('change', e => { T.amEdgePx = Math.max(0, Math.mi
     b.addEventListener('click', e => { e.preventDefault(); if (cur === b && e.pointerType !== 'mouse' && e.detail) hide(); else show(b, p); });
   }
   addEventListener('pointerdown', e => { if (cur && !e.target.closest('.qhelp')) hide(); }, true);
+  // iPad has no hover: a long press (about half a second) on any button or control with a name shows that name,
+  // and the press does not count as a click
+  let lp = null, swallow = false;
+  const showTitle = el => { const t = el.getAttribute('title') || el.getAttribute('aria-label'); if (!t) return; const p = document.createElement('p'); p.textContent = t; show(el, p); cur = el; };
+  addEventListener('pointerdown', e => {
+    if (e.pointerType === 'mouse') return; const el = e.target.closest('button[title],select[title],label[title],input[title],[data-tip]'); if (!el || el.closest('#stage')) return;
+    const x0 = e.clientX, y0 = e.clientY; clearTimeout(lp && lp.t);
+    lp = { el, x0, y0, t: setTimeout(() => { swallow = true; showTitle(el); }, 480) };
+  }, true);
+  addEventListener('pointermove', e => { if (lp && Math.hypot(e.clientX - lp.x0, e.clientY - lp.y0) > 10) { clearTimeout(lp.t); lp = null; } }, true);
+  const endLp = () => { if (lp) clearTimeout(lp.t); lp = null; if (swallow) setTimeout(() => { swallow = false; hide(); }, 1600); };
+  addEventListener('pointerup', endLp, true); addEventListener('pointercancel', endLp, true);
+  addEventListener('click', e => { if (swallow) { e.preventDefault(); e.stopPropagation(); } }, true);
   addEventListener('scroll', hide, true); addEventListener('keydown', e => { if (e.key === 'Escape') hide(); });
 })();
 $('stab').addEventListener('input', e => { T.stab = +e.target.value; $('stabv').textContent = e.target.value; saveSet(); });
@@ -421,18 +434,26 @@ function activeLayer(forPaint) {
   return act;
 }
 // two fingers on a touch screen (iPad): move, zoom and rotate the view; a stroke in progress is dropped
-const touches = new Map(); let pinch = null;
+const touches = new Map(); let pinch = null, tap = null, pinch0 = null;
 const two = () => { const [a, b] = [...touches.values()], r = cv.getBoundingClientRect(); return { mx: (a.x + b.x) / 2 - r.left, my: (a.y + b.y) / 2 - r.top, d: Math.hypot(a.x - b.x, a.y - b.y) || 1, ang: Math.atan2(b.y - a.y, b.x - a.x) }; };
-function pinchStart() { const t = two(); pinch = { ...t, s0: view.s, r0: view.r, doc: toDoc(t.mx, t.my) }; I = null; if (poly && poly.pts.length <= 1) poly = null; requestDraw('tool'); }
+function pinchStart() { const t = two(); pinch0 = { s: view.s, r: view.r, ox: view.ox, oy: view.oy }; pinch = { ...t, s0: view.s, r0: view.r, doc: toDoc(t.mx, t.my) }; I = null; if (poly && poly.pts.length <= 1) poly = null; requestDraw('tool'); }
 function pinchMove() {
   const t = two(), P = pinch; view.s = clamp(P.s0 * t.d / P.d, 0.01, 32);
   let r = P.r0 + t.ang - P.ang; r = Math.atan2(Math.sin(r), Math.cos(r)); const q = Math.round(r / (Math.PI / 2)) * Math.PI / 2; if (Math.abs(r - q) < 0.07) r = q; // snaps to straight angles
   view.r = r; setO(P.doc, t.mx, t.my); zl(); requestDraw();
 }
 cv.addEventListener('pointerdown', e => { if (e.pointerType === 'touch' && I && I.kind === 'stroke' && I.ptype === 'pen') { e.stopImmediatePropagation(); return; }
-  if (e.pointerType === 'touch') { touches.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (touches.size === 2) { pinchStart(); e.stopImmediatePropagation(); } } }, true);
-cv.addEventListener('pointermove', e => { if (touches.has(e.pointerId)) { touches.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (pinch) { if (touches.size >= 2) pinchMove(); e.stopImmediatePropagation(); } } }, true);
-const touchEnd = e => { if (!touches.has(e.pointerId)) return; touches.delete(e.pointerId); if (pinch) { e.stopImmediatePropagation(); if (touches.size < 2) pinch = null; if (!touches.size) I = null; } };
+  if (e.pointerType === 'touch') { touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    // quick taps with several fingers (like Procreate / Clip Studio on iPad): 2 fingers = undo, 3 fingers = redo
+    if (touches.size === 1) { tap = { t0: performance.now(), max: 1, st: new Map(), moved: false }; pinch0 = null; } if (tap) { tap.max = Math.max(tap.max, touches.size); tap.st.set(e.pointerId, { x: e.clientX, y: e.clientY }); }
+    if (touches.size === 2) { pinchStart(); e.stopImmediatePropagation(); } } }, true);
+cv.addEventListener('pointermove', e => { if (touches.has(e.pointerId)) { touches.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (tap) { const p0 = tap.st.get(e.pointerId); if (p0 && Math.hypot(e.clientX - p0.x, e.clientY - p0.y) > 12) tap.moved = true; } if (pinch) { if (touches.size >= 2) pinchMove(); e.stopImmediatePropagation(); } } }, true);
+const touchEnd = e => { if (!touches.has(e.pointerId)) return; touches.delete(e.pointerId);
+  if (pinch) { e.stopImmediatePropagation(); if (touches.size < 2) pinch = null; if (!touches.size) I = null; }
+  if (!touches.size && tap) { const t = tap; tap = null;
+    if (e.type === 'pointerup' && !t.moved && (t.max === 2 || t.max === 3) && performance.now() - t.t0 < 400) {
+      if (pinch0) { Object.assign(view, pinch0); requestDraw(); } // a tap is not a zoom: put the view back exactly
+      e.stopImmediatePropagation(); I = null; if (t.max === 2) { undo(); status('Undo (two-finger tap).'); } else { redo(); status('Redo (three-finger tap).'); } } } };
 cv.addEventListener('pointerup', touchEnd, true); cv.addEventListener('pointercancel', touchEnd, true);
 cv.addEventListener('pointerdown', e => {
   if (!D || pinch) return; const p = pt(e); hover = p;
@@ -688,81 +709,112 @@ async function autoMarks() {
   if (!D) return; cancelTool();
   const M = findMarks();
   if (!M) return status('Make a folder named MARKS first (or use + Part): one layer per part, painted over the whole part (the hidden bit too). Layer name = part name, top layer = front.');
-  const parts = leavesOf(M);
-  if (!parts.length) return status('The MARKS folder has no visible layers with paint on them.');
+  const allParts = leavesOf(M);
+  if (!allParts.length) return status('The MARKS folder has no visible layers with paint on them.');
   const S = findFolder(isShadow), shadows = leavesOf(S), paper = findPaper([M, S].filter(Boolean));
-  const nM = parts.length, notM = n => n !== M && n !== S && n !== paper && visN(n), exact = T.amEdge === 'exact';
-  const W = D.w, H = D.h, N = W * H, docR = { x: 0, y: 0, w: W, h: H };
-  showBusy('Reading the art and ' + nM + ' marks…'); await tick();
+  const exact = T.amEdge === 'exact', W = D.w, H = D.h, N = W * H, docR = { x: 0, y: 0, w: W, h: H };
+  const base = n => n !== M && n !== S && n !== paper && visN(n);
+  // A folder inside MARKS named like a layer (or folder) of the art holds the marks for that layer only: those marks
+  // cut and patch just that layer, without merging it with the rest (e.g. a separate "Mask" layer over the character).
+  const key = t => t.trim().toLowerCase(), byName = new Map(), order = new Map(); let pos = 0;
+  const rec = arr => { for (const n of arr) { if (n === M || n === S) continue; order.set(n, pos++); const k = key(n.name); if (!byName.has(k)) byName.set(k, []); byName.get(k).push(n); if (n.kids) rec(n.kids); } }; rec(D.root);
+  const groups = [], targeted = new Set();
+  for (const sub of M.kids) { if (!sub.kids || sub.hidden) continue; const t = byName.get(key(sub.name)); if (!t) continue; const ps = leavesOf(sub); if (!ps.length) continue; groups.push({ name: t[0].name, targets: t, parts: ps }); t.forEach(x => targeted.add(x)); }
+  const inSet = (n, set) => { for (let p = n; p; p = folderOf(p)) if (set.has(p)) return true; return false; };
+  const grouped = new Set(groups.flatMap(g => g.parts)), restParts = allParts.filter(p => !grouped.has(p));
+  const total = allParts.length;
+  showBusy('Reading the art and ' + total + ' marks…'); await tick();
+  // one group of marks cut from one piece of art (notM says which layers are that art)
+  const cutGroup = async (parts, notM, shadows, gname, P0, P1) => {
+    const nM = parts.length;
+      // 1. the art (every visible layer except marks and a flat background), at full size
+      const ac = cpu(W, H), ag = g2(ac); renderNodes(ag, D.root, { s: 1, ox: 0, oy: 0, mode: 'full', vis: notM });
+      const art = ag.getImageData(0, 0, W, H).data;
+      let any = false; for (let k = 3; k < art.length; k += 4) if (art[k] > 20) { any = true; break; }
+      if (!any) return null;
+      const cropArt = r => { const o = new Uint8ClampedArray(r.w * r.h * 4); for (let y = 0; y < r.h; y++) o.set(art.subarray(((r.y + y) * W + r.x) * 4, ((r.y + y) * W + r.x + r.w) * 4), y * r.w * 4); return o; };
+      const maskCrop = (Ls, r) => { const mc = cpu(r.w, r.h), mg = g2(mc); for (const L of Ls) mg.drawImage(L.c, L.x - r.x, L.y - r.y); const d = mg.getImageData(0, 0, r.w, r.h).data, m = new Uint8Array(r.w * r.h); for (let k = 0; k < m.length; k++) m[k] = d[k * 4 + 3] > 64 ? 1 : 0; return m; };
+      // sizes scale with the canvas (tuned on his 3800 x 5000 models)
+      const big = Math.max(W, H), lineW = Math.max(2, Math.round(big * 0.0016)), reach = Math.max(4, Math.round(big * (T.amReach ?? 0.6) / 100));
+      const shrink = Math.max(0, T.amShrink ?? 3), edgePx = Math.max(0, T.amEdgePx ?? 1);
+      // 2. each part's shape, front to back; a pixel of art belongs to the frontmost part whose shape covers it
+      const lab = new Int16Array(N).fill(-1), shapes = [];
+      for (let i = 0; i < nM; i++) {
+        $('busyt').textContent = `${gname}${exact ? 'Reading' : 'Snapping'} "${parts[i].name}" to the lines (${i + 1}/${nM})…`; bar(P0 + (P1 - P0) * (0.05 + 0.4 * i / nM)); await tick();
+        const r = inter(roundR({ x: parts[i].x - reach - 4, y: parts[i].y - reach - 4, w: parts[i].c.width + 2 * reach + 8, h: parts[i].c.height + 2 * reach + 8 }), docR);
+        if (!r) { shapes[i] = null; continue; }
+        const m = maskCrop([parts[i]], r); let Sh = exact ? AutoMarks.shrinkMark(m, r.w, r.h, shrink) : m;
+        if (!exact) { const a = cropArt(r); Sh = AutoMarks.snapShape(a, m, AutoMarks.barriers(a, r.w, r.h, lineW), r.w, r.h, { reach, shrink, edge: edgePx, lineW }); }
+        shapes[i] = { r, S: Sh };
+        for (let y = 0; y < r.h; y++) for (let x = 0; x < r.w; x++) { if (!Sh[y * r.w + x]) continue; const g = (r.y + y) * W + r.x + x; if (lab[g] < 0 && art[g * 4 + 3] > 20) lab[g] = i; }
+      }
+      // 3. art left between shapes (where a mark was shrunk on both sides) goes to the nearest part; far away it is "unmarked"
+      { const REST = nM; let q = [];
+        for (let g = 0; g < N; g++) if (lab[g] < 0 && art[g * 4 + 3] > 20) { const x = g % W; if ((x > 0 && lab[g - 1] >= 0) || (x < W - 1 && lab[g + 1] >= 0) || (g >= W && lab[g - W] >= 0) || (g < N - W && lab[g + W] >= 0)) q.push(g); }
+        for (let step = 0; step < shrink * 2 + lineW + 2 && q.length; step++) { const upd = [];
+          for (const g of q) { if (lab[g] >= 0) continue; const x = g % W; let best = -1; for (const p of [g - W, g + W, x > 0 ? g - 1 : -1, x < W - 1 ? g + 1 : -1]) if (p >= 0 && p < N && lab[p] >= 0 && lab[p] < REST && (best < 0 || lab[p] > best)) best = lab[p]; if (best >= 0) upd.push(g, best); }
+          const nxt = []; for (let j = 0; j < upd.length; j += 2) { const g = upd[j]; if (lab[g] >= 0) continue; lab[g] = upd[j + 1]; const x = g % W; for (const p of [g - W, g + W, x > 0 ? g - 1 : -1, x < W - 1 ? g + 1 : -1]) if (p >= 0 && p < N && lab[p] < 0 && art[p * 4 + 3] > 20) nxt.push(p); }
+          q = nxt; }
+        for (let g = 0; g < N; g++) if (lab[g] < 0 && art[g * 4 + 3] > 20) lab[g] = REST; }
+      const REST = nM;
+      if (window.__AMDBG) window.__AMDBG = { lab, w: W, h: H, s: 1, names: parts.map(p => p.name) }; // for tests
+      // a cast shadow lies on the part furthest back under it: only that part gets it patched away
+      const shadowOf = parts.map(() => []);
+      for (const L of shadows) { const r = inter(rectOf(L), docR); if (!r) continue; const m = maskCrop([L], r), cnt = new Int32Array(nM + 1); let tot = 0;
+        for (let y = 0; y < r.h; y++) for (let x = 0; x < r.w; x++) if (m[y * r.w + x]) { const l = lab[(r.y + y) * W + r.x + x]; if (l >= 0) { cnt[l]++; tot++; } }
+        for (let i = nM - 1; i >= 0; i--) if (cnt[i] >= tot * 0.05) { shadowOf[i].push(L); break; } }
+      // 4. each part: its own pixels, and its shape where parts in front cover it, patched
+      const out = [], bad = [], empty = [], mode = T.fill === 'main' ? null : T.fill; let nShadow = 0;
+      for (let i = 0; i < nM; i++) {
+        $('busyt').textContent = `${gname}Cutting and patching "${parts[i].name}" (${i + 1}/${nM})…`; bar(P0 + (P1 - P0) * (0.45 + 0.5 * i / nM)); await tick();
+        const sh0 = shapes[i]; if (!sh0) { empty.push(parts[i].name); continue; }
+        const r = sh0.r, labC = new Int16Array(r.w * r.h); let own = 0;
+        for (let y = 0; y < r.h; y++) for (let x = 0; x < r.w; x++) { const l = lab[(r.y + y) * W + r.x + x]; labC[y * r.w + x] = l; if (l === i) own++; }
+        // pixels of this part outside its crop cannot exist: a part only claims inside its own shape
+        if (!own) { empty.push(parts[i].name); }
+        const artC = cropArt(r), shd = shadowOf[i].length ? maskCrop(shadowOf[i], r) : null;
+        const res = AutoMarks.buildPart(artC, labC, sh0.S, r.w, r.h, i, { mode, shadow: shd, rest: REST, tight: Math.max(6, Math.round(big * 0.005)) });
+        if (!res.ok) { const [cr, cg, cb] = T.color; for (let k = 0; k < labC.length; k++) if (res.fill[k]) { res.rgba[k * 4] = cr; res.rgba[k * 4 + 1] = cg; res.rgba[k * 4 + 2] = cb; res.rgba[k * 4 + 3] = 255; } bad.push(parts[i].name); }
+        const c = cpu(r.w, r.h), g = g2(c); g.putImageData(new ImageData(res.rgba, r.w, r.h), 0, 0);
+        const bb = alphaBox(c); if (!bb) { if (own) empty.push(parts[i].name); continue; }
+        const pc = cpu(bb.w, bb.h); g2(pc).drawImage(c, -bb.x, -bb.y);
+        if (res.shadowPx) { const sc = cpu(r.w, r.h); g2(sc).putImageData(new ImageData(res.shadowPx, r.w, r.h), 0, 0); const sb = alphaBox(sc);
+          if (sb) { const sp = cpu(sb.w, sb.h); g2(sp).drawImage(sc, -sb.x, -sb.y); out.push(newLayer(parts[i].name + ' shadow', sp, r.x + sb.x, r.y + sb.y, { hidden: true })); nShadow++; } }
+        out.push(newLayer(parts[i].name, pc, r.x + bb.x, r.y + bb.y, { state: res.ok ? (res.hidden ? 'ok' : null) : 'bad' }));
+      }
+      // art nobody marked stays together on one layer
+      let rest = null; { let x0 = W, y0 = H, x1 = -1, y1 = -1; for (let g = 0; g < N; g++) if (lab[g] === REST) { const x = g % W, y = (g / W) | 0; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+        if (x1 >= 0) { const r = { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 }, d = cropArt(r); for (let y = 0; y < r.h; y++) for (let x = 0; x < r.w; x++) if (lab[(r.y + y) * W + r.x + x] !== REST) d[(y * r.w + x) * 4 + 3] = 0;
+          const c = cpu(r.w, r.h); g2(c).putImageData(new ImageData(d, r.w, r.h), 0, 0); rest = newLayer('Unmarked', c, r.x, r.y); } }
+      return { out, rest, bad, empty, nShadow };
+  };
   try {
-    // 1. the art (every visible layer except marks and a flat background), at full size
-    const ac = cpu(W, H), ag = g2(ac); renderNodes(ag, D.root, { s: 1, ox: 0, oy: 0, mode: 'full', vis: notM });
-    const art = ag.getImageData(0, 0, W, H).data;
-    let any = false; for (let k = 3; k < art.length; k += 4) if (art[k] > 20) { any = true; break; }
-    if (!any) { hideBusy(); return status('There is no visible art outside the MARKS folder to cut.'); }
-    const cropArt = r => { const o = new Uint8ClampedArray(r.w * r.h * 4); for (let y = 0; y < r.h; y++) o.set(art.subarray(((r.y + y) * W + r.x) * 4, ((r.y + y) * W + r.x + r.w) * 4), y * r.w * 4); return o; };
-    const maskCrop = (Ls, r) => { const mc = cpu(r.w, r.h), mg = g2(mc); for (const L of Ls) mg.drawImage(L.c, L.x - r.x, L.y - r.y); const d = mg.getImageData(0, 0, r.w, r.h).data, m = new Uint8Array(r.w * r.h); for (let k = 0; k < m.length; k++) m[k] = d[k * 4 + 3] > 64 ? 1 : 0; return m; };
-    // sizes scale with the canvas (tuned on his 3800 x 5000 models)
-    const big = Math.max(W, H), lineW = Math.max(2, Math.round(big * 0.0016)), reach = Math.max(4, Math.round(big * (T.amReach ?? 0.6) / 100));
-    const shrink = Math.max(0, T.amShrink ?? 3), edgePx = Math.max(0, T.amEdgePx ?? 1);
-    // 2. each part's shape, front to back; a pixel of art belongs to the frontmost part whose shape covers it
-    const lab = new Int16Array(N).fill(-1), shapes = [];
-    for (let i = 0; i < nM; i++) {
-      $('busyt').textContent = `${exact ? 'Reading' : 'Snapping'} "${parts[i].name}" to the lines (${i + 1}/${nM})…`; bar(0.03 + 0.4 * i / nM); await tick();
-      const r = inter(roundR({ x: parts[i].x - reach - 4, y: parts[i].y - reach - 4, w: parts[i].c.width + 2 * reach + 8, h: parts[i].c.height + 2 * reach + 8 }), docR);
-      if (!r) { shapes[i] = null; continue; }
-      const m = maskCrop([parts[i]], r); let Sh = exact ? AutoMarks.shrinkMark(m, r.w, r.h, shrink) : m;
-      if (!exact) { const a = cropArt(r); Sh = AutoMarks.snapShape(a, m, AutoMarks.barriers(a, r.w, r.h, lineW), r.w, r.h, { reach, shrink, edge: edgePx, lineW }); }
-      shapes[i] = { r, S: Sh };
-      for (let y = 0; y < r.h; y++) for (let x = 0; x < r.w; x++) { if (!Sh[y * r.w + x]) continue; const g = (r.y + y) * W + r.x + x; if (lab[g] < 0 && art[g * 4 + 3] > 20) lab[g] = i; }
+    const results = []; let done = 0;
+    const firstLeafPos = test => { let best = Infinity; const r2 = arr => { for (const n of arr) { if (n === M || n === S || n === paper || n.hidden) continue; if (n.kids) r2(n.kids); else if (test(n)) best = Math.min(best, order.get(n)); } }; r2(D.root); return best; };
+    if (restParts.length) {
+      const res = await cutGroup(restParts, n => base(n) && !targeted.has(n), shadows, groups.length ? 'Main art: ' : '', 0, restParts.length / total);
+      done += restParts.length; if (res) results.push({ name: 'Parts', pos: firstLeafPos(n => !inSet(n, targeted)), ...res });
     }
-    // 3. art left between shapes (where a mark was shrunk on both sides) goes to the nearest part; far away it is "unmarked"
-    { const REST = nM; let q = [];
-      for (let g = 0; g < N; g++) if (lab[g] < 0 && art[g * 4 + 3] > 20) { const x = g % W; if ((x > 0 && lab[g - 1] >= 0) || (x < W - 1 && lab[g + 1] >= 0) || (g >= W && lab[g - W] >= 0) || (g < N - W && lab[g + W] >= 0)) q.push(g); }
-      for (let step = 0; step < shrink * 2 + lineW + 2 && q.length; step++) { const upd = [];
-        for (const g of q) { if (lab[g] >= 0) continue; const x = g % W; let best = -1; for (const p of [g - W, g + W, x > 0 ? g - 1 : -1, x < W - 1 ? g + 1 : -1]) if (p >= 0 && p < N && lab[p] >= 0 && lab[p] < REST && (best < 0 || lab[p] > best)) best = lab[p]; if (best >= 0) upd.push(g, best); }
-        const nxt = []; for (let j = 0; j < upd.length; j += 2) { const g = upd[j]; if (lab[g] >= 0) continue; lab[g] = upd[j + 1]; const x = g % W; for (const p of [g - W, g + W, x > 0 ? g - 1 : -1, x < W - 1 ? g + 1 : -1]) if (p >= 0 && p < N && lab[p] < 0 && art[p * 4 + 3] > 20) nxt.push(p); }
-        q = nxt; }
-      for (let g = 0; g < N; g++) if (lab[g] < 0 && art[g * 4 + 3] > 20) lab[g] = REST; }
-    const REST = nM;
-    if (window.__AMDBG) window.__AMDBG = { lab, w: W, h: H, s: 1, names: parts.map(p => p.name) }; // for tests
-    // a cast shadow lies on the part furthest back under it: only that part gets it patched away
-    const shadowOf = parts.map(() => []);
-    for (const L of shadows) { const r = inter(rectOf(L), docR); if (!r) continue; const m = maskCrop([L], r), cnt = new Int32Array(nM + 1); let tot = 0;
-      for (let y = 0; y < r.h; y++) for (let x = 0; x < r.w; x++) if (m[y * r.w + x]) { const l = lab[(r.y + y) * W + r.x + x]; if (l >= 0) { cnt[l]++; tot++; } }
-      for (let i = nM - 1; i >= 0; i--) if (cnt[i] >= tot * 0.05) { shadowOf[i].push(L); break; } }
-    // 4. each part: its own pixels, and its shape where parts in front cover it, patched
-    const out = [], bad = [], empty = [], mode = T.fill === 'main' ? null : T.fill; let nShadow = 0;
-    for (let i = 0; i < nM; i++) {
-      $('busyt').textContent = `Cutting and patching "${parts[i].name}" (${i + 1}/${nM})…`; bar(0.45 + 0.5 * i / nM); await tick();
-      const sh0 = shapes[i]; if (!sh0) { empty.push(parts[i].name); continue; }
-      const r = sh0.r, labC = new Int16Array(r.w * r.h); let own = 0;
-      for (let y = 0; y < r.h; y++) for (let x = 0; x < r.w; x++) { const l = lab[(r.y + y) * W + r.x + x]; labC[y * r.w + x] = l; if (l === i) own++; }
-      // pixels of this part outside its crop cannot exist: a part only claims inside its own shape
-      if (!own) { empty.push(parts[i].name); }
-      const artC = cropArt(r), shd = shadowOf[i].length ? maskCrop(shadowOf[i], r) : null;
-      const res = AutoMarks.buildPart(artC, labC, sh0.S, r.w, r.h, i, { mode, shadow: shd, rest: REST, tight: Math.max(6, Math.round(big * 0.005)) });
-      if (!res.ok) { const [cr, cg, cb] = T.color; for (let k = 0; k < labC.length; k++) if (res.fill[k]) { res.rgba[k * 4] = cr; res.rgba[k * 4 + 1] = cg; res.rgba[k * 4 + 2] = cb; res.rgba[k * 4 + 3] = 255; } bad.push(parts[i].name); }
-      const c = cpu(r.w, r.h), g = g2(c); g.putImageData(new ImageData(res.rgba, r.w, r.h), 0, 0);
-      const bb = alphaBox(c); if (!bb) { if (own) empty.push(parts[i].name); continue; }
-      const pc = cpu(bb.w, bb.h); g2(pc).drawImage(c, -bb.x, -bb.y);
-      if (res.shadowPx) { const sc = cpu(r.w, r.h); g2(sc).putImageData(new ImageData(res.shadowPx, r.w, r.h), 0, 0); const sb = alphaBox(sc);
-        if (sb) { const sp = cpu(sb.w, sb.h); g2(sp).drawImage(sc, -sb.x, -sb.y); out.push(newLayer(parts[i].name + ' shadow', sp, r.x + sb.x, r.y + sb.y, { hidden: true })); nShadow++; } }
-      out.push(newLayer(parts[i].name, pc, r.x + bb.x, r.y + bb.y, { state: res.ok ? (res.hidden ? 'ok' : null) : 'bad' }));
+    for (const g of groups) {
+      const anc = new Set(); for (const t of g.targets) for (let p = folderOf(t); p; p = folderOf(p)) anc.add(p);
+      const tset = new Set(g.targets);
+      const res = await cutGroup(g.parts, n => base(n) && (anc.has(n) || inSet(n, tset)), [], g.name + ': ', done / total, (done + g.parts.length) / total);
+      done += g.parts.length; if (res) results.push({ name: g.name, pos: Math.min(...g.targets.map(t => order.get(t))), ...res });
     }
-    // art nobody marked stays together on one layer
-    let rest = null; { let x0 = W, y0 = H, x1 = -1, y1 = -1; for (let g = 0; g < N; g++) if (lab[g] === REST) { const x = g % W, y = (g / W) | 0; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
-      if (x1 >= 0) { const r = { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 }, d = cropArt(r); for (let y = 0; y < r.h; y++) for (let x = 0; x < r.w; x++) if (lab[(r.y + y) * W + r.x + x] !== REST) d[(y * r.w + x) * 4 + 3] = 0;
-        const c = cpu(r.w, r.h); g2(c).putImageData(new ImageData(d, r.w, r.h), 0, 0); rest = newLayer('Unmarked', c, r.x, r.y); } }
+    if (!results.length) { hideBusy(); return status('There is no visible art outside the MARKS folder to cut.'); }
+    results.sort((a, b) => a.pos - b.pos);
     let pap = null; if (paper) { const pc = cpu(paper.c.width, paper.c.height); g2(pc).drawImage(paper.c, 0, 0); pap = newLayer(paper.name, pc, paper.x, paper.y); }
     bar(1); await tick();
+    const outAll = results.flatMap(r => r.out), restAll = results.map(r => r.rest).filter(Boolean);
     edit('Auto cut from marks', () => {
-      const G = newGroup('Parts', [...out, ...(rest ? [rest] : []), ...(pap ? [pap] : [])]), O = newGroup('Before auto cut', D.root.slice(), { hidden: true, open: false });
-      D.root.splice(0, D.root.length, G, O); D.sel = [];
-      act = out.find(l => !l.hidden) || rest; picked = new Set(act ? [act] : []);
+      const folders = results.map(r => newGroup(r.name, [...r.out, ...(r.rest ? [r.rest] : [])]));
+      const O = newGroup('Before auto cut', D.root.slice(), { hidden: true, open: false });
+      D.root.splice(0, D.root.length, ...folders, ...(pap ? [pap] : []), O); D.sel = [];
+      act = outAll.find(l => !l.hidden) || restAll[0]; picked = new Set(act ? [act] : []);
     });
     hideBusy();
-    status(`Made ${out.length - nShadow} part layers (${exact ? (shrink ? `exactly as marked, ${shrink} px smaller` : 'exactly as marked') : 'edges snapped to the lines'})` + (rest ? ' plus "Unmarked" (art no mark covered)' : '') + (nShadow ? `, and ${nShadow} hidden shadow layer(s) with the shadows that were patched away` : '') + '.'
+    const nShadow = results.reduce((a, r) => a + r.nShadow, 0), bad = results.flatMap(r => r.bad), empty = results.flatMap(r => r.empty);
+    status(`Made ${outAll.length - nShadow} part layers (${exact ? (T.amShrink ? `exactly as marked, ${T.amShrink} px smaller` : 'exactly as marked') : 'edges snapped to the lines'})` + (groups.length ? `, in ${results.length} folders: ${results.map(r => r.name).join(', ')} (each cut from its own layer)` : '') + (restAll.length ? ' plus "Unmarked" (art no mark covered)' : '') + (nShadow ? `, and ${nShadow} hidden shadow layer(s) with the shadows that were patched away` : '') + '.'
       + (paper ? ` "${paper.name}" was left out of the art (a flat background).` : '') + ' The originals and marks are in the hidden folder "Before auto cut"; one Ctrl+Z undoes everything.'
       + (bad.length ? ` Could not patch (nothing to take colour from, left in the marker colour): ${bad.join(', ')}.` : '')
       + (empty.length ? ` No visible art under: ${empty.join(', ')}.` : ''));
@@ -787,6 +839,17 @@ function mergeNodes() {
     act = N; picked = new Set([N]);
   });
   status(`Merged ${vis.length} into "${name}".` + (skipped ? ` ${skipped} hidden layer(s) were left as they are.` : ''));
+}
+function renameAct() { // same inline box as a double-click on the name
+  if (!act) return; let n = act;
+  for (let p = folderOf(n); p; p = folderOf(p)) p.open = true; list();
+  const sp = document.querySelector(`#list .lr[data-id="${n.id}"] .n`); if (sp) sp.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+}
+function ungroup() { // the picked folders are replaced by their layers, in place
+  if (!D) return; const fs = pickedTop().filter(n => n.kids); if (!fs.length) return status('Pick a folder to ungroup.');
+  const moved = [];
+  edit('Ungroup', () => { for (const f of fs) { const w = where(f); w.arr.splice(w.i, 1, ...f.kids); moved.push(...f.kids); } act = moved[0] || null; picked = new Set(moved); });
+  status(`Ungrouped ${fs.length} folder${fs.length > 1 ? 's' : ''}.`);
 }
 function newFolder() {
   if (!D) return; const ns = pickedTop();
@@ -825,7 +888,7 @@ function moveNodes(ns, target, pos) {
     else { const w = where(target); w.arr.splice(w.i + (pos === 'after' ? 1 : 0), 0, ...ns); }
   });
 }
-$('lmerge').onclick = mergeNodes; $('lfolder').onclick = newFolder; $('ldup').onclick = duplicate; $('ldel').onclick = del;
+$('lmerge').onclick = mergeNodes; $('lfolder').onclick = newFolder; $('lungroup').onclick = ungroup; $('lren').onclick = renameAct; $('ldup').onclick = duplicate; $('ldel').onclick = del;
 $('lup').onclick = () => nudge(-1); $('ldown').onclick = () => nudge(1);
 
 // ---------- layer list ----------
@@ -973,6 +1036,37 @@ $('dsize').addEventListener('close', () => {
   fit(); status(`Canvas is now ${nw} × ${nh} px.`);
 });
 
+// ---------- keep the work in this browser (he asked: stop suddenly, continue later, also offline) ----------
+// After every change (5 s after the last one) and when the page is hidden (switching app on the iPad), the document is
+// written as a PSD into the browser's own storage (IndexedDB). On the next visit the start screen offers to continue.
+// Only the current state is kept (not the undo steps). A service worker keeps the page itself for offline use.
+const KEEP = { db: null, timer: 0, busy: false, dirty: false };
+function idb() { return KEEP.db || (KEEP.db = new Promise((res, rej) => { const r = indexedDB.open('part-cutter', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); })); }
+async function kv(op, k, v) { const db = await idb(); return new Promise((res, rej) => { const t = db.transaction('kv', op === 'get' ? 'readonly' : 'readwrite'), st = t.objectStore('kv'), r = op === 'get' ? st.get(k) : op === 'del' ? st.delete(k) : st.put(v, k); t.oncomplete = () => res(r.result); t.onerror = () => rej(t.error); }); }
+async function keepNow() {
+  if (!D || KEEP.busy || !KEEP.dirty) return;
+  if ($('busy').style.display !== 'none' && $('busy').style.display !== '') { keepLater(); return; } // a long job is running: try again later
+  KEEP.busy = true;
+  try { const chunks = buildPSD(false), blob = new Blob(chunks, { type: 'image/vnd.adobe.photoshop' });
+    await kv('put', 'session', { name: D.name, time: Date.now(), w: D.w, h: D.h, blob }); KEEP.dirty = false;
+    const t = new Date(); $('saved').textContent = 'Kept in this browser ' + t.toTimeString().slice(0, 5); }
+  catch (e) { console.warn('keep failed', e); $('saved').textContent = 'Could not keep the work in this browser (storage full?)'; }
+  finally { KEEP.busy = false; }
+}
+function keepLater() { if (!D) return; KEEP.dirty = true; clearTimeout(KEEP.timer); KEEP.timer = setTimeout(keepNow, 5000); }
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') keepNow(); });
+addEventListener('pagehide', () => keepNow());
+(async () => { // start screen: offer the kept work
+  try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
+  let s = null; try { s = await kv('get', 'session'); } catch (e) { return; }
+  if (!s || !s.blob || D) return;
+  const mb = (s.blob.size / 1048576).toFixed(0);
+  $('resn').textContent = `"${s.name}" (${s.w} × ${s.h}, ${mb} MB), kept ${new Date(s.time).toLocaleString()}.`; $('resume').hidden = false;
+  $('resgo').onclick = async () => { $('resume').hidden = true; await open(new File([s.blob], s.name + '.psd')); status('Continued "' + s.name + '" from this browser. Undo starts fresh from here.'); };
+  $('resdel').onclick = async () => { $('resume').hidden = true; try { await kv('del', 'session'); } catch (e) {} status('The kept work was removed from this browser.'); };
+})();
+if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) navigator.serviceWorker.register('sw.js').catch(e => console.warn('offline cache not available', e));
+
 // ---------- open / add / download ----------
 async function readImage(f) { const bmp = await createImageBitmap(f); const c = cpu(bmp.width, bmp.height); g2(c).drawImage(bmp, 0, 0); bmp.close && bmp.close(); return c; }
 function startDoc(w, h, name, root) {
@@ -1033,7 +1127,7 @@ function zipStore(name, chunks) {
   end.setUint32(0, 0x06054b50, true); end.setUint16(8, 1, true); end.setUint16(10, 1, true); end.setUint32(12, 46 + nb.length, true); end.setUint32(16, 30 + nb.length + size, true);
   return new Blob([lh, nb, ...chunks, cd, nb, end], { type: 'application/zip' });
 }
-function buildPSD() {
+function buildPSD(withComposite = true) {
   const out = []; let gid = 0;
   const rec = (arr, path) => { for (const n of arr) {
     if (n.kids) { rec(n.kids, [...path, { id: ++gid, name: n.name, hidden: n.hidden, open: n.open, opacity: n.opacity, blend: n.blend }]); continue; }
@@ -1041,7 +1135,7 @@ function buildPSD() {
   } };
   rec(D.root, []);
   let composite = null;
-  try { const full = cpu(D.w, D.h); renderNodes(g2(full), D.root, { s: 1, ox: 0, oy: 0, mode: 'full', vis: visN }); composite = g2(full).getImageData(0, 0, D.w, D.h).data; } catch (e) { console.warn('composite skipped', e); }
+  if (withComposite) try { const full = cpu(D.w, D.h); renderNodes(g2(full), D.root, { s: 1, ox: 0, oy: 0, mode: 'full', vis: visN }); composite = g2(full).getImageData(0, 0, D.w, D.h).data; } catch (e) { console.warn('composite skipped', e); }
   return C.writePSD({ width: D.w, height: D.h, layers: out, composite });
 }
 $('dl').onclick = async () => {
@@ -1075,7 +1169,8 @@ function ui() {
   $('patch').textContent = lp === 'after' ? 'Patch again with these settings' : 'Patch marked areas';
   const layerAct = has && act && !act.kids; $('lprops').hidden = !(has && act);
   if (has && act) { $('lop').value = Math.round(act.opacity / 2.55); $('lopv').textContent = $('lop').value; $('lclip').checked = !!act.clip; $('lclip').disabled = !layerAct; }
-  ['lmerge', 'lfolder', 'ldup', 'lup', 'ldown', 'ldel'].forEach(id => $(id).disabled = !has || !act);
+  ['lmerge', 'lfolder', 'ldup', 'lup', 'ldown', 'ldel', 'lren'].forEach(id => $(id).disabled = !has || !act);
+  $('lungroup').disabled = !has || !pickedTop().some(n => n.kids);
 }
 $('undo').onclick = undo; $('redo').onclick = redo; $('cut').onclick = cut;
 $('zin').onclick = () => { const [x, y] = centre(); zoomAt(view.s * 1.25, x, y); };

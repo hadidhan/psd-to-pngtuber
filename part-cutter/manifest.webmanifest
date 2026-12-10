@@ -1,0 +1,15 @@
+{
+  "name": "Part Cutter",
+  "short_name": "Part Cutter",
+  "description": "Cut PNGtuber parts from rough marks and patch behind them. Works offline.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#1c1a21",
+  "theme_color": "#1c1a21",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

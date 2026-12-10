@@ -34,3 +34,10 @@ Test in headless Chromium (Playwright): `node part-cutter/tests/cut_test.js` (al
 **Stabilizer** (in ⋯ / tool options): 0 is off, 1–10 smooths the line, 11–30 is heavy: the line trails further behind the pen and is pulled in slowly, like dragging a weight on a rubber band.
 
 **Fill styles**: *Stretch in from the edges* (default) pulls the colours on each side of a marked area straight in, so they meet in the middle between the sides and strands of hair keep their direction; *Blend with surrounding colours* gives a smoother, softer fill; *One main colour* uses only the most common nearby colour.
+
+## More
+- **Marks for one layer only**: inside MARKS, make a folder with the same name as a layer of the art (e.g. `Mask`). Its marks cut and patch only that layer; everything else is cut from the other layers. The result has one folder per layer.
+- **Layer buttons** are icons: hover for the name, or long-press on iPad. Includes **Rename** and **Ungroup**.
+- **iPad**: tap with two fingers to undo, three fingers to redo.
+- **Offline and kept work**: after one visit online the page also opens offline (and can be added to the home screen). Your work is kept in this browser while you work; next time the start screen offers **Continue**.
+

@@ -274,5 +274,18 @@ function testPSD() {
   await page.waitForFunction(() => window.__PC.D.root.length === 1);
   ok((await names()).length === 1, 'a PNG opens as a one-layer document');
   ok(!errs.length, 'no errors in the page console' + (errs.length ? ': ' + errs.join(' | ') : ''));
+  // iPad gestures: a quick two-finger tap undoes, a three-finger tap redoes, and the view does not move
+  { await page.evaluate(() => { const P = window.__PC; P.addSel({ t: 'poly', pts: [[10, 10], [60, 10], [60, 60]] }, 'new'); });
+    const st0 = await page.evaluate(() => ({ u: document.getElementById('undo').disabled, r: document.getElementById('redo').disabled, v: JSON.stringify(window.__PC.view) }));
+    const tapN = n => page.evaluate(async n => { const cv = document.getElementById('cv'), r = cv.getBoundingClientRect(), wait = ms => new Promise(f => setTimeout(f, ms));
+      const ev = (type, id, x, y) => cv.dispatchEvent(new PointerEvent(type, { pointerId: 100 + id, pointerType: 'touch', clientX: x, clientY: y, bubbles: true, button: 0, buttons: type === 'pointerup' ? 0 : 1 }));
+      for (let i = 0; i < n; i++) ev('pointerdown', i, r.left + 200 + i * 60, r.top + 200 + i * 15);
+      await wait(60); for (let i = 0; i < n; i++) ev('pointermove', i, r.left + 202 + i * 60, r.top + 201 + i * 15); await wait(40);
+      for (let i = 0; i < n; i++) ev('pointerup', i, r.left + 202 + i * 60, r.top + 201 + i * 15); await wait(50); }, n);
+    await tapN(2); const st1 = await page.evaluate(() => ({ r: document.getElementById('redo').disabled, v: JSON.stringify(window.__PC.view), s: document.getElementById('status').textContent }));
+    ok(!st0.u && !st1.r && /Undo/.test(st1.s), 'two-finger tap undoes');
+    ok(st1.v === st0.v, 'the tap does not move or zoom the view');
+    await tapN(3); const st2 = await page.evaluate(() => ({ r: document.getElementById('redo').disabled, s: document.getElementById('status').textContent }));
+    ok(st2.r && /Redo/.test(st2.s), 'three-finger tap redoes'); }
   await browser.close(); console.log('all good');
 })().catch(e => { console.error(e); process.exit(1); });

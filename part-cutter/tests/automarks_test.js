@@ -90,6 +90,29 @@ function testPSD() {
   await page.selectOption('#amedge', 'snap');
   const psd = await page.evaluate(() => { const c = window.__PC.buildPSD(); return Array.isArray(c) ? c.length : !!c; });
   ok(psd, 'the result can be saved as PSD');
+  // marks for one layer only: a folder in MARKS named like an art layer cuts just that layer (here "Mask", a separate
+  // layer over the character); the character's own marks are cut from the character without the mask merged in
+  { const Wd = 200, Hd = 160, ch = new Uint8ClampedArray(Wd * Hd * 4), mk = new Uint8ClampedArray(Wd * Hd * 4), mm = new Uint8ClampedArray(Wd * Hd * 4), bm = new Uint8ClampedArray(Wd * Hd * 4);
+    for (let y = 0; y < Hd; y++) for (let x = 0; x < Wd; x++) { const k = (y * Wd + x) * 4;
+      if (x >= 40 && x < 160 && y >= 20 && y < 150) ch.set(x === 40 || x === 159 || y === 20 || y === 149 ? [20, 20, 30, 255] : (x - 40) % 20 < 3 ? [200, 30, 30, 255] : [90, 160, 90, 255], k); // body with red stripes
+      if (x >= 70 && x < 130 && y >= 40 && y < 90) mk.set([240, 240, 250, 255], k); // white mask over it
+      if (x >= 66 && x < 134 && y >= 36 && y < 94) mm.set([255, 0, 128, 255], k);
+      if (x >= 36 && x < 164 && y >= 16 && y < 154) bm.set([0, 128, 255, 255], k); }
+    const MK = { id: 11, name: 'MARKS', hidden: false, open: true }, SUB = { id: 12, name: 'mask', hidden: false, open: true };
+    const ch2 = C.writePSD({ width: Wd, height: Hd, layers: [
+      { name: 'Mask part', x: 0, y: 0, w: Wd, h: Hd, rgba: mm, path: [MK, SUB] }, { name: 'Body', x: 0, y: 0, w: Wd, h: Hd, rgba: bm, path: [MK] },
+      { name: 'Mask', x: 0, y: 0, w: Wd, h: Hd, rgba: mk, path: [] }, { name: 'Character', x: 0, y: 0, w: Wd, h: Hd, rgba: ch, path: [] }] });
+    const f2 = path.join(os.tmpdir(), 'pc_marks2.psd'); fs.writeFileSync(f2, Buffer.concat(ch2.map(c => Buffer.from(c.buffer, c.byteOffset, c.length))));
+    page.on('dialog', d => d.accept()); await page.setInputFiles('#file', f2);
+    await page.waitForFunction(() => window.__PC.D && window.__PC.D.root.length === 3 && document.getElementById('busy').style.display === 'none');
+    await page.click('#automk');
+    await page.waitForFunction(() => document.getElementById('busy').style.display === 'none' && /Made/.test(document.getElementById('status').textContent), null, { timeout: 60000 });
+    const g = await page.evaluate(() => { const P = window.__PC, R = P.D.root; const px = (L, x, y) => { x -= L.x; y -= L.y; if (x < 0 || y < 0 || x >= L.c.width || y >= L.c.height) return [0, 0, 0, 0]; return Array.from(L.c.getContext('2d').getImageData(x, y, 1, 1).data); };
+      const body = R.find(n => n.name === 'Parts').kids.find(l => l.name === 'Body'), mask = R.find(n => n.name === 'Mask').kids.find(l => l.name === 'Mask part');
+      return { names: R.map(n => n.name).join(), bodyUnder: px(body, 85, 60), bodyStripe: px(body, 100, 60), maskPx: px(mask, 100, 60), maskOut: px(mask, 50, 120)[3] }; });
+    ok(g.names === 'Mask,Parts,Before auto cut', 'a MARKS folder named like a layer makes its own folder, in the layers\' order: ' + g.names);
+    ok(g.bodyUnder[3] === 255 && g.bodyUnder[1] > 120 && g.bodyStripe[0] > 150, 'the character keeps its own pixels under the separate mask layer (not cut, not patched)');
+    ok(g.maskPx[0] > 230 && g.maskOut === 0, 'the mask marks cut only the mask layer'); }
   ok(!errs.length, 'no page errors ' + errs.join(' | '));
   await browser.close(); console.log('automarks_test passed');
 })().catch(e => { console.error(e.message); process.exit(1); });

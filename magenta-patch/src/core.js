@@ -380,21 +380,33 @@ const Core = (() => {
     const dist = new Float32Array(n); let dmax = 1;
     for (let k = 0; k < n; k++) if (tgt[k] && I[k] >= 0) { const dx = (k % cw) - (I[k] % cw), dy = ((k / cw) | 0) - ((I[k] / cw) | 0); dist[k] = Math.sqrt(dx * dx + dy * dy); if (dist[k] > dmax) dmax = dist[k]; }
     const blur = (arr, r) => { let cs = arr.map(a => a.map((v, k) => v * m[k])); for (let pass = 0; pass < 2; pass++) { const ms = boxSum(m, cw, ch, r), nx = cs.map(a => boxSum(a, cw, ch, r)); cs = nx.map(a => a.map((v, k) => ms[k] > 0 ? v / ms[k] * m[k] : 0)); } return cs; };
-    // near the edges: crisp strands (nearest edge colour); deep inside: a smooth membrane-like fill of the edge colours
-    // (push-pull), so a big patch has no straight seams or facets where the nearest edge changes
-    const near = blur(c, 2), col = new Float32Array(n * 3), cw8 = new Float32Array(n);
-    for (let k = 0; k < n; k++) if (seed[k]) { const g = ((k / cw) | 0) + y0, gg = g * w + (k % cw) + x0; cw8[k] = 1; for (let q = 0; q < 3; q++) col[k * 3 + q] = rgba[gg * 4 + q]; }
-    const pp = pushPull(col, cw8, cw, ch), far = [0, 1, 2].map(q => { const a = new Float32Array(n); for (let k = 0; k < n; k++) a[k] = pp[k * 3 + q]; return a; });
-    // Smooth surroundings (skin) get a short crisp zone and then the smooth fill; striped ones (hair strands) keep the
-    // strands stretched in much further. Measured by how much the colour changes between neighbouring edge pixels.
+    // Every mark pixel already holds the colour of its nearest edge pixel (c). To hide the seams where the nearest edge
+    // changes, each pixel is blurred with a radius that grows with its distance from the edge, and the blur only mixes
+    // those nearest-edge colours (the mark's own pixels), never the rest of the part. So the patch keeps the colours
+    // right at the cut (a dark rim stays dark) instead of drifting to the part's most common colour. Near the edge
+    // the radius is small, so strands continue crisply; striped surroundings (hair) grow the radius more slowly.
     const dif = [];
     for (let k = 0; k < n; k++) { if (!seed[k] || k % cw === cw - 1) continue; const x = k % cw, y = (k / cw) | 0, g = (y + y0) * w + x + x0; let border = false;
       for (const q of [k - 1, k + 1, k - cw, k + cw]) if (q >= 0 && q < n && tgt[q] && !seed[q]) border = true; if (!border) continue;
       for (const q of [k + 1, k + cw]) { if (q >= n || !seed[q]) continue; const qq = (((q / cw) | 0) + y0) * w + (q % cw) + x0; dif.push(Math.abs(rgba[g * 4] - rgba[qq * 4]) + Math.abs(rgba[g * 4 + 1] - rgba[qq * 4 + 1]) + Math.abs(rgba[g * 4 + 2] - rgba[qq * 4 + 2])); } }
-    dif.sort((a, b) => a - b); const striped = dif.length && dif[Math.floor(dif.length * 0.75)] > 12, reach = striped ? Math.max(6, dmax * 0.7) : Math.min(Math.max(6, dmax * 0.7), 14);
+    dif.sort((a, b) => a - b); const striped = dif.length && dif[Math.floor(dif.length * 0.75)] > 12, grow = striped ? 0.25 : 0.55;
+    for (let k = 0; k < n; k++) m[k] = tgt[k] && m[k] ? 1 : 0; // blur only among mark pixels
+    const levels = [0]; for (let r = 2; r <= Math.max(2, dmax * grow * 2); r *= 2) levels.push(r);
+    // big radii are blurred on a smaller copy (same result, much faster), then read back with bilinear sampling
+    const coarse = r => { const ds = Math.max(1, r / 4), sw = Math.ceil(cw / ds), sh = Math.ceil(ch / ds), sm = new Float32Array(sw * sh), sc = [0, 1, 2].map(() => new Float32Array(sw * sh));
+      for (let k = 0; k < n; k++) { if (!m[k]) continue; const j = Math.floor(((k / cw) | 0) / ds) * sw + Math.floor((k % cw) / ds); sm[j]++; for (let q = 0; q < 3; q++) sc[q][j] += c[q][k]; }
+      let bs = sc, bm = sm; for (let pass = 0; pass < 2; pass++) { const ms = boxSum(bm, sw, sh, 4), nx = bs.map(a => boxSum(a, sw, sh, 4)); bs = nx; bm = ms; }
+      const out = [0, 1, 2].map(() => new Float32Array(n));
+      for (let k = 0; k < n; k++) { if (!m[k]) continue; const fx = Math.min(sw - 1, Math.max(0, (k % cw) / ds - 0.5)), fy = Math.min(sh - 1, Math.max(0, ((k / cw) | 0) / ds - 0.5)), xa = Math.floor(fx), ya = Math.floor(fy), xb = Math.min(sw - 1, xa + 1), yb = Math.min(sh - 1, ya + 1), tx = fx - xa, ty = fy - ya;
+        let ws = 0; const acc = [0, 0, 0]; for (const [xx, yy, ww] of [[xa, ya, (1 - tx) * (1 - ty)], [xb, ya, tx * (1 - ty)], [xa, yb, (1 - tx) * ty], [xb, yb, tx * ty]]) { const j = yy * sw + xx; if (bm[j] <= 0) continue; ws += ww; for (let q = 0; q < 3; q++) acc[q] += ww * bs[q][j] / bm[j]; }
+        if (ws > 0) for (let q = 0; q < 3; q++) out[q][k] = acc[q] / ws; else for (let q = 0; q < 3; q++) out[q][k] = c[q][k]; }
+      return out; };
+    const lv = levels.map(r => !r ? c : r < 8 ? blur(c, r) : coarse(r));
     for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) { const k = y * cw + x; if (!tgt[k] || !m[k]) continue; const g = (y + y0) * w + x + x0;
-      let t = Math.min(1, dist[k] / reach); t = t * t * (3 - 2 * t);
-      for (let q = 0; q < 3; q++) f[g * 3 + q] = near[q][k] * (1 - t) + far[q][k] * t; }
+      const want = Math.max(0, dist[k] * grow - 0.5); let j = 0; while (j < levels.length - 1 && levels[j + 1] <= want) j++;
+      const lo = levels[j], hi = levels[Math.min(levels.length - 1, j + 1)], t = hi > lo ? (want - lo) / (hi - lo) : 0, tt = Math.max(0, Math.min(1, t));
+      const A = lv[j], B = lv[Math.min(levels.length - 1, j + 1)];
+      for (let q = 0; q < 3; q++) f[g * 3 + q] = A[q][k] * (1 - tt) + B[q][k] * tt; }
     return f;
   }
   function autofill(rgba, src, fill, w, h, { clean = 2, sample = 6, dominant = true, pick = null, mode = null, dots = false } = {}) {
