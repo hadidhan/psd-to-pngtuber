@@ -37,7 +37,8 @@ function visibleRows() { const o = []; const rec = arr => { for (const n of arr)
 const touchC = c => { c._v = (c._v || 0) + 1; };
 
 // ---------- history: every change is undoable (structure snapshots + pixel regions) ----------
-const PROPS = ['name', 'hidden', 'opacity', 'blend', 'clip', 'x', 'y', 'c', 'state'];
+// 'hidden' is left out on purpose: showing/hiding a layer is not an undo step, and undo/redo never changes what is shown (he asked for this)
+const PROPS = ['name', 'opacity', 'blend', 'clip', 'x', 'y', 'c', 'state'];
 function snap() { const f = arr => arr.map(n => { const p = {}; for (const k of PROPS) if (k in n) p[k] = n[k]; return { n, p, k: n.kids ? f(n.kids) : null }; }); return { w: D.w, h: D.h, sel: D.sel, root: f(D.root) }; }
 function restore(s) { const f = arr => arr.map(e => { Object.assign(e.n, e.p); if (e.k) e.n.kids = f(e.k); return e.n; }); D.w = s.w; D.h = s.h; D.sel = s.sel; D.root = f(s.root); }
 const H = { list: [], i: 0 };
@@ -615,7 +616,7 @@ function list() {
 const rowNode = el => { const r = el && el.closest && el.closest('.lr'); return r ? byId(+r.dataset.id) : null; };
 $('list').addEventListener('click', e => {
   const n = rowNode(e.target); if (!n) return;
-  if (e.target.closest('[data-eye]')) { edit(n.hidden ? 'Show layer' : 'Hide layer', () => { n.hidden = !n.hidden; }); return; }
+  if (e.target.closest('[data-eye]')) { n.hidden = !n.hidden; changed(); return; } // not recorded in undo
   if (e.target.closest('[data-tw]')) { n.open = !n.open; list(); return; }
   if ((e.ctrlKey || e.metaKey) && e.target.closest('canvas.th')) { selectLayer(n, e.shiftKey ? 'add' : e.altKey ? 'sub' : 'new'); return; }
   if (swiped) { swiped = false; return; }

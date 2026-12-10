@@ -45,6 +45,18 @@ function testPSD() {
   await page.evaluate(() => window.__PC.redo());
   ok((await names()) === 'Arm,Body' && (await magenta()) === 0, 'redo brings back cut + patch');
   ok(await page.evaluate(() => JSON.parse(localStorage.getItem('pc-set')).autoPatch === true), 'the option is remembered');
+  // showing/hiding a layer is not an undo step, and undo leaves visibility alone
+  const steps = () => page.evaluate(() => window.__PC.H.i);
+  const s0 = await steps();
+  await page.click('.lr:has-text("Body") [data-eye]');
+  ok(await page.evaluate(() => window.__PC.layers().find(l => l.name === 'Body').hidden) && (await steps()) === s0, 'hiding a layer adds no undo step');
+  await page.evaluate(() => window.__PC.undo());
+  ok((await names()) === 'Body', 'undo undoes the cut (the last real change), not the eye');
+  ok(await page.evaluate(() => window.__PC.layers().find(l => l.name === 'Body').hidden), '...and "Body" stays hidden after undo');
+  await page.evaluate(() => window.__PC.redo());
+  ok((await names()) === 'Arm,Body' && await page.evaluate(() => window.__PC.layers().find(l => l.name === 'Body').hidden), 'redo brings the cut back and keeps "Body" hidden');
+  await page.click('.lr:has-text("Body") [data-eye]');
+  ok(!(await page.evaluate(() => window.__PC.layers().find(l => l.name === 'Body').hidden)) && (await steps()) === s0, 'showing it again adds no undo step either');
   ok(!errs.length, 'no errors in the page console' + (errs.length ? ': ' + errs.join(' | ') : ''));
   await browser.close(); console.log('all good');
 })().catch(e => { console.error(e); process.exit(1); });
