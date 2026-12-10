@@ -3,6 +3,6 @@
 import os
 here = os.path.dirname(os.path.abspath(__file__))
 rd = lambda p: open(os.path.join(here, p), encoding='utf-8').read()
-s = rd('src/shell.html').replace('/*CORE*/', rd('../magenta-patch/src/core.js')).replace('/*APP*/', rd('src/app.js'))
+s = rd('src/shell.html').replace('/*CORE*/', rd('../magenta-patch/src/core.js')).replace('/*APP*/', rd('src/automarks.js') + '\n' + rd('src/app.js'))
 open(os.path.join(here, 'index.html'), 'w', encoding='utf-8').write(s)
 print('part-cutter/index.html rebuilt')

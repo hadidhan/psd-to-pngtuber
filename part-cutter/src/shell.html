@@ -196,11 +196,15 @@ dialog h3{margin:0 0 12px;font-size:16px}
       <button id="patch" class="b-mint wide" disabled>Patch marked areas</button>
     </details>
     <section class="panel" id="cutbox">
-      <div class="tabs" id="ctabs"><button data-tab="cut" class="on">✂ Cut</button><button data-tab="mark" title="For parts already cut in your art app">Mark under parts</button></div>
+      <div class="tabs" id="ctabs"><button data-tab="cut" class="on">✂ Cut</button><button data-tab="mark" title="For parts already cut in your art app">Mark under parts</button><button data-tab="auto" title="Cut every part at once from rough marks">From marks</button></div>
       <div id="tab-cut">
         <input id="pname" type="text" placeholder="Name for the new layer, Enter to cut" style="width:100%" spellcheck="false">
         <button id="cut" class="b-pink wide" disabled title="Moves the selection to a new layer above and marks the hole (Ctrl+X, or Enter in the name box)">✂ Cut selection to a new layer</button>
         <label class="chk" title="Off: cuts only mark the hole, and you patch everything at the end. On: the layer below is patched right after each cut."><input id="autop" type="checkbox"> Patch the layer below after each cut</label>
+      </div>
+      <div id="tab-auto" hidden>
+        <button id="automk" class="b-pink wide" style="margin-top:0" disabled title="Cuts every part from the rough marks in the MARKS folder and patches what each part hides">✂ Auto cut from MARKS</button>
+        <p class="hint">In your art app, add a folder named <b>MARKS</b>. One layer per part, painted roughly over the <b>whole</b> part, also the bit hidden behind other parts (that shape becomes the patch). Layer name = part name. Top layer = front part. Keep the edge of each mark close to the real edge: the cut moves to the nearest strong colour edge, but not far. Very small parts (lashes, highlights) are lost if a front mark covers them completely.</p>
       </div>
       <div id="tab-mark" hidden>
         <button id="markb" class="wide" style="margin-top:0" disabled title="Uses the pixels of the selected part layer(s) and paints the marker on the next layer below each one">Mark the layer below this part</button>
