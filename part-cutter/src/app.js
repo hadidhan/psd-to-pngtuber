@@ -244,7 +244,7 @@ function drawSel(W, Hh) { // tint + outline; built only when the selection chang
 
 // ---------- tools ----------
 const TOOLS = {
-  hand: ['Hand', 'Drag to move the view. Scroll to zoom. Hold Space with any tool to move the view. On a tablet: two fingers move and zoom.'],
+  hand: ['Hand', 'Drag to move the view. Scroll to zoom. With any tool: Space+drag moves, Shift+Space+drag rotates, Ctrl+Space+drag zooms (click zooms in, add Alt to zoom out), Ctrl+Shift+click picks the layer under the pointer. On a tablet: two fingers move and zoom.'],
   lasso: ['Lasso', 'Drag around a part. Shift adds, Alt subtracts. Turn up Stabilizer for smoother lines.'],
   poly: ['Polygon', 'Click points along the edge. Click the first point, double-click or press Enter to close. Backspace removes the last point, Esc cancels.'],
   rect: ['Rectangle', 'Drag a box. Shift adds, Alt subtracts. A single click deselects.'],
@@ -264,7 +264,10 @@ function setTool(t) {
   if (hasSize(t)) { $('size').value = T.size[t]; $('sizev').textContent = T.size[t]; }
   stageCls(); requestDraw('tool');
 }
-function stageCls() { const st = $('stage'); st.classList.toggle('pan', spaceDown || T.tool === 'hand'); st.classList.toggle('brush', !spaceDown && hasSize(T.tool) && !picking); }
+let modShift = false, modCtrl = false; // keys held with Space (CSP style: Shift+Space rotate, Ctrl+Space zoom)
+const spaceMode = () => !spaceDown ? null : modCtrl ? 'zoom' : modShift ? 'rot' : 'pan';
+function stageCls() { const st = $('stage'), m = spaceMode(); st.classList.toggle('pan', m === 'pan' || (!m && T.tool === 'hand')); st.classList.toggle('zoomc', m === 'zoom'); st.classList.toggle('rotc', m === 'rot');
+  st.classList.toggle('pickc', !spaceDown && modCtrl && modShift); st.classList.toggle('brush', !spaceDown && !(modCtrl && modShift) && hasSize(T.tool) && !picking); }
 function cancelTool() { I = null; poly = null; requestDraw('tool'); }
 document.querySelectorAll('#tools [data-t]').forEach(b => b.addEventListener('click', () => setTool(b.dataset.t)));
 $('mode').addEventListener('click', e => { const b = e.target.closest('[data-m]'); if (!b) return; T.mode = b.dataset.m; [...$('mode').children].forEach(x => x.classList.toggle('on', x === b)); });
@@ -320,6 +323,19 @@ function stabFinish() { // let the band catch up with where the pen was lifted, 
   for (let i = 0; i < 90 && Math.hypot(I.P.x - I.B.x, I.P.y - I.B.y) > 0.75; i++) stabStep(I.t + 16);
   const e = toDoc(I.raw.x, I.raw.y); I.pts.push([e.x, e.y]);
 }
+function pickLayerAt(p) { // Ctrl+Shift+click: make the top visible layer that has a pixel here the active layer
+  if (!D) return; let hit = null;
+  const rec = (arr, vis) => { for (const n of arr) { if (hit) return; const v = vis && !n.hidden && (n.opacity ?? 255) > 0;
+    if (n.kids) { rec(n.kids, v); continue; }
+    if (!v || !n.c) continue; const x = Math.floor(p.x - n.x), y = Math.floor(p.y - n.y);
+    if (x < 0 || y < 0 || x >= n.c.width || y >= n.c.height) continue;
+    if (n.c.getContext('2d', { willReadFrequently: true }).getImageData(x, y, 1, 1).data[3] > 8) hit = n; } };
+  rec(D.root, true);
+  if (!hit) { status('No visible layer has a pixel there.'); return; }
+  act = hit; picked = new Set([hit]);
+  walk((m, arr, i, d, par) => { if (par && isDesc(hit, par)) par.open = true; }); // open folders so the row is visible
+  list(); ui(); status('Active layer: ' + hit.name);
+}
 function activeLayer(forPaint) {
   if (!act || act.kids) { status('Choose a single layer first (click it in Layers).'); return null; }
   if (forPaint && act.hidden) { status('The active layer is hidden. Show it first.'); return null; }
@@ -344,6 +360,9 @@ cv.addEventListener('pointerdown', e => {
   if (picking) { pickColour(p); return; }
   try { cv.setPointerCapture(e.pointerId); } catch (er) {}
   if (I) return; // another pointer (a palm, a second finger) while drawing
+  if (spaceDown && e.button === 0 && (e.ctrlKey || e.metaKey)) { const r = cv.getBoundingClientRect(); I = { kind: 'zoom', pid: e.pointerId, sx: e.clientX, sy: e.clientY, s0: view.s, cx: e.clientX - r.left, cy: e.clientY - r.top, out: e.altKey, moved: false }; return; }
+  if (spaceDown && e.button === 0 && e.shiftKey) { const [cx, cy] = centre(), r = cv.getBoundingClientRect(); I = { kind: 'rot', pid: e.pointerId, cx, cy, a0: Math.atan2(e.clientY - r.top - cy, e.clientX - r.left - cx), r0: view.r, doc: toDoc(cx, cy) }; return; }
+  if (!spaceDown && e.button === 0 && (e.ctrlKey || e.metaKey) && e.shiftKey) { pickLayerAt(p); I = null; return; }
   if (spaceDown || T.tool === 'hand' || e.button === 1 || (T.penOnly && e.pointerType === 'touch')) { I = { kind: 'pan', pid: e.pointerId, sx: e.clientX, sy: e.clientY, ox: view.ox, oy: view.oy }; $('stage').classList.add('panning'); return; }
   if (e.button !== 0) return;
   const mode = e.shiftKey ? 'add' : e.altKey ? 'sub' : T.mode;
@@ -357,6 +376,8 @@ cv.addEventListener('pointerdown', e => {
 cv.addEventListener('pointermove', e => {
   if (!D || (I && e.pointerId !== I.pid)) return; const r = cv.getBoundingClientRect(); hover = pt(e, r);
   if (I && I.kind === 'pan') { view.ox = I.ox + e.clientX - I.sx; view.oy = I.oy + e.clientY - I.sy; requestDraw(); return; }
+  if (I && I.kind === 'zoom') { const dx = e.clientX - I.sx, dy = e.clientY - I.sy; if (Math.abs(dx) + Math.abs(dy) > 3) I.moved = true; if (I.moved) zoomAt(I.s0 * Math.exp((dx - dy) * 0.006), I.cx, I.cy); return; }
+  if (I && I.kind === 'rot') { let a = I.r0 + Math.atan2(e.clientY - r.top - I.cy, e.clientX - r.left - I.cx) - I.a0; a = Math.atan2(Math.sin(a), Math.cos(a)); const q = Math.round(a / (Math.PI / 2)) * Math.PI / 2; if (Math.abs(a - q) < 0.07) a = q; view.r = a; setO(I.doc, I.cx, I.cy); zl(); requestDraw(); return; }
   if (I && I.kind === 'stroke') { let evs = e.getCoalescedEvents ? e.getCoalescedEvents() : []; if (!evs.length) evs = [e]; for (const ev of evs) stabInput(ev, r); }
   else if (I && I.kind === 'rect') I.b = hover;
   requestDraw('tool');
@@ -364,13 +385,14 @@ cv.addEventListener('pointermove', e => {
 cv.addEventListener('pointerleave', () => { hover = null; requestDraw('tool'); });
 const endPointer = e => {
   if (!I || e.pointerId !== I.pid) return; if (I.kind === 'stroke') stabFinish(); const it = I; I = null; $('stage').classList.remove('panning');
+  if (it.kind === 'zoom' && !it.moved) zoomAt(view.s * (it.out ? 1 / 1.25 : 1.25), it.cx, it.cy);
   if (it.kind === 'stroke') finishStroke(it);
   else if (it.kind === 'rect') {
     const x = Math.min(it.a.x, it.b.x), y = Math.min(it.a.y, it.b.y), w = Math.abs(it.a.x - it.b.x), h = Math.abs(it.a.y - it.b.y);
     if (w * view.s < 3 || h * view.s < 3) { if (it.mode === 'new') deselect(); }
     else addSel({ t: 'poly', pts: [[x, y], [x + w, y], [x + w, y + h], [x, y + h]] }, it.mode);
   }
-  requestDraw(it.kind === 'pan' ? 'all' : 'tool');
+  requestDraw(['pan', 'zoom', 'rot'].includes(it.kind) ? 'all' : 'tool');
 };
 cv.addEventListener('pointerup', endPointer); cv.addEventListener('pointercancel', () => { I = null; requestDraw('tool'); });
 function finishStroke(it) {
@@ -807,6 +829,7 @@ const KEYS = { h: 'hand', l: 'lasso', p: 'poly', m: 'rect', s: 'selpen', b: 'bru
 document.addEventListener('keydown', e => {
   const t = e.target; if ((t.tagName === 'INPUT' && !['range', 'checkbox', 'color', 'button'].includes(t.type)) || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA' || $('dsize').open) return;
   const k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
+  if (modShift !== e.shiftKey || modCtrl !== mod) { modShift = e.shiftKey; modCtrl = mod; stageCls(); }
   if (k === ' ') { if (!spaceDown) { spaceDown = true; stageCls(); requestDraw('tool'); } e.preventDefault(); return; }
   if (mod && k === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
   if (mod && k === 'y') { e.preventDefault(); redo(); return; }
@@ -822,8 +845,8 @@ document.addEventListener('keydown', e => {
   if (KEYS[k]) { setTool(KEYS[k]); return; }
   if ((k === '[' || k === ']') && hasSize(T.tool)) { const v = clamp(Math.round(T.size[T.tool] * (k === '[' ? 0.85 : 1.18) + (k === ']' ? 1 : -1)), 1, 400); T.size[T.tool] = v; $('size').value = v; $('sizev').textContent = v; saveSet(); requestDraw('tool'); }
 });
-document.addEventListener('keyup', e => { if (e.key === ' ') { spaceDown = false; stageCls(); requestDraw('tool'); } });
-window.addEventListener('blur', () => { spaceDown = false; stageCls(); });
+document.addEventListener('keyup', e => { modShift = e.shiftKey; modCtrl = e.ctrlKey || e.metaKey; if (e.key === ' ') spaceDown = false; stageCls(); requestDraw('tool'); });
+window.addEventListener('blur', () => { spaceDown = false; modShift = modCtrl = false; stageCls(); });
 // ⋯ menu, cut tabs, pencil only, theme, patch panel
 const pop = $('morepop');
 $('more').onclick = e => { e.stopPropagation(); pop.hidden = !pop.hidden; $('more').classList.toggle('on', !pop.hidden); $('more').setAttribute('aria-expanded', !pop.hidden); };

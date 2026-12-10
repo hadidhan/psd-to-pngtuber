@@ -18,7 +18,7 @@ Both are single self-contained HTML pages built from `src/` files. Never edit an
 
 - Root tool: `python3 build.py` (sources in `src/`, tests in `tests/`).
 - Magenta Patch: `python3 magenta-patch/build.py`, test with `node magenta-patch/tests/fill_test.js`.
-- Part Cutter: `python3 part-cutter/build.py` (also pulls in `magenta-patch/src/core.js`, so rebuild it after changing core), test with `node part-cutter/tests/cut_test.js` (Playwright, headless Chromium).
+- Part Cutter: `python3 part-cutter/build.py` (also pulls in `magenta-patch/src/core.js`, so rebuild it after changing core), test with `node part-cutter/tests/cut_test.js` and `node part-cutter/tests/keys_test.js` (Playwright, headless Chromium).
 
 ## Magenta Patch
 Workflow: Hadi cuts parts manually in CSP, paints the area hidden behind other parts with a marker colour on each part layer, saves a PSD, opens it in the page, checks Before/After, and downloads the patched PSD. Everything runs in the browser; nothing is uploaded.
@@ -57,6 +57,7 @@ Design notes:
 - For parts he already cut in CSP: selection op `img` (a copy of a layer's alpha; Ctrl+click thumbnail or "From layer"), "Fill selection with marker" (`markIn`, only where the target has pixels), and "Mark the layer below this part" (each picked part marks the next visible, non-clipped layer below it in stack order).
 - Drawing is split over three stacked canvases: `cvb` (art: checker + composite or sharp detail), `cvs` (selection tint/outline, built only when the selection changes and moved as a picture while the view moves, rebuilt 160 ms after it settles), `cv` (tool line, brush cursor; on top, gets the pointer events, only its last drawn area is cleared). `requestDraw('tool'|'sel'|'base')` marks one layer; no argument = all. Before this split every pointer move redrew everything, which made selecting lag badly on his iPad (measured: 17.5 s of script for 120 lasso moves before, 0.02 s after).
 - View has rotation (`view.r`): `mat(k)` gives the canvas transform, `toDoc` / `setO` convert. The sharp detail render covers the doc-aligned box of the visible area and is drawn rotated.
+- Keyboard like CSP (he asked for these): Space+drag pan, Shift+Space+drag rotate around the view centre (snaps near 0/90/180), Ctrl+Space+drag zoom (right/up = in; a click zooms 1.25x, Alt+click out), Ctrl+Shift+click makes the top visible layer with a pixel there the active layer (opens its folders). Held modifiers are tracked in `modShift`/`modCtrl` for the cursor.
 - Touch: two-finger pan/pinch zoom/rotate (capture-phase pointer handlers, snaps within 4° of 0/90/180), a stroke in progress is dropped when the second finger lands. "Draw with Apple Pencil only" (`T.penOnly`, saved): a touch pointer pans instead of drawing, touches are ignored while a pen stroke is active (palm), and each interaction only follows the pointer id that started it. Layer list: swipe a row right (touch/pen) or the "Select several" toggle to multi-select, since iPad has no Ctrl/Shift. On iPad Safari, canvas memory is much tighter than desktop Chrome, so very big PSDs may fail there.
 
 Tested with a synthetic 5769x11523 PSD (61 layers): open ~3 s, cut ~0.2 s, patch of a 5000x10500 layer ~18 s (headless Chromium).
