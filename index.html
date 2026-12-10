@@ -36,11 +36,15 @@ input[type=checkbox]{width:22px;height:22px;accent-color:var(--acc2)}
 .after{margin-top:26px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 20px}
 .after h2{font-size:18px;margin:0 0 6px}.after ol{margin:0;padding-left:20px}
 code{background:light-dark(#f1ecdd,#2d2920);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+nav.tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 14px;font-size:14px;color:var(--mute)}
+nav.tools a{display:inline-flex;align-items:center;min-height:36px;padding:4px 12px;border:1px solid var(--line);border-radius:999px;color:var(--ink);text-decoration:none;background:var(--card)}
+nav.tools a:hover{border-color:var(--acc2)}
 @media(max-width:640px){td:nth-child(2){display:none}h1{font-size:28px}}
 </style>
 </head>
 <body>
 <main>
+<nav class="tools" aria-label="Other tools"><span>More tools:</span><a href="magenta-patch/">Magenta Patch</a><a href="part-cutter/">Part Cutter</a></nav>
 <h1>PSD → PNGTuber+ and PNGTube Remix avatars</h1>
 <p class="lead">Turn a layered PSD into a ready-to-load, pre-rigged avatar: a PNGTuber+ <code>.save</code> (full-canvas PNGs) or a PNGTube Remix <code>.pngRemix</code> (trimmed images, eye folders with clipped pupils that follow the mouse). Everything runs on this computer; nothing is uploaded.</p>
 <ol class="how">
