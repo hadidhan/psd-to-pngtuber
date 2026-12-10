@@ -101,17 +101,22 @@ const AutoMarks = (() => {
       cand.sort((a, b) => a - b); cov[g] = cand; own[g] = -2; multi.push(g); // candidates front first
       if (size[g] > big || (shade && shadeCov(g))) { own[g] = -4; multi.pop(); } // a big area that leaks through gaps: always pixel by pixel
     }
+    const rMaj = new Map();
     if (multi.length) { const sum = new Map();
-      for (let k = 0; k < N; k++) { const g = reg[k]; if (g < 0 || own[g] !== -2) continue; const c = cov[g]; let s = sum.get(g); if (!s) sum.set(g, s = new Float64Array(c.length)); const b = bin(k); for (let j = 0; j < c.length; j++) s[j] += P[c[j] * 4096 + b]; }
+      for (let k = 0; k < N; k++) { const g = reg[k]; if (g < 0 || own[g] !== -2) continue; const c = cov[g]; let s = sum.get(g); if (!s) sum.set(g, s = new Float64Array(c.length)); const b = bin(k); for (let j = 0; j < c.length; j++) s[j] += P[c[j] * 4096 + b];
+        const ro = R[k] >= 0 ? R[k] : REST; let m = rMaj.get(g); if (!m) rMaj.set(g, m = new Map()); m.set(ro, (m.get(ro) || 0) + 1); }
       for (const g of multi) { const s = sum.get(g), c = cov[g]; let bi = 0; for (let j = 1; j < c.length; j++) if (s[j] > s[bi] * 1.0001) bi = j;
         let second = 0; for (let j = 0; j < c.length; j++) if (j !== bi && s[j] > second) second = s[j];
-        if (s[bi] >= second * 1.6) own[g] = c[bi]; } }
+        if (s[bi] >= second * 1.6) own[g] = c[bi];
+        else { const rc = rMaj.get(g); if (rc) { let bo = -1, bn = 0; for (const [l, n2] of rc) if (n2 > bn) { bn = n2; bo = l; } if (bo >= 0 && c.includes(bo)) own[g] = bo; } } } } // colours too close: the marks' order (front wins) decides the whole area
     // per pixel: among the marks covering the pixel (and "unmarked"), the best colour match; front wins a near tie
     const cover = [];
     for (let k = 0; k < N; k++) { const g = reg[k]; if (g < 0) continue; const o = own[g]; if (o >= 0) { lab[k] = o; continue; } if (o !== -2 && o !== -4) continue;
       cover.length = 0; if (o === -2) { for (const i of cov[g]) if (i === REST || inMark(i, k)) cover.push(i); } else { for (let i = 0; i < nM; i++) if (inMark(i, k)) cover.push(i); if (useRest) cover.push(REST); }
       if (!cover.length) { lab[k] = R[k] >= 0 ? R[k] : REST; continue; }
       const b = bin(k); let best = -1, bv = -1; for (const i of cover) { const v = P[i * 4096 + b]; if (v > bv * 1.15) { bv = v; best = i; } }
+      // the colour has to clearly beat the rough owner (front-wins marks) to take the pixel from it
+      const ro = R[k] >= 0 ? R[k] : REST; if (best !== ro && cover.includes(ro) && bv < P[ro * 4096 + b] * 1.6) { best = ro; bv = P[ro * 4096 + b]; }
       // inside a cast-shadow mark the shadow lies on the part behind: take the backmost part that still fits a bit
       if (shade && shade[k] && best >= 0) for (const i of cover) if (i > best && i !== REST && P[i * 4096 + b] >= bv * 0.3) best = i;
       lab[k] = best; }
@@ -151,6 +156,27 @@ const AutoMarks = (() => {
         if (near) { best = i; ba = mArea[i]; } }
       if (best >= 0) for (const k of comp) lab[k] = best;
     }
+    // 7b. thin stray pieces of a part (a crack of hair colour inside a horn, a sliver along a line) that are not the
+    // part's main piece join the label around them
+    { const Bd = new Uint8Array(N); for (let k = 0; k < N; k++) { const l = lab[k]; if (l < 0) continue; const x = k % w;
+        Bd[k] = (x > 0 && lab[k - 1] !== l) || (x < w - 1 && lab[k + 1] !== l) || (k >= w && lab[k - w] !== l) || (k < N - w && lab[k + w] !== l) ? 0 : 1; }
+      const th = Core.distIn(Bd, w, h), seen3 = new Uint8Array(N), big3 = new Int32Array(nM + 2), pcs = [];
+      for (let s0 = 0; s0 < N; s0++) { if (seen3[s0] || lab[s0] < 0) continue; const l = lab[s0], comp = []; let md = 0; seen3[s0] = 1; st.push(s0);
+        while (st.length) { const k = st.pop(); comp.push(k); if (th[k] > md) md = th[k]; const x = k % w; for (const q of [k - w, k + w, x > 0 ? k - 1 : -1, x < w - 1 ? k + 1 : -1]) if (q >= 0 && q < N && !seen3[q] && lab[q] === l) { seen3[q] = 1; st.push(q); } }
+        if (comp.length > big3[l]) big3[l] = comp.length; if (md <= r * 1.5) pcs.push(comp); }
+      for (const comp of pcs) { const l = lab[comp[0]]; if (comp.length >= big3[l]) continue; const votes = new Map();
+        for (const k of comp) { const x = k % w; for (const q of [k - w, k + w, x > 0 ? k - 1 : -1, x < w - 1 ? k + 1 : -1]) if (q >= 0 && q < N && lab[q] >= 0 && lab[q] !== l) votes.set(lab[q], (votes.get(lab[q]) || 0) + 1); }
+        let best = -1, bv = 0; for (const [q, v] of votes) if (v > bv) { bv = v; best = q; } if (best >= 0 && bv >= comp.length * 0.3) for (const k of comp) lab[k] = best; } }
+    // 8. leftovers nobody marked that are thin (an outline just outside a mark) or small (a tip the mark missed)
+    // join the part they touch most. Only big, thick unmarked pieces stay "unmarked".
+    { const seen2 = new Uint8Array(N), small = nA * 0.005, thin = r * 3;
+      const inR = new Uint8Array(N); for (let k = 0; k < N; k++) if (lab[k] === REST) inR[k] = 1;
+      const dR = Core.distIn(inR, w, h);
+      for (let s0 = 0; s0 < N; s0++) { if (lab[s0] !== REST || seen2[s0]) continue; const comp = []; let md = 0; seen2[s0] = 1; st.push(s0);
+        while (st.length) { const k = st.pop(); comp.push(k); if (dR[k] > md) md = dR[k]; const x = k % w; for (const q of [k - w, k + w, x > 0 ? k - 1 : -1, x < w - 1 ? k + 1 : -1]) if (q >= 0 && q < N && !seen2[q] && lab[q] === REST) { seen2[q] = 1; st.push(q); } }
+        if (comp.length >= small && md > thin) continue;
+        const votes = new Map(); for (const k of comp) { const x = k % w; for (const q of [k - w, k + w, x > 0 ? k - 1 : -1, x < w - 1 ? k + 1 : -1]) if (q >= 0 && q < N && lab[q] >= 0 && lab[q] !== REST) votes.set(lab[q], (votes.get(lab[q]) || 0) + 1); }
+        let best = -1, bv = 0; for (const [q, v] of votes) if (v > bv) { bv = v; best = q; } if (best >= 0) for (const k of comp) lab[k] = best; } }
     return { lab, line, REST };
   }
   // small disconnected pieces of a label join the label they touch most
@@ -186,16 +212,21 @@ const AutoMarks = (() => {
     const lum = k => art[k * 4] * 0.3 + art[k * 4 + 1] * 0.59 + art[k * 4 + 2] * 0.11;
     const notVis = new Uint8Array(n);
     for (let k = 0; k < n; k++) { const a = art[k * 4 + 3]; if (lab[k] === i && a) { const j = k * 4; rgba[j] = art[j]; rgba[j + 1] = art[j + 1]; rgba[j + 2] = art[j + 2]; rgba[j + 3] = a; } else notVis[k] = 1; }
-    // How loose is the mark? Look at where it spills onto empty canvas or onto parts behind this one: if it reaches
-    // far past the visible part there, it is probably just as loose under the parts in front, so the hidden area is
-    // kept within `limit` px of what is visible. A tight mark is trusted as the hidden shape.
-    const dv = Core.distIn(notVis, w, h), sp = [];
-    for (let k = 0; k < n; k++) if (mark[k] && notVis[k]) { const l = lab[k]; if (!art[k * 4 + 3] || (l > i && l !== rest)) sp.push(dv[k]); }
-    sp.sort((a, b) => a - b); const loose = sp.length ? sp[Math.floor(sp.length * 0.9)] : 0, limit = loose > tight ? tight * 1.5 : Infinity;
+    // The mark is trusted as the whole part: everything in it that a part in front covers is the hidden bit.
+    // (An earlier version shrank the hidden area when a mark looked loose; on fully marked models that left the
+    // parts at the back full of holes, because most of them is hidden.)
+    const dv = null, limit = Infinity;
     // Art nobody marked has no known depth. Deep inside this part's mark it is taken to lie in front (hair over a
     // forehead); near the mark's edge it is taken as the mark spilling over something behind, and left alone.
     const dm = Core.distIn(mark, w, h);
-    for (let k = 0; k < n; k++) if (mark[k] && notVis[k] && art[k * 4 + 3] && lab[k] !== i && dv[k] <= limit && (lab[k] < i || (lab[k] === rest && dm[k] > tight * 2))) { fill[k] = 1; hid++; }
+    // Art nobody marked, deep inside this mark, is taken to lie in front (hair over a forehead) and is patched under.
+    // Art of a part ordered BEHIND this one is never painted over (that would change the picture); app.js fixes the
+    // order first when the art clearly shows a part in front of one listed above it.
+    const conflicts = new Map();
+    for (let k = 0; k < n; k++) { if (!mark[k] || !notVis[k] || !art[k * 4 + 3] || lab[k] === i || lab[k] < 0) continue;
+      const l = lab[k]; if (l < i) { fill[k] = 1; hid++; continue; }
+      if (l === rest) { if (dm[k] > tight * 2) { fill[k] = 1; hid++; } continue; }
+      if (dm[k] > tight) conflicts.set(l, (conflicts.get(l) || 0) + 1); } // a part behind shows here: not painted over, so the picture stays the same
     // smooth edge where the part meets art behind it that it does not cover with its own patch: line colour + alpha by darkness
     const R2 = 3;
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const k = y * w + x; if (lab[k] !== i || !rgba[k * 4 + 3]) continue;
@@ -211,16 +242,16 @@ const AutoMarks = (() => {
     if (shadow) { let ns = 0; for (let k = 0; k < n; k++) if (shadow[k] && lab[k] === i && src[k]) ns++;
       if (ns) { sh = new Uint8ClampedArray(n * 4);
         for (let k = 0; k < n; k++) if (shadow[k] && lab[k] === i && src[k]) { for (let c = 0; c < 4; c++) sh[k * 4 + c] = rgba[k * 4 + c]; src[k] = 0; fill[k] = 1; hid++; } } }
-    if (!hid) return { rgba, ok: true, hidden: 0, fill, shadowPx: sh };
+    if (!hid) return { rgba, ok: true, hidden: 0, fill, shadowPx: sh, conflicts };
     // rough marks are wobbly: smooth the hidden shape a little, never into pixels the part shows
     const Pm = new Uint8Array(n); for (let k = 0; k < n; k++) Pm[k] = fill[k] || rgba[k * 4 + 3] > 0 ? 1 : 0;
     const sm = smoothMask(Pm, w, h, 2);
     for (let k = 0; k < n; k++) if (fill[k] || sm[k]) fill[k] = sm[k] && !src[k] && (mark[k] || fill[k]) ? 1 : 0;
     const r = Core.autofill(rgba, src, fill, w, h, { clean: 1, mode });
-    if (!r.ok) return { rgba, ok: false, hidden: hid, fill, shadowPx: sh };
+    if (!r.ok) return { rgba, ok: false, hidden: hid, fill, shadowPx: sh, conflicts };
     const out = new Uint8ClampedArray(r.rgba.buffer, r.rgba.byteOffset, n * 4);
     if (outline) continueOutline(out, rgba, fill, w, h);
-    return { rgba: out, ok: true, hidden: hid, fill, shadowPx: sh };
+    return { rgba: out, ok: true, hidden: hid, fill, shadowPx: sh, conflicts };
   }
   function smoothMask(m, w, h, r) { const b = boxSum(Float32Array.from(m), w, h, r), a = (2 * r + 1) ** 2; return Uint8Array.from(b, v => v / a >= 0.5 ? 1 : 0); }
   // if the part's visible silhouette has an outline, draw the same outline along the silhouette of its hidden area

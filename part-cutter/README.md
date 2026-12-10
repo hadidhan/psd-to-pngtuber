@@ -8,7 +8,7 @@ Cut a drawing into parts and patch what is hidden behind them, in one page. Runs
    - **Lasso** (L): drag around the part.
    - **Polygon** (P): click points; click the first point, double-click or press Enter to close.
    - **Rectangle** (M) and **Selection pen** (S, a round brush that paints a selection).
-   - **Stabilizer** style **Follow the path** (default, like Clip Studio: the line runs behind the pen along the path you drew and catches up; curves are kept) or **Rubber band**. Strength 0–30:
+   - **Stabilizer** style **Weighted rubber band** (default, like Clip Studio: pulled fast the line is held back, then chases smoothly without the shaking and comes in to the pen when you stop; a higher level is heavier), **Light band (old)** or **Follow the path**. Strength 0–30:
    - Rubber band details (0–10, in the ⋯ menu next to the tool options in the top bar) works in three steps: a jitter filter (the 1€ filter: strong smoothing when the pen moves slowly, almost no lag when it moves fast), a rubber band (the line is pulled toward the pen like a spring; drawn fast it trails behind, up to 7 px per stabilizer step, held still it creeps in to the pen; the line ends where the pen is lifted), and a last smoothing of the finished line.
    - New / Add / Subtract (top bar), or hold Shift to add and Alt to subtract. Ctrl+A select all, Ctrl+D deselect, Ctrl+Shift+I invert.
 4. Click **Cut** (Ctrl+X, or type a name and press Enter). The selected pixels move to a new layer just above, named from the box (or "Body part"). The area they leave in the original layer is painted with the marker colour (default **#FF00FF**). Cut as many parts as you need; a part cut from an already marked area keeps that marker too.

@@ -167,6 +167,36 @@ function testPSD() {
   ok(heavy.after300 > 50, 'heavy stabilizer: it is pulled in slowly (' + heavy.after300.toFixed(0) + ' px still to go after 0.3 s)');
   ok(heavy.endGap < 2, 'heavy stabilizer: the line still ends where the pen was lifted');
   await page.keyboard.press('Control+d'); await page.evaluate(() => { window.__PC.T.stab = 10; window.__PC.T.stabMode = 'trail'; });
+  // weighted rubber band (default): held back first, chases smoothly, comes in to the pen, filters shaking
+  await page.evaluate(() => { window.__PC.T.stab = 10; window.__PC.T.stabMode = 'spring'; });
+  const spr = await page.evaluate(async () => {
+    const cv = document.getElementById('cv'), r = cv.getBoundingClientRect(), x0 = r.left + 120, y0 = r.top + 200, wait = ms => new Promise(f => setTimeout(f, ms));
+    const ev = (type, x, y) => cv.dispatchEvent(new PointerEvent(type, { pointerId: 45, pointerType: 'pen', clientX: x, clientY: y, bubbles: true, button: 0, buttons: 1 }));
+    const scr = d => { const v = window.__PC.view, c = Math.cos(v.r), s = Math.sin(v.r); return [v.ox + c * d.x * v.s - s * d.y * v.s, v.oy + s * d.x * v.s + c * d.y * v.s]; };
+    ev('pointerdown', x0, y0); await wait(20); ev('pointermove', x0 + 300, y0); await wait(35);
+    const [b1] = scr(window.__PC.I.lazy), held = (b1 - (x0 - r.left)) / 300; // share of the pull done after 35 ms
+    await wait(900); const [b2] = scr(window.__PC.I.lazy), still = Math.abs((x0 + 300 - r.left) - b2);
+    // overshoot check: the tip never passes the pen
+    const pts = window.__PC.I.pts.map(p => p[0] * window.__PC.view.s + window.__PC.view.ox); const over = Math.max(...pts) - (x0 + 300 - r.left);
+    ev('pointerup', x0 + 300, y0); return { held, still, over };
+  });
+  ok(spr.held < 0.35, 'weighted band: a sudden pull is held back first (' + (spr.held * 100).toFixed(0) + '% done after 35 ms)');
+  ok(spr.still < 0.6, 'weighted band: held still, the line comes in until it touches the pen (' + spr.still.toFixed(2) + ' px left)');
+  ok(spr.over < 1, 'weighted band: no overshoot past the pen (' + spr.over.toFixed(2) + ' px)');
+  const sjit = await page.evaluate(async () => {
+    const cv = document.getElementById('cv'), r = cv.getBoundingClientRect(), x0 = r.left + 150, y0 = r.top + 250, wait = ms => new Promise(f => setTimeout(f, ms));
+    const ev = (type, x, y) => cv.dispatchEvent(new PointerEvent(type, { pointerId: 46, pointerType: 'pen', clientX: x, clientY: y, bubbles: true, button: 0, buttons: 1 }));
+    let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5;
+    ev('pointerdown', x0, y0); let raw = 0; for (let i = 1; i <= 60; i++) { const n = rnd() * 8; raw += n * n; ev('pointermove', x0 + i * 4, y0 + n); await wait(16); }
+    const v = window.__PC.view, pts = window.__PC.I.pts.map(p => p[1] * v.s + v.oy - (y0 - r.top)).slice(10); ev('pointerup', x0 + 240, y0);
+    return { raw: Math.sqrt(raw / 60), out: Math.sqrt(pts.reduce((a, b) => a + b * b, 0) / pts.length) };
+  });
+  ok(sjit.out < sjit.raw * 0.25, 'weighted band: shaking is filtered (' + sjit.raw.toFixed(2) + ' px -> ' + sjit.out.toFixed(2) + ' px)');
+  await page.keyboard.press('Control+d'); await page.evaluate(() => { window.__PC.T.stabMode = 'trail'; });
+  // iPad: no page text selection / long-press menu outside text boxes
+  const nosel = await page.evaluate(() => { const st = getComputedStyle(document.body); const e = new Event('selectstart', { bubbles: true, cancelable: true }); document.getElementById('cv').dispatchEvent(e);
+    const e2 = new Event('selectstart', { bubbles: true, cancelable: true }); document.getElementById('mkname').dispatchEvent(e2); return { us: st.userSelect || st.webkitUserSelect, blocked: e.defaultPrevented, inputOk: !e2.defaultPrevented }; });
+  ok(nosel.us === 'none' && nosel.blocked && nosel.inputOk, 'no text selection on the page or canvas (iPad long press), still allowed in text boxes');
   // trail style (default, like CSP): the line runs behind the pen along the drawn path, so corners are kept
   await page.evaluate(() => { window.__PC.T.stab = 20; });
   const trail = await page.evaluate(async () => {

@@ -18,10 +18,10 @@ let dlNs = null;
 (async () => { if (window.claude && claude.use) { try { dlNs = await claude.use('downloads'); } catch (e) { dlNs = null; } } })();
 
 // ---------- settings (remembered) ----------
-const T = { tool: 'lasso', mode: 'new', stab: 4, stabMode: 'trail', penOnly: false, size: { selpen: 40, brush: 24, eraser: 40 }, color: [255, 0, 255], tol: 40, fill: 'stretch', dots: false, autoPatch: false };
-try { const s = JSON.parse(localStorage.getItem('pc-set') || 'null'); if (s) { if (s.stab >= 0) T.stab = s.stab; if (s.size) Object.assign(T.size, s.size); if (s.fill) T.fill = s.fill === 'blend' && !s.fillV ? 'stretch' : s.fill; T.penOnly = !!s.penOnly; T.autoPatch = !!s.autoPatch; if (s.stabMode) T.stabMode = s.stabMode; } } catch (e) {}
+const T = { tool: 'lasso', mode: 'new', stab: 8, stabMode: 'spring', penOnly: false, size: { selpen: 40, brush: 24, eraser: 40 }, color: [255, 0, 255], tol: 40, fill: 'stretch', dots: false, autoPatch: false };
+try { const s = JSON.parse(localStorage.getItem('pc-set') || 'null'); if (s) { if (s.stab >= 0) T.stab = s.stab; if (s.size) Object.assign(T.size, s.size); if (s.fill) T.fill = s.fill === 'blend' && !s.fillV ? 'stretch' : s.fill; T.penOnly = !!s.penOnly; T.autoPatch = !!s.autoPatch; if (s.stabMode && s.stabV === 2) T.stabMode = s.stabMode; /* stabV 2: the weighted band became the default */ } } catch (e) {}
 try { const s = JSON.parse(localStorage.getItem('mp-colour') || 'null'); if (s && s.c && s.c.length === 3) { T.color = s.c; T.tol = s.t || 40; } } catch (e) {}
-const saveSet = () => { try { localStorage.setItem('pc-set', JSON.stringify({ stab: T.stab, size: T.size, fill: T.fill, fillV: 2, penOnly: T.penOnly, autoPatch: T.autoPatch, stabMode: T.stabMode })); localStorage.setItem('mp-colour', JSON.stringify({ c: T.color, t: T.tol })); } catch (e) {} };
+const saveSet = () => { try { localStorage.setItem('pc-set', JSON.stringify({ stab: T.stab, size: T.size, fill: T.fill, fillV: 2, penOnly: T.penOnly, autoPatch: T.autoPatch, stabMode: T.stabMode, stabV: 2 })); localStorage.setItem('mp-colour', JSON.stringify({ c: T.color, t: T.tol })); } catch (e) {} };
 
 // ---------- document: a tree of layers and folders, top -> bottom ----------
 let D = null, act = null, picked = new Set(), nid = 0;
@@ -274,6 +274,11 @@ function cancelTool() { I = null; poly = null; requestDraw('tool'); }
 document.querySelectorAll('#tools [data-t]').forEach(b => b.addEventListener('click', () => setTool(b.dataset.t)));
 $('mode').addEventListener('click', e => { const b = e.target.closest('[data-m]'); if (!b) return; T.mode = b.dataset.m; [...$('mode').children].forEach(x => x.classList.toggle('on', x === b)); });
 $('size').addEventListener('input', e => { T.size[T.tool] = +e.target.value; $('sizev').textContent = e.target.value; saveSet(); requestDraw('tool'); });
+// iPad: never start a text selection or the long-press menu outside text boxes, and drop any selection a long press made
+const isTextEl = t => !!(t && t.closest && t.closest('input,textarea,select,[contenteditable]'));
+document.addEventListener('selectstart', e => { if (!isTextEl(e.target)) e.preventDefault(); });
+document.addEventListener('contextmenu', e => { if (!isTextEl(e.target)) e.preventDefault(); });
+$('stage').addEventListener('pointerdown', () => { const sel = window.getSelection && window.getSelection(); if (sel && sel.rangeCount && !isTextEl(document.activeElement)) sel.removeAllRanges(); }, true);
 $('stab').addEventListener('input', e => { T.stab = +e.target.value; $('stabv').textContent = e.target.value; saveSet(); });
 $('stab').value = T.stab; $('stabv').textContent = T.stab;
 $('stabm').value = T.stabMode; $('stabm').addEventListener('change', e => { T.stabMode = e.target.value; saveSet(); });
@@ -301,14 +306,14 @@ function oneEuro(minCut, beta) {
 const bandLen = () => T.stab <= 10 ? T.stab * 7 : 70 + (T.stab - 10) * 12, bandTau = () => T.stab <= 10 ? T.stab * 14 : 140 + (T.stab - 10) * 35; // screen px, ms
 function stabStart(e, r) {
   const q = { x: e.clientX - r.left, y: e.clientY - r.top }, mc = Math.max(0.8, 8 - T.stab * 0.7);
-  Object.assign(I, { fx: oneEuro(mc, 0.004), fy: oneEuro(mc, 0.004), raw: { ...q }, P: { ...q }, B: { ...q }, last: { ...q }, t: e.timeStamp || performance.now(), tr: [{ ...q, s: 0 }], ts: 0 }); I.te = I.t;
+  Object.assign(I, { fx: oneEuro(mc, 0.004), fy: oneEuro(mc, 0.004), raw: { ...q }, P: { ...q }, B: { ...q }, last: { ...q }, t: e.timeStamp || performance.now(), tr: [{ ...q, s: 0 }], ts: 0, v: { x: 0, y: 0 } }); I.te = I.t;
   I.fx(q.x, I.t); I.fy(q.y, I.t);
   const tick = () => { if (!I || I.kind !== 'stroke' || !I.B) return; const now = performance.now(); if (now - I.te > 16) { I.P = { x: I.fx(I.raw.x, now), y: I.fy(I.raw.y, now) }; } stabStep(now); requestDraw('tool'); requestAnimationFrame(tick); }; // the pen held still keeps feeding its position, so the line arrives there
   if (T.stab > 0) requestAnimationFrame(tick);
 }
 function stabInput(ev, r) {
   const ts = ev.timeStamp || performance.now(); I.te = ts; I.raw = { x: ev.clientX - r.left, y: ev.clientY - r.top };
-  I.P = T.stab > 0 ? { x: I.fx(I.raw.x, ts), y: I.fy(I.raw.y, ts) } : { ...I.raw };
+  I.P = T.stab > 0 ? { x: I.fx(I.raw.x, ts), y: I.fy(I.raw.y, ts) } : { ...I.raw }; // shaking filtered first (1€), then the band
   stabStep(ts);
 }
 // Trail style (default, like the Clip Studio stabilizer in his video): the line tip runs along the path the pen has
@@ -334,9 +339,24 @@ function trailStep(now, finish) {
   I.ts = s1; const B = trailPoint(s1); I.B.x = B.x; I.B.y = B.y; I.lazy = toDoc(B.x, B.y); I.cur = toDoc(I.raw.x, I.raw.y);
   if (Math.hypot(B.x - I.last.x, B.y - I.last.y) >= 1.5 || finish) { I.pts.push([I.lazy.x, I.lazy.y]); I.last = { ...B }; }
 }
+// Weighted rubber band (default; he described Clip Studio's feel: pulled fast, the line is held back first, then
+// chases along a steady path, ignoring the pen's shaking, and when the pen stops it comes in until it touches it).
+// The line tip is a weight on a critically damped spring tied to the pen (second order: it starts from rest, so a
+// sudden pull is held back first; shaking is filtered strongly; no overshoot). Higher levels = a softer spring and
+// a heavier weight: the catch-up takes longer. Settling time 30 ms + 17 ms per level (level 10: 0.2 s, 30: 0.54 s).
+const springW = () => 5.8 / ((30 + 17 * T.stab) / 1000); // rad/s
+function springStep(now) {
+  const B = I.B, P = I.P, om = springW(); let dt = Math.max(0, now - I.t); I.t = Math.max(I.t, now);
+  if (!I.v) I.v = { x: 0, y: 0 }; const v = I.v;
+  while (dt > 0) { const h = Math.min(dt, 2) / 1000; dt -= Math.min(dt, 2); // 2 ms steps (semi-implicit Euler, stable here)
+    v.x += (om * om * (P.x - B.x) - 2 * om * v.x) * h; v.y += (om * om * (P.y - B.y) - 2 * om * v.y) * h; B.x += v.x * h; B.y += v.y * h; }
+  I.lazy = toDoc(B.x, B.y); I.cur = toDoc(I.raw.x, I.raw.y);
+  if (Math.hypot(B.x - I.last.x, B.y - I.last.y) >= 1.5) { I.pts.push([I.lazy.x, I.lazy.y]); I.last = { ...B }; }
+}
 function stabStep(now) {
   const B = I.B, P = I.P;
-  if (T.stab > 0 && T.stabMode !== 'band') return trailStep(now, false);
+  if (T.stab > 0 && T.stabMode === 'spring') return springStep(now);
+  if (T.stab > 0 && T.stabMode === 'trail') return trailStep(now, false);
   if (T.stab <= 0) { B.x = P.x; B.y = P.y; }
   else {
     let dt = Math.max(0, now - I.t); I.t = Math.max(I.t, now); const tau = bandTau(), L = bandLen();
@@ -348,7 +368,10 @@ function stabStep(now) {
 }
 function stabFinish() { // let the band catch up with where the pen was lifted, so the line ends there
   if (T.stab <= 0 || !I.B) return; I.P = { ...I.raw };
-  if (T.stabMode !== 'band') { trailStep(performance.now(), true); const e = toDoc(I.raw.x, I.raw.y); I.pts.push([e.x, e.y]); return; }
+  if (T.stabMode === 'trail') { trailStep(performance.now(), true); const e = toDoc(I.raw.x, I.raw.y); I.pts.push([e.x, e.y]); return; }
+  if (T.stabMode === 'spring') { // keep the weight moving after the lift until it rests on the lift point: the line ends there along its own curve
+    for (let i = 0; i < 2000 && (Math.hypot(I.P.x - I.B.x, I.P.y - I.B.y) > 0.5 || Math.hypot(I.v ? I.v.x : 0, I.v ? I.v.y : 0) > 5); i++) springStep(I.t + 8);
+    const e = toDoc(I.raw.x, I.raw.y); I.pts.push([e.x, e.y]); return; }
   for (let i = 0; i < 1000 && Math.hypot(I.P.x - I.B.x, I.P.y - I.B.y) > 0.75; i++) stabStep(I.t + 16);
   const e = toDoc(I.raw.x, I.raw.y); I.pts.push([e.x, e.y]);
 }
@@ -651,17 +674,36 @@ async function autoMarks() {
     const art = ag.getImageData(0, 0, w, h).data;
     let any = false; for (let k = 3; k < art.length; k += 4) if (art[k] > 20) { any = true; break; }
     if (!any) { hideBusy(); return status('There is no visible art outside the MARKS folder to cut.'); }
-    const R = new Int16Array(N).fill(-1), marks = [];
-    for (let i = nM - 1; i >= 0; i--) { // back -> front, so the front mark wins
-      const c = alphaCrop(parts[i], s, w, h); marks[i] = c; if (!c) continue;
-      for (let y = 0; y < c.h; y++) for (let x = 0; x < c.w; x++) if (c.m[y * c.w + x]) R[(c.y + y) * w + c.x + x] = i;
-    }
     let shade = null;
     if (shadows.length) { shade = new Uint8Array(N); for (const L of shadows) { const c = alphaCrop(L, s, w, h); if (!c) continue; for (let y = 0; y < c.h; y++) for (let x = 0; x < c.w; x++) if (c.m[y * c.w + x]) shade[(c.y + y) * w + c.x + x] = 1; } }
-    // 2. analyse (line width and distances scale with the canvas)
+    const run = () => { // rough owner map (front wins) + analysis, for the current order of `parts`
+      const R = new Int16Array(N).fill(-1), marks = [];
+      for (let i = nM - 1; i >= 0; i--) { const c = alphaCrop(parts[i], s, w, h); marks[i] = c; if (!c) continue;
+        for (let y = 0; y < c.h; y++) for (let x = 0; x < c.w; x++) if (c.m[y * c.w + x]) R[(c.y + y) * w + c.x + x] = i; }
+      const res = AutoMarks.analyze(art, w, h, R, marks, nM, { shade, lineW: Math.max(2, Math.round(Math.max(D.w, D.h) * 0.0016 * s)), band: Math.max(5, Math.round(Math.max(w, h) / 300)) });
+      res.marks = marks; return res;
+    };
     $('busyt').textContent = 'Finding the parts along the lines…'; bar(0.05); await tick();
-    const A = AutoMarks.analyze(art, w, h, R, marks, nM, { shade, lineW: Math.max(2, Math.round(Math.max(D.w, D.h) * 0.0016 * s)), band: Math.max(5, Math.round(Math.max(w, h) / 300)) });
+    let A = run();
+    // Order check: if a part listed lower clearly shows over a good share of its own art deep inside the mark of a part
+    // listed above it (an arm over the torso), the list is wrong there: move it up and analyse again. Features drawn on
+    // a surface (a mouth on the face) cover only a small share of the surface, so they never trigger this.
+    const moved = [];
+    { const margin = Math.max(3, Math.max(D.w, D.h) * 0.005 * s), cnt = new Map(), bnd = new Map(), touch = new Map(), vis = new Float64Array(nM + 1);
+      for (let k = 0; k < N; k++) if (A.lab[k] >= 0) vis[A.lab[k]]++;
+      for (let i = 0; i < nM; i++) { const M = A.marks[i]; if (!M) continue; const dp = Core.distIn(M.m, M.w, M.h);
+        for (let y = 0; y < M.h; y++) for (let x = 0; x < M.w; x++) { const q = y * M.w + x; if (!M.m[q] || dp[q] <= margin) continue; const k = (M.y + y) * w + M.x + x, l = A.lab[k]; if (l < 0 || l === i || l >= nM) continue; const key = i * 4096 + l; cnt.set(key, (cnt.get(key) || 0) + 1);
+          // how much of this piece's border touches part i's own visible pixels: a lot for something i is drawn on
+          // (skin around an eye), little for something lying over i's hidden bit (a horn over the scalp)
+          for (const nq of [k - 1, k + 1, k - w, k + w]) { if (nq < 0 || nq >= N) continue; const nl = A.lab[nq]; if (nl === l) continue; bnd.set(key, (bnd.get(key) || 0) + 1); if (nl === i) touch.set(key, (touch.get(key) || 0) + 1); } } }
+      const pairs = []; for (const [key, c] of cnt) { const i = Math.floor(key / 4096), j = key % 4096; if (j < i) continue; // j is listed behind i but shows inside i's mark
+        const back = cnt.get(j * 4096 + i) || 0, tch = (touch.get(key) || 0) / Math.max(1, bnd.get(key) || 0);
+        if (c >= N * 2e-4 && c >= back * 3 && ((c >= vis[j] * 0.05 && tch < 0.5) || (c >= vis[j] * 0.015 && tch < 0.15))) pairs.push({ i, j, c }); }
+      if (pairs.length) { pairs.sort((a, b) => b.c - a.c); const order = parts.slice();
+        for (const { i, j } of pairs) { const pi = order.indexOf(parts[i]), pj = order.indexOf(parts[j]); if (pj > pi) { order.splice(pj, 1); order.splice(pi, 0, parts[j]); moved.push(`${parts[j].name} above ${parts[i].name}`); } }
+        parts.splice(0, nM, ...order); $('busyt').textContent = 'Fixing the order and looking again…'; await tick(); A = run(); } }
     const { lab, REST } = A;
+    if (window.__AMDBG) window.__AMDBG = { lab, w, h, s, names: parts.map(p => p.name) }; // for tests
     // a cast shadow lies on the part furthest back under it: only that part gets it patched away
     const shadowOf = parts.map(() => []);
     for (const L of shadows) { const c = alphaCrop(L, s, w, h); if (!c) continue; const cnt = new Int32Array(nM + 1); let tot = 0;
@@ -681,7 +723,7 @@ async function autoMarks() {
       const c = cpu(r.w, r.h), g = g2(c); renderNodes(g, D.root, { s: 1, ox: r.x, oy: r.y, mode: 'full', vis: notM });
       const artC = g.getImageData(0, 0, r.w, r.h).data, mark = maskCrop([parts[i]], r);
       const sh = shadowOf[i].length ? maskCrop(shadowOf[i], r) : null;
-      const res = AutoMarks.buildPart(artC, AutoMarks.upCrop(lab, w, h, D.w, D.h, r.x, r.y, r.w, r.h), mark, r.w, r.h, i, { mode, shadow: sh, rest: REST, tight: Math.max(8, Math.round(Math.max(D.w, D.h) * 0.01)) });
+      const res = AutoMarks.buildPart(artC, AutoMarks.upCrop(lab, w, h, D.w, D.h, r.x, r.y, r.w, r.h), mark, r.w, r.h, i, { mode, shadow: sh, rest: REST, tight: Math.max(6, Math.round(Math.max(D.w, D.h) * 0.005)) });
       if (!res.ok) { const [cr, cg, cb] = T.color; for (let k = 0; k < mark.length; k++) if (res.fill[k]) { res.rgba[k * 4] = cr; res.rgba[k * 4 + 1] = cg; res.rgba[k * 4 + 2] = cb; res.rgba[k * 4 + 3] = 255; } bad.push(parts[i].name); }
       g.putImageData(new ImageData(res.rgba, r.w, r.h), 0, 0);
       const bb = alphaBox(c); if (!bb) { empty.push(parts[i].name); continue; }
@@ -708,7 +750,8 @@ async function autoMarks() {
     status(`Made ${out.length - nShadow} part layers` + (rest ? ' plus "Unmarked" (art no mark covered)' : '') + (nShadow ? `, and ${nShadow} hidden shadow layer(s) with the shadows that were patched away` : '') + '.'
       + (paper ? ` "${paper.name}" was left out of the art (a flat background).` : '') + ' The originals and marks are in the hidden folder "Before auto cut"; one Ctrl+Z undoes everything.'
       + (bad.length ? ` Could not patch (nothing to take colour from, left in the marker colour): ${bad.join(', ')}.` : '')
-      + (empty.length ? ` No visible art under: ${empty.join(', ')}.` : ''));
+      + (empty.length ? ` No visible art under: ${empty.join(', ')}.` : '')
+      + (moved.length ? ` Order fixed from the art (the marks list said otherwise): ${moved.join('; ')}. The Parts folder uses the fixed order; if that is wrong, change the marks and run again.` : ''));
   } catch (e) { console.error(e); hideBusy(); status('Auto cut failed: ' + (e && e.message || e) + '. The file may be too big for this device.'); }
 }
 
