@@ -27,3 +27,5 @@ Layout: top bar has file, undo, canvas size and the active tool's options (⋯ h
 Edit `src/shell.html` (markup, CSS) and `src/app.js` (UI), then run `python3 part-cutter/build.py` to rebuild `index.html`. The PSD reader/writer and the fill come from `magenta-patch/src/core.js`, so rebuild this page after changing that file too.
 
 Test in headless Chromium (Playwright): `node part-cutter/tests/cut_test.js`.
+
+**Stabilizer** (in ⋯ / tool options): 0 is off, 1–10 smooths the line, 11–30 is heavy: the line trails further behind the pen and is pulled in slowly, like dragging a weight on a rubber band.

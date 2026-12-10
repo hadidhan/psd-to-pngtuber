@@ -150,6 +150,23 @@ function testPSD() {
   });
   ok(band.stretch > 20 && band.stretch <= 72, 'a fast pull stretches the band, but not past its length (' + band.stretch.toFixed(1) + ' px of max 70)');
   ok(band.still < 2, 'held still, the line creeps in to the pen (' + band.still.toFixed(2) + ' px left)');
+  // heavy range: at 30 the band is 310 px long and slow, the line still ends where the pen lifts
+  await page.evaluate(() => { window.__PC.T.stab = 30; });
+  const heavy = await page.evaluate(async () => {
+    const cv = document.getElementById('cv'), r = cv.getBoundingClientRect(), x0 = r.left + 100, y0 = r.top + 200, wait = ms => new Promise(f => setTimeout(f, ms));
+    const ev = (type, x, y) => cv.dispatchEvent(new PointerEvent(type, { pointerId: 43, pointerType: 'pen', clientX: x, clientY: y, bubbles: true, button: 0, buttons: 1 }));
+    const scr = d => { const v = window.__PC.view, c = Math.cos(v.r), s = Math.sin(v.r); return [v.ox + c * d.x * v.s - s * d.y * v.s, v.oy + s * d.x * v.s + c * d.y * v.s]; };
+    ev('pointerdown', x0, y0); await wait(30); ev('pointermove', x0 + 500, y0);
+    const [b1] = scr(window.__PC.I.lazy), stretch = (x0 + 500 - r.left) - b1;
+    await wait(300); const [b2] = scr(window.__PC.I.lazy), after300 = (x0 + 500 - r.left) - b2;
+    const pts = window.__PC.I.pts; ev('pointerup', x0 + 500, y0);
+    const v = window.__PC.view, end = pts[pts.length - 1], endX = end[0] * v.s + v.ox;
+    return { stretch, after300, endGap: Math.abs(endX - (x0 + 500 - r.left)) };
+  });
+  ok(heavy.stretch > 250 && heavy.stretch <= 312, 'heavy stabilizer: a fast pull trails far behind, up to the band length (' + heavy.stretch.toFixed(0) + ' px of max 310)');
+  ok(heavy.after300 > 50, 'heavy stabilizer: it is pulled in slowly (' + heavy.after300.toFixed(0) + ' px still to go after 0.3 s)');
+  ok(heavy.endGap < 2, 'heavy stabilizer: the line still ends where the pen was lifted');
+  await page.keyboard.press('Control+d'); await page.evaluate(() => { window.__PC.T.stab = 10; });
   const jit = await page.evaluate(async () => {
     const cv = document.getElementById('cv'), r = cv.getBoundingClientRect(), x0 = r.left + 150, y0 = r.top + 250, wait = ms => new Promise(f => setTimeout(f, ms));
     const ev = (type, x, y) => cv.dispatchEvent(new PointerEvent(type, { pointerId: 42, pointerType: 'pen', clientX: x, clientY: y, bubbles: true, button: 0, buttons: 1 }));

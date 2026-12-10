@@ -294,9 +294,10 @@ function oneEuro(minCut, beta) {
   let x = null, dx = 0, t = 0; const a = (fc, dt) => { const r = 2 * Math.PI * fc * dt; return r / (r + 1); };
   return (v, ts) => { if (x === null) { x = v; t = ts; return v; } const dt = Math.max((ts - t) / 1000, 0.001); t = ts; dx += a(1, dt) * ((v - x) / dt - dx); x += a(minCut + beta * Math.abs(dx), dt) * (v - x); return x; };
 }
-const bandLen = () => T.stab * 7, bandTau = () => T.stab * 14; // screen px, ms
+// 0-10 as before; 11-30 is the heavy range (he asked for a line that feels weighted when pulled): longer band, much slower spring
+const bandLen = () => T.stab <= 10 ? T.stab * 7 : 70 + (T.stab - 10) * 12, bandTau = () => T.stab <= 10 ? T.stab * 14 : 140 + (T.stab - 10) * 35; // screen px, ms
 function stabStart(e, r) {
-  const q = { x: e.clientX - r.left, y: e.clientY - r.top }, mc = 8 - T.stab * 0.7;
+  const q = { x: e.clientX - r.left, y: e.clientY - r.top }, mc = Math.max(0.8, 8 - T.stab * 0.7);
   Object.assign(I, { fx: oneEuro(mc, 0.004), fy: oneEuro(mc, 0.004), raw: { ...q }, P: { ...q }, B: { ...q }, last: { ...q }, t: e.timeStamp || performance.now() }); I.te = I.t;
   I.fx(q.x, I.t); I.fy(q.y, I.t);
   const tick = () => { if (!I || I.kind !== 'stroke' || !I.B) return; const now = performance.now(); if (now - I.te > 16) { I.P = { x: I.fx(I.raw.x, now), y: I.fy(I.raw.y, now) }; } stabStep(now); requestDraw('tool'); requestAnimationFrame(tick); }; // the pen held still keeps feeding its position, so the line arrives there
@@ -320,7 +321,7 @@ function stabStep(now) {
 }
 function stabFinish() { // let the band catch up with where the pen was lifted, so the line ends there
   if (T.stab <= 0 || !I.B) return; I.P = { ...I.raw };
-  for (let i = 0; i < 90 && Math.hypot(I.P.x - I.B.x, I.P.y - I.B.y) > 0.75; i++) stabStep(I.t + 16);
+  for (let i = 0; i < 1000 && Math.hypot(I.P.x - I.B.x, I.P.y - I.B.y) > 0.75; i++) stabStep(I.t + 16);
   const e = toDoc(I.raw.x, I.raw.y); I.pts.push([e.x, e.y]);
 }
 function pickLayerAt(p) { // Ctrl+Shift+click: make the top visible layer that has a pixel here the active layer
