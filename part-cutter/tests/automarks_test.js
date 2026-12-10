@@ -53,6 +53,26 @@ function testPSD() {
   ok(r.outline[0] < 80 && r.outline[3] > 200, 'the body outline is kept');
   await page.evaluate(() => window.__PC.undo());
   ok((await page.evaluate(() => window.__PC.D.root.map(x => x.name).join())) === 'MARKS,Art', 'one undo brings back the original layers');
+  // marking in the page: + Part, then the lasso paints the mark instead of selecting
+  await page.evaluate(() => { const P = window.__PC; P.undo(); }); // back to before the auto cut: MARKS + Art
+  await page.evaluate(() => { const P = window.__PC; const A = P.layers().find(l => l.name === 'Art'); const w = P.where(A); P.D.root.splice(0, P.D.root.length, A); P.act = A; });
+  await page.fill('#mkname', 'Face'); await page.press('#mkname', 'Enter');
+  const m1 = await page.evaluate(() => { const P = window.__PC; return { root: P.D.root.map(n => n.name).join(), act: P.act.name, op: P.D.root[0].opacity }; });
+  ok(m1.root === 'MARKS,Art' && m1.act === 'Face' && m1.op === 128, 'Enter in the name box adds a mark layer "Face" in a new half-transparent MARKS folder on top');
+  await page.evaluate(({ CX, CY, RR }) => { const P = window.__PC, pts = []; for (let a = 0; a < 6.28; a += 0.1) pts.push([CX + (RR + 3) * Math.cos(a), CY + (RR + 3) * Math.sin(a)]); P.addSel({ t: 'poly', pts }, 'new'); }, { CX, CY, RR });
+  const m2 = await page.evaluate(() => { const P = window.__PC, L = P.act, d = L.c.getContext('2d').getImageData(0, 0, L.c.width, L.c.height).data; let n = 0; for (let k = 3; k < d.length; k += 4) if (d[k]) n++; return { n, sel: P.D.sel.length }; });
+  ok(m2.n > 7000 && m2.sel === 0, `on a mark layer the lasso paints the mark (${m2.n} px) and makes no selection`);
+  await page.click('#mkadd');
+  await page.evaluate(() => { const P = window.__PC; P.addSel({ t: 'poly', pts: [[57, 37], [243, 37], [243, 203], [57, 203]] }, 'new'); });
+  await page.evaluate(() => { const P = window.__PC; P.addSel({ t: 'poly', pts: [[0, 0], [20, 0], [20, 20]] }, 'sub'); });
+  const m3 = await page.evaluate(() => window.__PC.D.root[0].kids.map(l => l.name).join());
+  ok(m3 === 'Face,Part 2', 'a new mark goes under the active one (behind it); default names count up');
+  await page.click('#automk');
+  await page.waitForFunction(() => document.getElementById('busy').style.display === 'none' && /Made/.test(document.getElementById('status').textContent), null, { timeout: 60000 });
+  const m4 = await page.evaluate(() => window.__PC.D.root[0].kids.map(l => l.name).join());
+  ok(m4 === 'Face,Part 2', 'auto cut uses the marks made in the page: ' + m4);
+  const psd = await page.evaluate(() => { const c = window.__PC.buildPSD(); return Array.isArray(c) ? c.length : !!c; });
+  ok(psd, 'the result can be saved as PSD');
   ok(!errs.length, 'no page errors ' + errs.join(' | '));
   await browser.close(); console.log('automarks_test passed');
 })().catch(e => { console.error(e.message); process.exit(1); });

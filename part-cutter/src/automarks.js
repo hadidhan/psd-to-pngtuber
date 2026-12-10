@@ -1,24 +1,11 @@
 // ===== Auto cut from rough marks (MARKS folder) =====
 // The artist paints one rough mark per part (the whole part, also the bit hidden behind others), ordered front -> back.
-// analyze(): decides which part owns every visible pixel. The rough marks decide, except where a strong colour edge
-// runs close to the rough border: there the border snaps to the edge (watershed). Thin dark lines on a front/back
-// border are copied to the front part (its outline) and painted over on the back part.
+// analyze() decides which part owns every visible pixel. It works like a fill tool that "refers to" the lineart:
+// the art is split into areas closed by lines, and each area goes to a part. The rough marks only say which parts
+// are candidates for an area; when several marks cover it, the area's colours decide (compared with the colours deep
+// inside each part's own mark). Lines then go to the frontmost part they touch, so a part keeps its outline.
 const AutoMarks = (() => {
-  // seeded watershed with a bucket queue on typed arrays (a pixel gets its label when first reached)
-  function watershed(grad, w, h, markers, mask) {
-    const n = w * h, lab = new Int16Array(n).fill(-1), head = new Int32Array(256).fill(-1), tail = new Int32Array(256).fill(-1), next = new Int32Array(n).fill(-1);
-    const push = (k, g) => { if (tail[g] < 0) head[g] = k; else next[tail[g]] = k; tail[g] = k; next[k] = -1; };
-    for (let k = 0; k < n; k++) if (markers[k] >= 0 && mask[k]) { lab[k] = markers[k]; push(k, 0); }
-    let lvl = 0;
-    while (lvl < 256) {
-      const k = head[lvl]; if (k < 0) { lvl++; continue; }
-      head[lvl] = next[k]; if (head[lvl] < 0) tail[lvl] = -1;
-      const x = k % w, l = lab[k];
-      if (k >= w) vis(k - w); if (k < n - w) vis(k + w); if (x > 0) vis(k - 1); if (x < w - 1) vis(k + 1);
-      function vis(q) { if (lab[q] < 0 && mask[q]) { lab[q] = l; push(q, Math.max(grad[q], lvl)); } }
-    }
-    return lab;
-  }
+  const N4 = (k, w, n) => [k - w, k + w, k % w ? k - 1 : -1, (k + 1) % w ? k + 1 : -1].filter(q => q >= 0 && q < n);
   function boxSum(src, w, h, r) {
     const I = new Float64Array((w + 1) * (h + 1));
     for (let y = 0; y < h; y++) { let s = 0; for (let x = 0; x < w; x++) { s += src[y * w + x]; I[(y + 1) * (w + 1) + x + 1] = I[y * (w + 1) + x + 1] + s; } }
@@ -26,62 +13,155 @@ const AutoMarks = (() => {
     for (let y = 0; y < h; y++) { const a = Math.max(0, y - r), b = Math.min(h, y + r + 1); for (let x = 0; x < w; x++) { const c = Math.max(0, x - r), e = Math.min(w, x + r + 1); out[y * w + x] = I[b * (w + 1) + e] - I[a * (w + 1) + e] - I[b * (w + 1) + c] + I[a * (w + 1) + c]; } }
     return out;
   }
-  // art: rgba (w x h); R: rough owner per pixel (front wins, -1 none). Returns lab (REST = nM for unmarked art) and lineTo.
-  // marks (optional): [{ x, y, w, h, m }] each part's own mark at analysis size, used to give a part swallowed by a
-  // rough mark in front of it a seed of its own, so a real colour edge can still win it back
-  function analyze(art, w, h, R, nM, { band = 16, edgeGate = 40, minIsland = 80, lineDark = 22, lineReach = 6, marks = null } = {}) {
-    const N = w * h, REST = nM, A = new Uint8Array(N); for (let k = 0; k < N; k++) A[k] = art[k * 4 + 3] > 20 ? 1 : 0;
-    const Rl = k => R[k] >= 0 ? R[k] : REST;
-    // seeds: at least `band` px inside the rough marks, or half-way in for thin parts
+  // running max / min over a window of 2r+1 along rows, then columns: a square dilation / erosion
+  function run1(src, dst, len, stride, count, cstride, r, isMax) {
+    const buf = new Float32Array(len);
+    for (let c = 0; c < count; c++) {
+      const o = c * cstride;
+      for (let i = 0; i < len; i++) buf[i] = src[o + i * stride];
+      for (let i = 0; i < len; i++) { let v = isMax ? -1e9 : 1e9; const a = Math.max(0, i - r), b = Math.min(len - 1, i + r);
+        for (let j = a; j <= b; j++) { const t = buf[j]; if (isMax ? t > v : t < v) v = t; } // windows are a line width, small
+        dst[o + i * stride] = v; }
+    }
+  }
+  function morph(src, w, h, r, isMax) { const t = new Float32Array(w * h), o = new Float32Array(w * h); run1(src, t, w, 1, h, w, r, isMax); run1(t, o, h, w, w, 1, r, isMax); return o; }
+
+  // art: rgba (w x h). R: rough owner per pixel (front wins, -1 none). marks: [{ x, y, w, h, m }] per part at this size.
+  // Returns { lab (Int16: -1 transparent, nM = art no mark covers), line (Uint8), REST }.
+  function analyze(art, w, h, R, marks, nM, { shade = null, lineW = 4, lineDark = 28, edge = 70, band = 10, minArea = 12 } = {}) {
+    const N = w * h, REST = nM, A = new Uint8Array(N), lum = new Float32Array(N), st = [];
+    for (let k = 0; k < N; k++) { A[k] = art[k * 4 + 3] > 20 ? 1 : 0; lum[k] = A[k] ? art[k * 4] * 0.3 + art[k * 4 + 1] * 0.59 + art[k * 4 + 2] * 0.11 : 255; }
+    // 1. lines: thin dark strokes = pixels much darker than a closing (dilate, then erode) of the brightness
+    const r = Math.max(2, Math.round(lineW)), clo = morph(morph(lum, w, h, r, true), w, h, r, false), line = new Uint8Array(N);
+    for (let k = 0; k < N; k++) if (A[k] && clo[k] - lum[k] > lineDark) line[k] = 1;
+    // areas are also closed by strong colour edges (two flat colours meeting without a line between them)
+    const grad = Core.gradient(art, w, h), bar = new Uint8Array(N);
+    for (let k = 0; k < N; k++) if (line[k] || grad[k] >= edge) bar[k] = 1;
+    // 2. areas closed by lines (4-connected); tiny ones are treated like line pixels
+    const reg = new Int32Array(N).fill(-1), size = [];
+    for (let s0 = 0; s0 < N; s0++) { if (!A[s0] || bar[s0] || reg[s0] >= 0) continue; const id = size.length; let c = 0; reg[s0] = id; st.push(s0);
+      while (st.length) { const k = st.pop(); c++; const x = k % w; for (const q of [k - w, k + w, x > 0 ? k - 1 : -1, x < w - 1 ? k + 1 : -1]) if (q >= 0 && q < N && reg[q] < 0 && A[q] && !bar[q]) { reg[q] = id; st.push(q); } }
+      size.push(c); }
+    const nR = size.length;
+    // 3. how much of each area every mark covers
+    const cov = new Array(nR), tmp = new Int32Array(nR), touched = [], mArea = new Float64Array(nM);
+    for (let i = 0; i < nM; i++) { const M = marks[i]; if (!M) continue;
+      for (let y = 0; y < M.h; y++) { const Y = M.y + y; if (Y < 0 || Y >= h) continue; for (let x = 0; x < M.w; x++) { const X = M.x + x; if (X < 0 || X >= w || !M.m[y * M.w + x]) continue; const k = Y * w + X; if (!A[k]) continue; mArea[i]++; const g = reg[k]; if (g < 0) continue; if (!tmp[g]++) touched.push(g); } }
+      for (const g of touched) { (cov[g] || (cov[g] = [])).push(i, tmp[g]); tmp[g] = 0; } touched.length = 0; }
+    // 4. colours of each part = histogram (4 bits per channel) of its rough area, well away from other marks
     const notB = new Uint8Array(N).fill(1);
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const k = y * w + x, r = R[k]; if ((x < w - 1 && R[k + 1] !== r) || (y < h - 1 && R[k + w] !== r)) { notB[k] = 0; if (x < w - 1) notB[k + 1] = 0; if (y < h - 1) notB[k + w] = 0; } }
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const k = y * w + x, q = R[k]; if ((x < w - 1 && R[k + 1] !== q) || (y < h - 1 && R[k + w] !== q)) { notB[k] = 0; if (x < w - 1) notB[k + 1] = 0; if (y < h - 1) notB[k + w] = 0; } }
     const D = Core.distIn(notB, w, h), maxD = new Float32Array(nM + 1);
-    for (let k = 0; k < N; k++) if (A[k] && D[k] > maxD[Rl(k)]) maxD[Rl(k)] = D[k];
-    const mk = new Int16Array(N).fill(-1);
-    for (let k = 0; k < N; k++) if (A[k]) { const r = Rl(k); if (D[k] >= Math.min(band, Math.max(1, maxD[r] * 0.5))) mk[k] = r; }
-    if (marks) {
-      const sc = new Int32Array(nM + 1); for (let k = 0; k < N; k++) if (mk[k] >= 0) sc[mk[k]]++;
-      for (let i = nM - 1; i >= 0; i--) { // back -> front: a nearer part's seed wins
-        const M = marks[i]; if (!M || sc[i] >= 20) continue;
-        const di = Core.distIn(M.m, M.w, M.h); let md = 0; for (let k = 0; k < di.length; k++) if (di[k] > md) md = di[k];
-        const need = Math.max(1, Math.min(band, md * 0.5));
-        for (let y = 0; y < M.h; y++) for (let x = 0; x < M.w; x++) { const X = M.x + x, Y = M.y + y; if (X < 0 || Y < 0 || X >= w || Y >= h) continue;
-          const k = Y * w + X; if (M.m[y * M.w + x] && di[y * M.w + x] >= need && A[k]) mk[k] = i; }
-      }
+    for (let k = 0; k < N; k++) if (R[k] >= 0 && A[k] && D[k] > maxD[R[k]]) maxD[R[k]] = D[k];
+    const bin = k => ((art[k * 4] >> 4) << 8) | ((art[k * 4 + 1] >> 4) << 4) | (art[k * 4 + 2] >> 4);
+    const NP = nM + 1, hist = new Float32Array(NP * 4096), hn = new Float64Array(NP); // NP: parts + "unmarked"
+    const addH = (i, k) => { hist[i * 4096 + bin(k)]++; hn[i]++; };
+    for (let k = 0; k < N; k++) { const i = R[k]; if (!A[k] || line[k]) continue; if (i < 0) { addH(REST, k); continue; } if (D[k] >= Math.min(band, Math.max(1, maxD[i] * 0.5))) addH(i, k); }
+    const useRest = hn[REST] >= 500; // art nobody marked can sit in front of a part's hidden bit (hair over the scalp)
+    for (let i = 0; i < nM; i++) if (hn[i] < 30) { const M = marks[i]; if (!M) continue; // nothing of its own in front: use its whole mark
+      for (let y = 0; y < M.h; y++) for (let x = 0; x < M.w; x++) { const X = M.x + x, Y = M.y + y; if (X < 0 || Y < 0 || X >= w || Y >= h || !M.m[y * M.w + x]) continue; const k = Y * w + X; if (A[k] && !line[k]) addH(i, k); } }
+    // colours just outside a part's mark are what it sits on (skin around eyes, mouth or nose): take them out of the
+    // part's colours, so only what is special to the part is left (a closed mouth drawn on skin keeps no skin at all)
+    const ring = new Float32Array(nM * 4096), rn = new Float64Array(nM), rw = band * 2;
+    for (let i = 0; i < nM; i++) { const M = marks[i]; if (!M) continue;
+      const pw = M.w + 2 * rw, ph = M.h + 2 * rw, pm = new Uint8Array(pw * ph);
+      for (let y = 0; y < M.h; y++) for (let x = 0; x < M.w; x++) pm[(y + rw) * pw + x + rw] = M.m[y * M.w + x] ? 0 : 1;
+      for (let y = 0; y < ph; y++) for (let x = 0; x < pw; x++) if (y < rw || x < rw || y >= rw + M.h || x >= rw + M.w) pm[y * pw + x] = 1;
+      const dd = Core.distIn(pm, pw, ph); // distance from the mark, outside it
+      for (let y = 0; y < ph; y++) { const Y = M.y - rw + y; if (Y < 0 || Y >= h) continue; for (let x = 0; x < pw; x++) { const X = M.x - rw + x; if (X < 0 || X >= w) continue;
+        const v = dd[y * pw + x]; if (!pm[y * pw + x] || v > rw) continue; const k = Y * w + X; if (!A[k] || line[k]) continue; ring[i * 4096 + bin(k)]++; rn[i]++; } } }
+    // spread each histogram a little over neighbouring colour bins so close shades still count
+    const P = new Float32Array(NP * 4096), special = new Float32Array(NP).fill(1); // special: share of a part's colours not found around it
+    for (let i = 0; i < NP; i++) { if (!hn[i]) continue; const o = i * 4096;
+      for (let b = 0; b < 4096; b++) { const v = hist[o + b]; if (!v) continue; const r0 = b >> 8, g0 = (b >> 4) & 15, b0 = b & 15;
+        for (let dr = -1; dr <= 1; dr++) for (let dg = -1; dg <= 1; dg++) for (let db = -1; db <= 1; db++) { const rr = r0 + dr, gg = g0 + dg, bb = b0 + db; if (rr < 0 || gg < 0 || bb < 0 || rr > 15 || gg > 15 || bb > 15) continue; P[o + (rr << 8 | gg << 4 | bb)] += v * (dr || dg || db ? 0.25 : 1); } }
+      let s = 0; for (let b = 0; b < 4096; b++) s += P[o + b]; for (let b = 0; b < 4096; b++) P[o + b] /= s;
+      if (i < nM && rn[i] > 50) { // minus the colours around it (spread the same way)
+        const Q = new Float32Array(4096);
+        for (let b = 0; b < 4096; b++) { const v = ring[o + b]; if (!v) continue; const r0 = b >> 8, g0 = (b >> 4) & 15, b0 = b & 15;
+          for (let dr = -1; dr <= 1; dr++) for (let dg = -1; dg <= 1; dg++) for (let db = -1; db <= 1; db++) { const rr = r0 + dr, gg = g0 + dg, bb = b0 + db; if (rr < 0 || gg < 0 || bb < 0 || rr > 15 || gg > 15 || bb > 15) continue; Q[rr << 8 | gg << 4 | bb] += v * (dr || dg || db ? 0.25 : 1); } }
+        let q = 0; for (let b = 0; b < 4096; b++) q += Q[b];
+        let left = 0; for (let b = 0; b < 4096; b++) { P[o + b] = Math.max(0, P[o + b] - Q[b] / q); left += P[o + b]; }
+        special[i] = left; } }
+    const inMark = (i, k) => { const M = marks[i]; if (!M) return false; const x = k % w - M.x, y = ((k / w) | 0) - M.y; return x >= 0 && y >= 0 && x < M.w && y < M.h && !!M.m[y * M.w + x]; };
+    // 5. decide every area: one candidate mark -> that part; several -> the part whose colours match best;
+    // a close call is decided pixel by pixel. own: part index, -2 per pixel, -3 tiny (handled like a line)
+    const lab = new Int16Array(N).fill(-1), own = new Int16Array(nR).fill(-3), multi = [];
+    let nA = 0; for (let k = 0; k < N; k++) nA += A[k]; const big = nA * 0.03;
+    let shadeN = null; if (shade) { shadeN = new Int32Array(nR); for (let k = 0; k < N; k++) if (shade[k] && reg[k] >= 0) shadeN[reg[k]]++; }
+    const shadeCov = g => shadeN[g] > size[g] * 0.05;
+    for (let g = 0; g < nR; g++) {
+      if (size[g] < minArea) continue;
+      const c = cov[g] || [], cand = [];
+      for (let j = 0; j < c.length; j += 2) if (c[j + 1] >= size[g] * 0.25) cand.push(c[j]);
+      let tot = 0; for (let j = 0; j < c.length; j += 2) tot = Math.max(tot, c[j + 1]);
+      if (!cand.length) { let best = -1, bv = 0; for (let j = 0; j < c.length; j += 2) if (c[j + 1] > bv) { bv = c[j + 1]; best = c[j]; } own[g] = bv >= size[g] * 0.1 ? best : REST; continue; }
+      if (useRest && !cand.includes(REST)) cand.push(REST);
+      if (cand.length === 1) { own[g] = cand[0]; continue; }
+      cand.sort((a, b) => a - b); cov[g] = cand; own[g] = -2; multi.push(g); // candidates front first
+      if (size[g] > big || (shade && shadeCov(g))) { own[g] = -4; multi.pop(); } // a big area that leaks through gaps: always pixel by pixel
     }
-    const grad = Core.gradient(art, w, h), lab = watershed(grad, w, h, mk, A);
-    // trust the watershed only where its new border runs along a strong colour edge; elsewhere the rough mark wins
-    const comp = new Int32Array(N).fill(-1), st = [];
-    for (let s0 = 0; s0 < N; s0++) {
-      if (!A[s0] || lab[s0] < 0 || lab[s0] === Rl(s0) || comp[s0] >= 0) continue;
-      const a = Rl(s0), b = lab[s0], px = []; comp[s0] = 1; st.push(s0);
-      while (st.length) { const k = st.pop(); px.push(k); const x = k % w;
-        for (const q of [k - w, k + w, x > 0 ? k - 1 : -1, x < w - 1 ? k + 1 : -1]) if (q >= 0 && q < N && comp[q] < 0 && A[q] && lab[q] === b && Rl(q) === a) { comp[q] = 1; st.push(q); } }
-      let gs = 0, gn = 0;
-      for (const k of px) { const x = k % w; for (const q of [k - w, k + w, x > 0 ? k - 1 : -1, x < w - 1 ? k + 1 : -1]) if (q >= 0 && q < N && A[q] && lab[q] === a) { gs += Math.max(grad[k], grad[q]); gn++; } }
-      if (!(gn > 0 && gs / gn >= edgeGate)) for (const k of px) lab[k] = a;
+    if (multi.length) { const sum = new Map();
+      for (let k = 0; k < N; k++) { const g = reg[k]; if (g < 0 || own[g] !== -2) continue; const c = cov[g]; let s = sum.get(g); if (!s) sum.set(g, s = new Float64Array(c.length)); const b = bin(k); for (let j = 0; j < c.length; j++) s[j] += P[c[j] * 4096 + b]; }
+      for (const g of multi) { const s = sum.get(g), c = cov[g]; let bi = 0; for (let j = 1; j < c.length; j++) if (s[j] > s[bi] * 1.0001) bi = j;
+        let second = 0; for (let j = 0; j < c.length; j++) if (j !== bi && s[j] > second) second = s[j];
+        if (s[bi] >= second * 1.6) own[g] = c[bi]; } }
+    // per pixel: among the marks covering the pixel (and "unmarked"), the best colour match; front wins a near tie
+    const cover = [];
+    for (let k = 0; k < N; k++) { const g = reg[k]; if (g < 0) continue; const o = own[g]; if (o >= 0) { lab[k] = o; continue; } if (o !== -2 && o !== -4) continue;
+      cover.length = 0; if (o === -2) { for (const i of cov[g]) if (i === REST || inMark(i, k)) cover.push(i); } else { for (let i = 0; i < nM; i++) if (inMark(i, k)) cover.push(i); if (useRest) cover.push(REST); }
+      if (!cover.length) { lab[k] = R[k] >= 0 ? R[k] : REST; continue; }
+      const b = bin(k); let best = -1, bv = -1; for (const i of cover) { const v = P[i * 4096 + b]; if (v > bv * 1.15) { bv = v; best = i; } }
+      // inside a cast-shadow mark the shadow lies on the part behind: take the backmost part that still fits a bit
+      if (shade && shade[k] && best >= 0) for (const i of cover) if (i > best && i !== REST && P[i * 4096 + b] >= bv * 0.3) best = i;
+      lab[k] = best; }
+    cleanCrumbs(lab, w, h, nM, Math.max(minArea, 4 * band * band)); // specks left by per-pixel decisions
+    // 6. lines (and tiny areas) go to the frontmost part they touch within about a line width
+    const rest = [], lmax = new Int16Array(N).fill(-1);
+    for (let k = 0; k < N; k++) if (A[k] && lab[k] < 0) rest.push(k);
+    for (let it = 0; it < r + 2; it++) {
+      const upd = [];
+      for (const k of rest) { const x = k % w; let mn = lab[k] < 0 ? 32767 : lab[k], mx = lmax[k];
+        for (const q of [k - w, k + w, x > 0 ? k - 1 : -1, x < w - 1 ? k + 1 : -1]) { if (q < 0 || q >= N) continue; const l = lab[q]; if (l < 0) continue; if (l < mn) mn = l; const m2 = lmax[q] >= 0 ? lmax[q] : l; if (m2 > mx) mx = m2; }
+        upd.push(k, mn, mx); }
+      for (let j = 0; j < upd.length; j += 3) { if (upd[j + 1] < 32767) lab[upd[j]] = upd[j + 1]; lmax[upd[j]] = upd[j + 2]; }
     }
-    // crumbs: small pieces cut off from the rest of their part go to the part around them
-    if (minIsland > 0) {
-      const seen = new Uint8Array(N), big = new Int32Array(nM + 2), pieces = [], c = [];
-      for (let s0 = 0; s0 < N; s0++) { if (seen[s0] || lab[s0] < 0) continue; const l = lab[s0]; c.length = 0; seen[s0] = 1; st.push(s0);
-        while (st.length) { const k = st.pop(); c.push(k); const x = k % w; for (const q of [k - w, k + w, x > 0 ? k - 1 : -1, x < w - 1 ? k + 1 : -1]) if (q >= 0 && q < N && !seen[q] && lab[q] === l) { seen[q] = 1; st.push(q); } }
-        if (c.length > big[l]) big[l] = c.length; if (c.length < minIsland) pieces.push(c.slice()); }
-      for (const px of pieces) { const l = lab[px[0]]; if (px.length >= big[l]) continue; const votes = new Map();
-        for (const k of px) { const x = k % w; for (const q of [k - w, k + w, x > 0 ? k - 1 : -1, x < w - 1 ? k + 1 : -1]) if (q >= 0 && q < N && lab[q] >= 0 && lab[q] !== l) votes.set(lab[q], (votes.get(lab[q]) || 0) + 1); }
-        let best = -1, bv = 0; for (const [q, v] of votes) if (v > bv) { bv = v; best = q; } if (best >= 0) for (const k of px) lab[k] = best; }
+    let open = rest.filter(k => lab[k] < 0); // thick dark areas far from any area: nearest label
+    while (open.length) { const nxt = [], upd = [];
+      for (const k of open) { const x = k % w; let mn = 32767; for (const q of [k - w, k + w, x > 0 ? k - 1 : -1, x < w - 1 ? k + 1 : -1]) if (q >= 0 && q < N && lab[q] >= 0 && lab[q] < mn) mn = lab[q]; if (mn < 32767) upd.push(k, mn); else nxt.push(k); }
+      if (!upd.length) { for (const k of nxt) lab[k] = REST; break; }
+      for (let j = 0; j < upd.length; j += 2) { lab[upd[j]] = upd[j + 1]; lmax[upd[j]] = upd[j + 1]; } open = nxt; }
+    // 7. a line piece inside one part P (both sides P), like a nose or a lash line drawn on skin, goes to a part in
+    // front of P whose mark covers most of it and that has only lines of its own or areas right next to it.
+    // If several fit, the smallest mark (the most specific one) wins.
+    const owned = new Float64Array(nM + 1); for (let k = 0; k < N; k++) if (reg[k] >= 0 && lab[k] >= 0) owned[lab[k]]++;
+    const lineOnly = i => owned[i] < mArea[i] * 0.15, seen = new Uint8Array(N), d = r * 4;
+    for (const s0 of rest) {
+      if (seen[s0] || lab[s0] < 0 || lab[s0] !== lmax[s0] || lab[s0] === REST) continue;
+      const P0 = lab[s0], comp = []; seen[s0] = 1; st.push(s0);
+      while (st.length) { const k = st.pop(); comp.push(k); const x = k % w; for (const q of [k - w, k + w, x > 0 ? k - 1 : -1, x < w - 1 ? k + 1 : -1]) if (q >= 0 && q < N && !seen[q] && reg[q] < 0 && A[q] && lab[q] === P0 && lmax[q] === P0) { seen[q] = 1; st.push(q); } }
+      if (!P0) continue;
+      const cnt = new Map(); for (const k of comp) for (let i = 0; i < P0; i++) if (inMark(i, k)) cnt.set(i, (cnt.get(i) || 0) + 1);
+      let x0 = w, y0 = h, x1 = 0, y1 = 0; for (const k of comp) { const x = k % w, y = (k / w) | 0; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+      let best = -1, ba = Infinity;
+      for (const [i, c] of cnt) { if (c < comp.length * 0.6 || mArea[i] >= ba) continue;
+        let near = lineOnly(i);
+        if (!near) { const X0 = Math.max(0, x0 - d), X1 = Math.min(w - 1, x1 + d), Y0 = Math.max(0, y0 - d), Y1 = Math.min(h - 1, y1 + d);
+          outer: for (let y = Y0; y <= Y1; y++) for (let x = X0; x <= X1; x++) { const k = y * w + x; if (reg[k] >= 0 && lab[k] === i) { near = true; break outer; } } }
+        if (near) { best = i; ba = mArea[i]; } }
+      if (best >= 0) for (const k of comp) lab[k] = best;
     }
-    // dark lines on a border with a part in front: the front part keeps a copy, the back part paints them over
-    const lum = new Float32Array(N); for (let k = 0; k < N; k++) lum[k] = (art[k * 4] * 0.3 + art[k * 4 + 1] * 0.59 + art[k * 4 + 2] * 0.11) * (art[k * 4 + 3] / 255);
-    const ls = boxSum(lum, w, h, 5), cnt = boxSum(Float32Array.from(A), w, h, 5), lineTo = new Int16Array(N).fill(-1);
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-      const k = y * w + x, l = lab[k]; if (l < 0 || l >= nM) continue;
-      if (lum[k] > (cnt[k] > 0 ? ls[k] / cnt[k] : 0) - lineDark) continue;
-      let best = l;
-      for (let dy = -lineReach; dy <= lineReach; dy++) { const yy = y + dy; if (yy < 0 || yy >= h) continue; for (let dx = -lineReach; dx <= lineReach; dx++) { const xx = x + dx; if (xx < 0 || xx >= w) continue; const q = lab[yy * w + xx]; if (q >= 0 && q < best) best = q; } }
-      if (best < l) lineTo[k] = best;
-    }
-    return { lab, lineTo, REST };
+    return { lab, line, REST };
+  }
+  // small disconnected pieces of a label join the label they touch most
+  function cleanCrumbs(lab, w, h, nM, minIsland) {
+    const N = w * h, seen = new Uint8Array(N), big = new Int32Array(nM + 2), pieces = [], c = [], st = [];
+    for (let s0 = 0; s0 < N; s0++) { if (seen[s0] || lab[s0] < 0) continue; const l = lab[s0]; c.length = 0; seen[s0] = 1; st.push(s0);
+      while (st.length) { const k = st.pop(); c.push(k); const x = k % w; for (const q of [k - w, k + w, x > 0 ? k - 1 : -1, x < w - 1 ? k + 1 : -1]) if (q >= 0 && q < N && !seen[q] && lab[q] === l) { seen[q] = 1; st.push(q); } }
+      if (c.length > big[l]) big[l] = c.length; if (c.length < minIsland) pieces.push(c.slice()); }
+    for (const px of pieces) { const l = lab[px[0]]; if (px.length >= big[l]) continue; const votes = new Map();
+      for (const k of px) { const x = k % w; for (const q of [k - w, k + w, x > 0 ? k - 1 : -1, x < w - 1 ? k + 1 : -1]) if (q >= 0 && q < N && lab[q] >= 0 && lab[q] !== l) votes.set(lab[q], (votes.get(lab[q]) || 0) + 1); }
+      let best = -1, bv = 0; for (const [q, v] of votes) if (v > bv) { bv = v; best = q; } if (best >= 0) for (const k of px) lab[k] = best; }
   }
   // upscale a label map (w x h) to the full size W x H, only for the crop X0,Y0,CW,CH; each pixel takes the label
   // with the most bilinear weight among its 4 nearest, so borders come out smooth instead of blocky
@@ -96,30 +176,51 @@ const AutoMarks = (() => {
         out[Y * CW + X] = best; } }
     return out;
   }
-  // One part, on a crop: art (rgba), lab/lineTo for the crop, mark = this part's own rough mark (0/1).
-  // Visible = art pixels it owns + border lines copied from the part behind; hidden = its mark where a part in front covers it.
-  // Returns { rgba, ok, hidden } (rgba is a new buffer, alpha 0 outside the part).
-  function buildPart(art, lab, lineTo, mark, w, h, i, { mode = 'stretch', outline = true } = {}) {
-    const n = w * h, rgba = new Uint8ClampedArray(n * 4), src = new Uint8Array(n), fill = new Uint8Array(n); let hid = 0;
-    for (let k = 0; k < n; k++) {
-      const l = lab[k], a = art[k * 4 + 3]; if (!a && !mark[k]) continue;
-      const own = l === i && a, copy = lineTo[k] === i && a, behind = l === i && lineTo[k] >= 0 && lineTo[k] < i;
-      const covered = mark[k] && l >= 0 && l < i;
-      if ((own && !behind) || copy) { const j = k * 4; rgba[j] = art[j]; rgba[j + 1] = art[j + 1]; rgba[j + 2] = art[j + 2]; rgba[j + 3] = a; if (a > 127) src[k] = 1; }
-      else if (behind || covered) { fill[k] = 1; hid++; }
+  // One part, on a full-size crop: art (rgba), lab (labels for the crop), mark = this part's own rough mark (0/1),
+  // shadow = cast-shadow marks (0/1) or null. Visible = art pixels it owns; where it meets a part behind it, the edge
+  // pixels take the part's own line colour with alpha from how dark they are (smooth edge, no halo of the colour
+  // behind). Hidden = its mark where a part in front covers it, patched. Shadowed pixels of the part are patched too.
+  // Returns { rgba, ok, hidden, fill, shadowPx } (shadowPx: rgba of the removed shadow, or null).
+  function buildPart(art, lab, mark, w, h, i, { mode = 'stretch', outline = true, shadow = null, rest = 1e9, tight = 50 } = {}) {
+    const n = w * h, rgba = new Uint8ClampedArray(n * 4), src = new Uint8Array(n), fill = new Uint8Array(n); let hid = 0, sh = null;
+    const lum = k => art[k * 4] * 0.3 + art[k * 4 + 1] * 0.59 + art[k * 4 + 2] * 0.11;
+    const notVis = new Uint8Array(n);
+    for (let k = 0; k < n; k++) { const a = art[k * 4 + 3]; if (lab[k] === i && a) { const j = k * 4; rgba[j] = art[j]; rgba[j + 1] = art[j + 1]; rgba[j + 2] = art[j + 2]; rgba[j + 3] = a; } else notVis[k] = 1; }
+    // How loose is the mark? Look at where it spills onto empty canvas or onto parts behind this one: if it reaches
+    // far past the visible part there, it is probably just as loose under the parts in front, so the hidden area is
+    // kept within `limit` px of what is visible. A tight mark is trusted as the hidden shape.
+    const dv = Core.distIn(notVis, w, h), sp = [];
+    for (let k = 0; k < n; k++) if (mark[k] && notVis[k]) { const l = lab[k]; if (!art[k * 4 + 3] || (l > i && l !== rest)) sp.push(dv[k]); }
+    sp.sort((a, b) => a - b); const loose = sp.length ? sp[Math.floor(sp.length * 0.9)] : 0, limit = loose > tight ? tight * 1.5 : Infinity;
+    // Art nobody marked has no known depth. Deep inside this part's mark it is taken to lie in front (hair over a
+    // forehead); near the mark's edge it is taken as the mark spilling over something behind, and left alone.
+    const dm = Core.distIn(mark, w, h);
+    for (let k = 0; k < n; k++) if (mark[k] && notVis[k] && art[k * 4 + 3] && lab[k] !== i && dv[k] <= limit && (lab[k] < i || (lab[k] === rest && dm[k] > tight * 2))) { fill[k] = 1; hid++; }
+    // smooth edge where the part meets art behind it that it does not cover with its own patch: line colour + alpha by darkness
+    const R2 = 3;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const k = y * w + x; if (lab[k] !== i || !rgba[k * 4 + 3]) continue;
+      let edge = false; for (const q of N4(k, w, n)) if (lab[q] > i && art[q * 4 + 3] && !fill[q]) { edge = true; break; } if (!edge) continue;
+      let lb = 0, nb = 0, lc = 256, kc = -1;
+      for (let dy = -R2; dy <= R2; dy++) { const yy = y + dy; if (yy < 0 || yy >= h) continue; for (let dx = -R2; dx <= R2; dx++) { const xx = x + dx; if (xx < 0 || xx >= w) continue; const q = yy * w + xx; if (!art[q * 4 + 3]) continue;
+        if (lab[q] > i) { lb += lum(q); nb++; } else if (lab[q] === i) { const v = lum(q); if (v < lc) { lc = v; kc = q; } } } }
+      if (!nb || kc < 0) continue; lb /= nb; if (lb - lc < 40) continue;
+      const t = Math.max(0, Math.min(1, (lb - lum(k)) / (lb - lc) * 1.15)), j = k * 4;
+      rgba[j] = art[kc * 4]; rgba[j + 1] = art[kc * 4 + 1]; rgba[j + 2] = art[kc * 4 + 2]; rgba[j + 3] = Math.round(rgba[j + 3] * t);
     }
-    if (!hid) return { rgba, ok: true, hidden: 0 };
+    for (let k = 0; k < n; k++) if (rgba[k * 4 + 3] > 127) src[k] = 1;
+    if (shadow) { let ns = 0; for (let k = 0; k < n; k++) if (shadow[k] && lab[k] === i && src[k]) ns++;
+      if (ns) { sh = new Uint8ClampedArray(n * 4);
+        for (let k = 0; k < n; k++) if (shadow[k] && lab[k] === i && src[k]) { for (let c = 0; c < 4; c++) sh[k * 4 + c] = rgba[k * 4 + c]; src[k] = 0; fill[k] = 1; hid++; } } }
+    if (!hid) return { rgba, ok: true, hidden: 0, fill, shadowPx: sh };
     // rough marks are wobbly: smooth the hidden shape a little, never into pixels the part shows
-    const P = new Uint8Array(n); for (let k = 0; k < n; k++) P[k] = fill[k] || rgba[k * 4 + 3] > 0 ? 1 : 0;
-    const sm = smoothMask(P, w, h, 2);
-    for (let k = 0; k < n; k++) if (fill[k] || sm[k]) fill[k] = sm[k] && !(rgba[k * 4 + 3] > 0) && (mark[k] || fill[k]) ? 1 : 0;
+    const Pm = new Uint8Array(n); for (let k = 0; k < n; k++) Pm[k] = fill[k] || rgba[k * 4 + 3] > 0 ? 1 : 0;
+    const sm = smoothMask(Pm, w, h, 2);
+    for (let k = 0; k < n; k++) if (fill[k] || sm[k]) fill[k] = sm[k] && !src[k] && (mark[k] || fill[k]) ? 1 : 0;
     const r = Core.autofill(rgba, src, fill, w, h, { clean: 1, mode });
-    if (!r.ok) { // nothing to take colour from: keep the hidden area in the marker colour so it is easy to find
-      return { rgba, ok: false, hidden: hid, fill };
-    }
+    if (!r.ok) return { rgba, ok: false, hidden: hid, fill, shadowPx: sh };
     const out = new Uint8ClampedArray(r.rgba.buffer, r.rgba.byteOffset, n * 4);
     if (outline) continueOutline(out, rgba, fill, w, h);
-    return { rgba: out, ok: true, hidden: hid };
+    return { rgba: out, ok: true, hidden: hid, fill, shadowPx: sh };
   }
   function smoothMask(m, w, h, r) { const b = boxSum(Float32Array.from(m), w, h, r), a = (2 * r + 1) ** 2; return Uint8Array.from(b, v => v / a >= 0.5 ? 1 : 0); }
   // if the part's visible silhouette has an outline, draw the same outline along the silhouette of its hidden area
@@ -138,6 +239,6 @@ const AutoMarks = (() => {
       for (let c = 0; c < 3; c++) out[k * 4 + c] = out[k * 4 + c] * (1 - a) + col[c] * a; }
     return true;
   }
-  return { analyze, upCrop, buildPart, watershed };
+  return { analyze, upCrop, buildPart, cleanCrumbs };
 })();
 if (typeof module !== 'undefined') module.exports = AutoMarks;

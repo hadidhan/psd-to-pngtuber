@@ -106,6 +106,7 @@ input[type=text]:focus,input[type=number]:focus,select:focus{outline:2px solid v
 footer{display:flex;gap:10px;align-items:center;padding:5px 12px;background:var(--pn);border-top:1px solid var(--ln);color:var(--mut);font-size:13px}
 #status{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #zoom{display:flex;gap:4px;align-items:center}#zoom button{min-height:28px;padding:2px 9px}#zv{width:52px;text-align:center;font-variant-numeric:tabular-nums}
+  .mkrow{display:flex;gap:6px;align-items:center}.mkrow input{flex:1;min-width:0}.mkrow button{white-space:nowrap}
 #busy{position:fixed;inset:0;background:#0006;display:none;place-items:center;z-index:30}
 #busy div{background:var(--pn);border:1px solid var(--ln);border-radius:16px;padding:16px 22px;min-width:300px;box-shadow:0 10px 40px var(--shadow)}
 #bar{height:7px;background:var(--ln);border-radius:4px;margin-top:10px;overflow:hidden}#bar i{display:block;height:100%;width:0;background:var(--lavd);border-radius:4px}
@@ -136,7 +137,8 @@ dialog h3{margin:0 0 12px;font-size:16px}
     <label id="o-size">Size <input id="size" type="range" min="1" max="400" value="40"><output id="sizev">40</output></label>
     <button id="more" title="More options: stabilizer, select all, pencil only…" aria-expanded="false">⋯</button>
     <div id="morepop" hidden>
-      <div id="o-stab" class="frow"><label for="stab" title="0 = off. 1-10 smooth. 11-30 heavy: the line trails further behind the pen and is pulled in slowly, like dragging a weight">Stabilizer</label><input id="stab" type="range" min="0" max="30" value="4" title="0 = off, 1-10 smooth, 11-30 heavy"><output id="stabv">4</output></div>
+      <div id="o-stab" class="frow"><label for="stab" title="0 = off. 1-10 smooth. 11-30 heavy: the line trails further behind the pen and catches up slowly">Stabilizer</label><input id="stab" type="range" min="0" max="30" value="4" title="0 = off, 1-10 smooth, 11-30 heavy"><output id="stabv">4</output></div>
+      <div class="frow"><label for="stabm" title="Follow the path: the line runs behind the pen along the path you drew, like Clip Studio. Rubber band: the line is pulled toward the pen and cuts corners.">Style</label><select id="stabm" class="full"><option value="trail">Follow the path (like CSP)</option><option value="band">Rubber band</option></select></div>
       <div id="o-sel" class="brow"><button id="slay" title="Select the pixels of the active layer (or Ctrl+click its thumbnail)">From layer</button><button id="sall" title="Ctrl+A">Select all</button><button id="snone" title="Ctrl+D">Deselect</button><button id="sinv" title="Ctrl+Shift+I">Invert</button></div>
       <label class="chk" style="margin-top:12px"><input id="penonly" type="checkbox"> Draw with Apple Pencil only</label>
       <p class="hint" style="margin:4px 0 0 24px">Fingers then only move, zoom and rotate the view, and a resting palm does not draw. Leave off for a mouse, or a tablet without a pen.</p>
@@ -203,8 +205,10 @@ dialog h3{margin:0 0 12px;font-size:16px}
         <label class="chk" title="Off: cuts only mark the hole, and you patch everything at the end. On: the layer below is patched right after each cut."><input id="autop" type="checkbox"> Patch the layer below after each cut</label>
       </div>
       <div id="tab-auto" hidden>
-        <button id="automk" class="b-pink wide" style="margin-top:0" disabled title="Cuts every part from the rough marks in the MARKS folder and patches what each part hides">✂ Auto cut from MARKS</button>
-        <p class="hint">In your art app, add a folder named <b>MARKS</b>. One layer per part, painted roughly over the <b>whole</b> part, also the bit hidden behind other parts (that shape becomes the patch). Layer name = part name. Top layer = front part. Keep the edge of each mark close to the real edge: the cut moves to the nearest strong colour edge, but not far. Very small parts (lashes, highlights) are lost if a front mark covers them completely.</p>
+        <div class="mkrow"><input id="mkname" type="text" placeholder="Part name, Enter to add" spellcheck="false"><button id="mkadd" disabled title="New mark layer in the MARKS folder (top = front part)">+ Part</button><button id="mkshadow" disabled title="New mark in the SHADOW folder: paint over a cast shadow to remove it from the part it falls on">+ Shadow</button></div>
+        <p class="hint">On a mark layer, <b>Lasso / Polygon / Rectangle</b> paint the mark (Subtract or Alt erases); the brush works too. Cover the <b>whole</b> part, also what is hidden; keep the edge close where the part is visible. Order = Layers order (top = front).</p>
+        <button id="automk" class="b-pink wide" disabled title="Cuts every part from the marks in the MARKS folder and patches what each part hides">✂ Auto cut from MARKS</button>
+        <p class="hint">Marks made in your art app work too: a folder named <b>MARKS</b>, one layer per part, layer name = part name. A folder named <b>SHADOW</b> holds cast shadows to patch away. A flat background layer is ignored.</p>
       </div>
       <div id="tab-mark" hidden>
         <button id="markb" class="wide" style="margin-top:0" disabled title="Uses the pixels of the selected part layer(s) and paints the marker on the next layer below each one">Mark the layer below this part</button>

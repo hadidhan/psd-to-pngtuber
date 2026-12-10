@@ -506,9 +506,20 @@ const Core = (() => {
     const dist = new Float32Array(n); let dmax = 1;
     for (let k = 0; k < n; k++) if (tgt[k] && I[k] >= 0) { const dx = (k % cw) - (I[k] % cw), dy = ((k / cw) | 0) - ((I[k] / cw) | 0); dist[k] = Math.sqrt(dx * dx + dy * dy); if (dist[k] > dmax) dmax = dist[k]; }
     const blur = (arr, r) => { let cs = arr.map(a => a.map((v, k) => v * m[k])); for (let pass = 0; pass < 2; pass++) { const ms = boxSum(m, cw, ch, r), nx = cs.map(a => boxSum(a, cw, ch, r)); cs = nx.map(a => a.map((v, k) => ms[k] > 0 ? v / ms[k] * m[k] : 0)); } return cs; };
-    const near = blur(c, 2), far = blur(c, Math.max(4, Math.round(dmax / 3))); // near the edges: crisp strands; deep inside: soft seams
+    // near the edges: crisp strands (nearest edge colour); deep inside: a smooth membrane-like fill of the edge colours
+    // (push-pull), so a big patch has no straight seams or facets where the nearest edge changes
+    const near = blur(c, 2), col = new Float32Array(n * 3), cw8 = new Float32Array(n);
+    for (let k = 0; k < n; k++) if (seed[k]) { const g = ((k / cw) | 0) + y0, gg = g * w + (k % cw) + x0; cw8[k] = 1; for (let q = 0; q < 3; q++) col[k * 3 + q] = rgba[gg * 4 + q]; }
+    const pp = pushPull(col, cw8, cw, ch), far = [0, 1, 2].map(q => { const a = new Float32Array(n); for (let k = 0; k < n; k++) a[k] = pp[k * 3 + q]; return a; });
+    // Smooth surroundings (skin) get a short crisp zone and then the smooth fill; striped ones (hair strands) keep the
+    // strands stretched in much further. Measured by how much the colour changes between neighbouring edge pixels.
+    const dif = [];
+    for (let k = 0; k < n; k++) { if (!seed[k] || k % cw === cw - 1) continue; const x = k % cw, y = (k / cw) | 0, g = (y + y0) * w + x + x0; let border = false;
+      for (const q of [k - 1, k + 1, k - cw, k + cw]) if (q >= 0 && q < n && tgt[q] && !seed[q]) border = true; if (!border) continue;
+      for (const q of [k + 1, k + cw]) { if (q >= n || !seed[q]) continue; const qq = (((q / cw) | 0) + y0) * w + (q % cw) + x0; dif.push(Math.abs(rgba[g * 4] - rgba[qq * 4]) + Math.abs(rgba[g * 4 + 1] - rgba[qq * 4 + 1]) + Math.abs(rgba[g * 4 + 2] - rgba[qq * 4 + 2])); } }
+    dif.sort((a, b) => a - b); const striped = dif.length && dif[Math.floor(dif.length * 0.75)] > 12, reach = striped ? Math.max(6, dmax * 0.7) : Math.min(Math.max(6, dmax * 0.7), 14);
     for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) { const k = y * cw + x; if (!tgt[k] || !m[k]) continue; const g = (y + y0) * w + x + x0;
-      let t = Math.min(1, dist[k] / Math.max(6, dmax * 0.7)); t = t * t * (3 - 2 * t);
+      let t = Math.min(1, dist[k] / reach); t = t * t * (3 - 2 * t);
       for (let q = 0; q < 3; q++) f[g * 3 + q] = near[q][k] * (1 - t) + far[q][k] * t; }
     return f;
   }

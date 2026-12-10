@@ -138,7 +138,7 @@ function testPSD() {
   ok(await page.evaluate(() => [...window.__PC.picked()].map(n => n.name).join() === 'Body'), 'Select several: a tap takes a layer out again');
 
   // stabilizer: rubber band and jitter filter (real timing, synthetic pen events)
-  await page.evaluate(() => { window.__PC.T.stab = 10; window.__PC.setTool('lasso'); });
+  await page.evaluate(() => { window.__PC.T.stab = 10; window.__PC.T.stabMode = 'band'; window.__PC.setTool('lasso'); });
   const band = await page.evaluate(async () => {
     const cv = document.getElementById('cv'), r = cv.getBoundingClientRect(), x0 = r.left + 200, y0 = r.top + 300, wait = ms => new Promise(f => setTimeout(f, ms));
     const ev = (type, x, y) => cv.dispatchEvent(new PointerEvent(type, { pointerId: 41, pointerType: 'pen', clientX: x, clientY: y, bubbles: true, button: 0, buttons: 1 }));
@@ -166,6 +166,25 @@ function testPSD() {
   ok(heavy.stretch > 250 && heavy.stretch <= 312, 'heavy stabilizer: a fast pull trails far behind, up to the band length (' + heavy.stretch.toFixed(0) + ' px of max 310)');
   ok(heavy.after300 > 50, 'heavy stabilizer: it is pulled in slowly (' + heavy.after300.toFixed(0) + ' px still to go after 0.3 s)');
   ok(heavy.endGap < 2, 'heavy stabilizer: the line still ends where the pen was lifted');
+  await page.keyboard.press('Control+d'); await page.evaluate(() => { window.__PC.T.stab = 10; window.__PC.T.stabMode = 'trail'; });
+  // trail style (default, like CSP): the line runs behind the pen along the drawn path, so corners are kept
+  await page.evaluate(() => { window.__PC.T.stab = 20; });
+  const trail = await page.evaluate(async () => {
+    const cv = document.getElementById('cv'), r = cv.getBoundingClientRect(), x0 = r.left + 120, y0 = r.top + 150, wait = ms => new Promise(f => setTimeout(f, ms));
+    const ev = (type, x, y) => cv.dispatchEvent(new PointerEvent(type, { pointerId: 44, pointerType: 'pen', clientX: x, clientY: y, bubbles: true, button: 0, buttons: 1 }));
+    const scr = d => { const v = window.__PC.view, c = Math.cos(v.r), s = Math.sin(v.r); return [v.ox + c * d[0] * v.s - s * d[1] * v.s, v.oy + s * d[0] * v.s + c * d[1] * v.s]; };
+    ev('pointerdown', x0, y0);
+    for (let i = 1; i <= 20; i++) { ev('pointermove', x0 + i * 15, y0); await wait(8); } // fast right
+    for (let i = 1; i <= 20; i++) { ev('pointermove', x0 + 300, y0 + i * 15); await wait(8); } // fast down
+    const I = window.__PC.I, tip = scr([I.lazy.x, I.lazy.y]), lag = Math.hypot(tip[0] - (x0 + 300 - r.left), tip[1] - (y0 + 300 - r.top));
+    await wait(1500); const tip2 = scr([window.__PC.I.lazy.x, window.__PC.I.lazy.y]), still = Math.hypot(tip2[0] - (x0 + 300 - r.left), tip2[1] - (y0 + 300 - r.top));
+    const pts = window.__PC.I.pts.map(scr); ev('pointerup', x0 + 300, y0 + 300);
+    let corner = Infinity; for (const p of pts) corner = Math.min(corner, Math.hypot(p[0] - (x0 + 300 - r.left), p[1] - (y0 - r.top)));
+    return { lag, still, corner };
+  });
+  ok(trail.lag > 60, 'trail: drawn fast, the line runs well behind the pen (' + trail.lag.toFixed(0) + ' px)');
+  ok(trail.corner < 20, 'trail: it follows the path round the corner (only slightly rounded) instead of cutting it (' + trail.corner.toFixed(1) + ' px from the corner)');
+  ok(trail.still < 2, 'trail: held still, it catches up with the pen (' + trail.still.toFixed(2) + ' px left)');
   await page.keyboard.press('Control+d'); await page.evaluate(() => { window.__PC.T.stab = 10; });
   const jit = await page.evaluate(async () => {
     const cv = document.getElementById('cv'), r = cv.getBoundingClientRect(), x0 = r.left + 150, y0 = r.top + 250, wait = ms => new Promise(f => setTimeout(f, ms));
