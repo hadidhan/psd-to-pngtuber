@@ -82,6 +82,14 @@ input[type=text]:focus,input[type=number]:focus,select:focus{outline:2px solid v
 .brow{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}.brow button{min-height:32px;padding:4px 10px;font-size:13px}
 .wide{width:100%;justify-content:center;margin-top:8px;min-height:40px}
 .hint{color:var(--mut);font-size:12.5px;margin:8px 0 0}
+.hint.unit{margin:0 8px 0 6px}
+/* long help texts are folded into a small "?" (he asked): hover, tap or focus shows the text in a bubble */
+.qrow{display:flex;justify-content:flex-end;margin:3px 0 0}
+.qhelp{box-sizing:border-box;width:18px!important;height:18px!important;min-height:0!important;min-width:0!important;margin:0!important;border-radius:50%!important;border:1px solid var(--mut);color:var(--mut);background:transparent;font:600 11px/16px system-ui,sans-serif!important;text-align:center;padding:0!important;cursor:help;flex:none}
+.qhelp:hover,.qhelp:focus,.qhelp.on{color:var(--ink);border-color:var(--lav);outline:none}
+#qtip{position:fixed;z-index:9999;max-width:280px;padding:9px 11px;border-radius:10px;background:var(--pn);color:var(--ink);border:1px solid var(--ln);box-shadow:var(--shadow,0 6px 24px rgba(0,0,0,.35));font-size:12.5px;line-height:1.45;pointer-events:none}
+#qtip[hidden]{display:none!important}
+
 .chk{display:flex;gap:8px;align-items:center;margin:6px 0 0;font-size:13px}.chk input{accent-color:var(--lavd);width:16px;height:16px;margin:0;flex:none}
 .tabs{display:flex;gap:4px;margin-bottom:8px}
 .tabs button{flex:1;justify-content:center;min-height:32px;font-size:13px;padding:4px 8px}
@@ -211,7 +219,7 @@ dialog h3{margin:0 0 12px;font-size:16px}
         <div class="mkrow"><input id="mkname" type="text" placeholder="Part name, Enter to add" spellcheck="false"><button id="mkadd" disabled title="New mark layer in the MARKS folder (top = front part)">+ Part</button><button id="mkshadow" disabled title="New mark in the SHADOW folder: paint over a cast shadow to remove it from the part it falls on">+ Shadow</button></div>
         <p class="hint">On a mark layer, <b>Lasso / Polygon / Rectangle</b> paint the mark (Subtract or Alt erases); the brush works too. Cover the <b>whole</b> part, also what is hidden; keep the edge close where the part is visible. Order = Layers order (top = front).</p>
         <div class="frow"><label for="amedge" title="Snap to lines: near the edge of each mark the cut moves to the nearest contrast line and keeps it as the outline; where there is no line the mark is only shrunk a little. Exactly my marks: cut and patch with the marks as they are.">Edges</label><select id="amedge" class="full"><option value="snap">Snap to lines</option><option value="exact">Exactly my marks</option></select></div>
-        <div class="frow" id="amsnapopts"><label for="amshrink" title="Where no line is found, the mark is made this many px smaller (its shape stays)">Shrink</label><input id="amshrink" type="number" min="0" max="30" step="1" value="3" style="width:56px"><span class="hint" style="margin:0 6px">px</span><label for="amedgepx" title="Px kept past the outer edge of the line (its soft rim)">Past line</label><input id="amedgepx" type="number" min="0" max="5" step="1" value="1" style="width:48px"><span class="hint" style="margin:0 0 0 6px">px</span></div>
+        <div class="frow" id="amsnapopts"><label for="amshrink" title="Snap to lines: where no line is found, the mark is made this many px smaller. Exactly my marks: the whole mark is made this many px smaller, following its outline (curves stay curved, sharp tips stay sharp)">Shrink</label><input id="amshrink" type="number" min="0" max="30" step="1" value="3" style="width:56px"><span class="hint unit">px</span><span id="amlinepx"><label for="amedgepx" title="Px kept past the outer edge of the line (its soft rim)">Past line</label><input id="amedgepx" type="number" min="0" max="5" step="1" value="1" style="width:48px"><span class="hint unit">px</span></span></div>
         <button id="automk" class="b-pink wide" disabled title="Cuts every part from the marks in the MARKS folder and patches what each part hides">✂ Auto cut from MARKS</button>
         <p class="hint">Marks made in your art app work too: a folder named <b>MARKS</b>, one layer per part, layer name = part name. A folder named <b>SHADOW</b> holds cast shadows to patch away. A flat background layer is ignored.</p>
       </div>

@@ -315,6 +315,29 @@ const AutoMarks = (() => {
     return S;
   }
 
+
+  // Exact Euclidean distance (Felzenszwalb & Huttenlocher) from each pixel of m to the nearest pixel outside it.
+  // Pixels outside the crop count as inside, so a mark cut off by the canvas edge is not shrunk there.
+  function edt(m, w, h) {
+    const INF = 1e20, f = new Float64Array(Math.max(w, h)), d1 = new Float64Array(Math.max(w, h)), v = new Int32Array(Math.max(w, h)), z = new Float64Array(Math.max(w, h) + 1), g = new Float64Array(w * h);
+    const pass = (n) => { let k = 0; v[0] = 0; z[0] = -INF; z[1] = INF;
+      for (let q = 1; q < n; q++) { let s; do { const p = v[k]; s = ((f[q] + q * q) - (f[p] + p * p)) / (2 * q - 2 * p); if (s <= z[k]) k--; else break; } while (k >= 0); k++; v[k] = q; z[k] = s; z[k + 1] = INF; }
+      k = 0; for (let q = 0; q < n; q++) { while (z[k + 1] < q) k++; const p = v[k]; d1[q] = (q - p) * (q - p) + f[p]; } };
+    for (let x = 0; x < w; x++) { for (let y = 0; y < h; y++) f[y] = m[y * w + x] ? INF : 0; pass(h); for (let y = 0; y < h; y++) g[y * w + x] = d1[y]; }
+    const out = new Float32Array(w * h);
+    for (let y = 0; y < h; y++) { for (let x = 0; x < w; x++) f[x] = g[y * w + x]; pass(w); for (let x = 0; x < w; x++) out[y * w + x] = Math.sqrt(d1[x]); }
+    return out;
+  }
+  // The mark made `px` smaller, following its outline: curves stay curves and pointed tips stay pointed. A plain
+  // inset would pull a sharp tip far back (a 10 degree tip moves back ~6x the shrink), so where the mark is thin the
+  // shrink is limited to a share of its local thickness: tips get slimmer but keep their length and their point.
+  function shrinkMark(m, w, h, px) {
+    if (!(px > 0)) return m;
+    const d = edt(m, w, h), loc = morph(d, w, h, Math.ceil(px * 2 + 2), true), o = new Uint8Array(w * h);
+    for (let k = 0; k < o.length; k++) o[k] = m[k] && d[k] > Math.min(px, loc[k] * 0.4) ? 1 : 0;
+    return o;
+  }
+
   function buildPart(art, lab, mark, w, h, i, { mode = 'stretch', outline = true, shadow = null, rest = 1e9, tight = 50 } = {}) {
     const n = w * h, rgba = new Uint8ClampedArray(n * 4), src = new Uint8Array(n), fill = new Uint8Array(n); let hid = 0, sh = null;
     const lum = k => art[k * 4] * 0.3 + art[k * 4 + 1] * 0.59 + art[k * 4 + 2] * 0.11;
@@ -378,6 +401,6 @@ const AutoMarks = (() => {
       for (let c = 0; c < 3; c++) out[k * 4 + c] = out[k * 4 + c] * (1 - a) + col[c] * a; }
     return true;
   }
-  return { analyze, upCrop, buildPart, cleanCrumbs, barriers, snapShape, toLab };
+  return { analyze, upCrop, buildPart, cleanCrumbs, barriers, snapShape, toLab, edt, shrinkMark };
 })();
 if (typeof module !== 'undefined') module.exports = AutoMarks;

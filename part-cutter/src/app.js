@@ -279,10 +279,33 @@ const isTextEl = t => !!(t && t.closest && t.closest('input,textarea,select,[con
 document.addEventListener('selectstart', e => { if (!isTextEl(e.target)) e.preventDefault(); });
 document.addEventListener('contextmenu', e => { if (!isTextEl(e.target)) e.preventDefault(); });
 $('stage').addEventListener('pointerdown', () => { const sel = window.getSelection && window.getSelection(); if (sel && sel.rangeCount && !isTextEl(document.activeElement)) sel.removeAllRanges(); }, true);
-$('amedge').value = T.amEdge; $('amshrink').value = T.amShrink; $('amedgepx').value = T.amEdgePx; $('amsnapopts').hidden = T.amEdge === 'exact';
-$('amedge').addEventListener('change', e => { T.amEdge = e.target.value; $('amsnapopts').hidden = T.amEdge === 'exact'; saveSet(); });
+$('amedge').value = T.amEdge; $('amshrink').value = T.amShrink; $('amedgepx').value = T.amEdgePx; $('amlinepx').hidden = T.amEdge === 'exact';
+$('amedge').addEventListener('change', e => { T.amEdge = e.target.value; $('amlinepx').hidden = T.amEdge === 'exact'; saveSet(); });
 $('amshrink').addEventListener('change', e => { T.amShrink = Math.max(0, Math.min(30, Math.round(+e.target.value || 0))); e.target.value = T.amShrink; saveSet(); });
 $('amedgepx').addEventListener('change', e => { T.amEdgePx = Math.max(0, Math.min(5, Math.round(+e.target.value || 0))); e.target.value = T.amEdgePx; saveSet(); });
+// ---------- long help texts folded into "?" ----------
+// Every <p class="hint"> becomes a small "?" button; hovering (mouse), tapping (iPad) or focusing it shows the text in
+// a bubble. The paragraph stays in the page, hidden, so texts that change (the tool tips) are read when shown.
+(function foldHints() {
+  const tip = document.createElement('div'); tip.id = 'qtip'; tip.hidden = true; document.body.appendChild(tip);
+  let cur = null;
+  const show = (b, p) => { if (!p.textContent.trim()) return; tip.innerHTML = p.innerHTML; tip.hidden = false; cur = b; b.classList.add('on');
+    const r = b.getBoundingClientRect(), t = tip.getBoundingClientRect(), vw = innerWidth, vh = innerHeight;
+    let x = r.right - t.width, y = r.bottom + 6; if (x < 8) x = 8; if (x + t.width > vw - 8) x = vw - 8 - t.width; if (y + t.height > vh - 8) y = r.top - 6 - t.height; if (y < 8) y = 8;
+    tip.style.left = x + 'px'; tip.style.top = y + 'px'; };
+  const hide = () => { tip.hidden = true; if (cur) cur.classList.remove('on'); cur = null; };
+  for (const p of document.querySelectorAll('p.hint')) {
+    const row = document.createElement('div'), b = document.createElement('button'); row.className = 'qrow'; b.type = 'button'; b.className = 'qhelp'; b.textContent = '?'; b.setAttribute('aria-label', 'Help');
+    row.appendChild(b); p.before(row); p.hidden = true;
+    if (p.id) row.id = p.id + '-q';
+    b.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') show(b, p); });
+    b.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') hide(); });
+    b.addEventListener('focus', () => show(b, p)); b.addEventListener('blur', hide);
+    b.addEventListener('click', e => { e.preventDefault(); if (cur === b && e.pointerType !== 'mouse' && e.detail) hide(); else show(b, p); });
+  }
+  addEventListener('pointerdown', e => { if (cur && !e.target.closest('.qhelp')) hide(); }, true);
+  addEventListener('scroll', hide, true); addEventListener('keydown', e => { if (e.key === 'Escape') hide(); });
+})();
 $('stab').addEventListener('input', e => { T.stab = +e.target.value; $('stabv').textContent = e.target.value; saveSet(); });
 $('stab').value = T.stab; $('stabv').textContent = T.stab;
 $('stabm').value = T.stabMode; $('stabm').addEventListener('change', e => { T.stabMode = e.target.value; saveSet(); });
@@ -688,7 +711,7 @@ async function autoMarks() {
       $('busyt').textContent = `${exact ? 'Reading' : 'Snapping'} "${parts[i].name}" to the lines (${i + 1}/${nM})…`; bar(0.03 + 0.4 * i / nM); await tick();
       const r = inter(roundR({ x: parts[i].x - reach - 4, y: parts[i].y - reach - 4, w: parts[i].c.width + 2 * reach + 8, h: parts[i].c.height + 2 * reach + 8 }), docR);
       if (!r) { shapes[i] = null; continue; }
-      const m = maskCrop([parts[i]], r); let Sh = m;
+      const m = maskCrop([parts[i]], r); let Sh = exact ? AutoMarks.shrinkMark(m, r.w, r.h, shrink) : m;
       if (!exact) { const a = cropArt(r); Sh = AutoMarks.snapShape(a, m, AutoMarks.barriers(a, r.w, r.h, lineW), r.w, r.h, { reach, shrink, edge: edgePx, lineW }); }
       shapes[i] = { r, S: Sh };
       for (let y = 0; y < r.h; y++) for (let x = 0; x < r.w; x++) { if (!Sh[y * r.w + x]) continue; const g = (r.y + y) * W + r.x + x; if (lab[g] < 0 && art[g * 4 + 3] > 20) lab[g] = i; }
@@ -739,7 +762,7 @@ async function autoMarks() {
       act = out.find(l => !l.hidden) || rest; picked = new Set(act ? [act] : []);
     });
     hideBusy();
-    status(`Made ${out.length - nShadow} part layers (${exact ? 'exactly as marked' : 'edges snapped to the lines'})` + (rest ? ' plus "Unmarked" (art no mark covered)' : '') + (nShadow ? `, and ${nShadow} hidden shadow layer(s) with the shadows that were patched away` : '') + '.'
+    status(`Made ${out.length - nShadow} part layers (${exact ? (shrink ? `exactly as marked, ${shrink} px smaller` : 'exactly as marked') : 'edges snapped to the lines'})` + (rest ? ' plus "Unmarked" (art no mark covered)' : '') + (nShadow ? `, and ${nShadow} hidden shadow layer(s) with the shadows that were patched away` : '') + '.'
       + (paper ? ` "${paper.name}" was left out of the art (a flat background).` : '') + ' The originals and marks are in the hidden folder "Before auto cut"; one Ctrl+Z undoes everything.'
       + (bad.length ? ` Could not patch (nothing to take colour from, left in the marker colour): ${bad.join(', ')}.` : '')
       + (empty.length ? ` No visible art under: ${empty.join(', ')}.` : ''));
