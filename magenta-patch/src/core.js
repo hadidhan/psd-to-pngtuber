@@ -364,8 +364,30 @@ const Core = (() => {
     let c = 0; for (let k = 0; k < n; k++) if (!fill[k] && !seen[k] && rgba[k * 4 + 3] > 0) { out[k] = 1; c++; }
     return { mask: out, count: c };
   }
+  // 'Stretch from the edges': every pixel of the mark takes the colour of the closest clean pixel on its edge, so colours
+  // run straight in from each side and meet in the middle between the sides (not at the middle of the shape's box).
+  // A light blur inside the mark then softens the line where two sides meet.
+  function stretchFill(rgba, wt, fill, src, nearClean, w, h, sample) {
+    const b = bbox(fill, w, h), f = new Float32Array(w * h * 3);
+    for (let k = 0; k < w * h; k++) { f[k * 3] = rgba[k * 4]; f[k * 3 + 1] = rgba[k * 4 + 1]; f[k * 3 + 2] = rgba[k * 4 + 2]; }
+    if (!b) return f;
+    const pad = Math.ceil(Math.max(b.w, b.h) / 2) + sample + 8, x0 = Math.max(0, b.x - pad), y0 = Math.max(0, b.y - pad), x1 = Math.min(w, b.x + b.w + pad), y1 = Math.min(h, b.y + b.h + pad), cw = x1 - x0, ch = y1 - y0, n = cw * ch;
+    const seed = new Uint8Array(n), tgt = new Uint8Array(n);
+    for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) { const g = (y + y0) * w + x + x0, k = y * cw + x; if (wt[g] > 0) seed[k] = 1; if (fill[g] || (src[g] && nearClean[g])) tgt[k] = 1; }
+    const I = nearestIndex(seed, cw, ch), c = [new Float32Array(n), new Float32Array(n), new Float32Array(n)], m = new Float32Array(n);
+    for (let k = 0; k < n; k++) { const o = tgt[k] ? I[k] : (seed[k] ? k : -1); if (o < 0) continue; const ox = o % cw, oy = (o / cw) | 0, g = (oy + y0) * w + ox + x0; m[k] = 1; for (let q = 0; q < 3; q++) c[q][k] = rgba[g * 4 + q]; }
+    // distance of each mark pixel to the edge it takes its colour from; the seams sit where this is largest
+    const dist = new Float32Array(n); let dmax = 1;
+    for (let k = 0; k < n; k++) if (tgt[k] && I[k] >= 0) { const dx = (k % cw) - (I[k] % cw), dy = ((k / cw) | 0) - ((I[k] / cw) | 0); dist[k] = Math.sqrt(dx * dx + dy * dy); if (dist[k] > dmax) dmax = dist[k]; }
+    const blur = (arr, r) => { let cs = arr.map(a => a.map((v, k) => v * m[k])); for (let pass = 0; pass < 2; pass++) { const ms = boxSum(m, cw, ch, r), nx = cs.map(a => boxSum(a, cw, ch, r)); cs = nx.map(a => a.map((v, k) => ms[k] > 0 ? v / ms[k] * m[k] : 0)); } return cs; };
+    const near = blur(c, 2), far = blur(c, Math.max(4, Math.round(dmax / 3))); // near the edges: crisp strands; deep inside: soft seams
+    for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) { const k = y * cw + x; if (!tgt[k] || !m[k]) continue; const g = (y + y0) * w + x + x0;
+      let t = Math.min(1, dist[k] / Math.max(6, dmax * 0.7)); t = t * t * (3 - 2 * t);
+      for (let q = 0; q < 3; q++) f[g * 3 + q] = near[q][k] * (1 - t) + far[q][k] * t; }
+    return f;
+  }
   function autofill(rgba, src, fill, w, h, { clean = 2, sample = 6, dominant = true, pick = null, mode = null, dots = false } = {}) {
-    if (mode === 'blend') dominant = false;
+    if (mode === 'blend' || mode === 'stretch') dominant = false;
     let dotCore = null;
     if (dots) { const isl = enclosedIslands(rgba, fill, w, h); if (isl.count) { dotCore = erode(isl.mask, w, h, 1); let any = 0; for (let k = 0; k < w * h; k++) any += dotCore[k]; if (!any) dotCore = isl.mask; fill = Uint8Array.from(fill, (v, k) => v || isl.mask[k] ? 1 : 0); } }
     const n = w * h, out = new Uint8ClampedArray(rgba);
@@ -394,7 +416,9 @@ const Core = (() => {
     }
     if (dotCore) for (let k = 0; k < n; k++) if (dotCore[k]) wt[k] = 3; // the artist's dots lead the colour inside the mark
     const col = new Float32Array(n * 3); for (let k = 0; k < n; k++) { col[k * 3] = rgba[k * 4]; col[k * 3 + 1] = rgba[k * 4 + 1]; col[k * 3 + 2] = rgba[k * 4 + 2]; }
-    let f = pushPull(col, wt, w, h); let filled = 0;
+    let f, filled = 0;
+    if (mode === 'stretch') f = stretchFill(rgba, wt, fill, src, nearClean, w, h, sample);
+    else f = pushPull(col, wt, w, h);
     if (dotCore) { // spread the dots' colours into broad, soft regions instead of small spots
       let area = 0; for (let k = 0; k < n; k++) area += fill[k];
       const R = Math.max(6, Math.round(Math.sqrt(area) / 5)), m = new Float32Array(n);

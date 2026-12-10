@@ -19,3 +19,5 @@ Only colours within the chosen tolerance of the marker are treated as marks; lay
 
 ## Development
 Edit the files in `src/`, then run `python3 magenta-patch/build.py` to rebuild `index.html`. Quick check without a browser: `node magenta-patch/tests/fill_test.js`.
+
+**Fill styles**: *Stretch in from the edges* (default) pulls the colours on each side of a marked area straight in, so they meet in the middle between the sides and strands of hair keep their direction; *Blend with surrounding colours* gives a smoother, softer fill; *One main colour* uses only the most common nearby colour.

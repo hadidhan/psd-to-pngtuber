@@ -107,7 +107,7 @@ footer{padding:7px 14px;background:var(--pn);border-top:1px solid var(--ln);colo
       </div>
       <div class="frow"><label for="hex">Hex</label><input id="hex" type="text" value="#FF00FF" maxlength="7" spellcheck="false"></div>
       <div class="frow"><label for="tol">Tolerance</label><input id="tol" type="range" min="4" max="120" value="40"><output id="tolv">40</output></div>
-      <div class="frow"><label for="fmode">Fill style</label><select id="fmode" style="grid-column:span 2;font:inherit;background:var(--pn2);color:var(--ink);border:1px solid var(--ln);border-radius:6px;padding:6px"><option value="blend">Blend with surrounding colours</option><option value="main">One main colour</option></select></div>
+      <div class="frow"><label for="fmode">Fill style</label><select id="fmode" style="grid-column:span 2;font:inherit;background:var(--pn2);color:var(--ink);border:1px solid var(--ln);border-radius:6px;padding:6px"><option value="stretch">Stretch in from the edges</option><option value="blend">Blend with surrounding colours</option><option value="main">One main colour</option></select></div>
       <label class="chk2"><input id="dots" type="checkbox"> Use colour dots inside marked areas</label>
       <p class="hint" style="margin:2px 0 8px 24px">Paint a small dot of the colour you want in the middle of a marked area (not the marker colour). The patch takes that colour there and blends it out to the edges. Works for fully hidden parts too, like teeth.</p>
       <button id="eyed" class="wide" disabled>Pick the colour from the preview</button>

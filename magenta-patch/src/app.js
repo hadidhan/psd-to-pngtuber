@@ -1,6 +1,6 @@
 {
 const $ = id => document.getElementById(id), C = Core;
-const S = { psd: null, name: 'result', ps: 1, show: 'after', hide: new Set(), solo: null, color: [255, 0, 255], tol: 40, eyedrop: false, fillMode: 'blend', dots: false };
+const S = { psd: null, name: 'result', ps: 1, show: 'after', hide: new Set(), solo: null, color: [255, 0, 255], tol: 40, eyedrop: false, fillMode: 'stretch', dots: false };
 const mk = (w, h) => { const c = document.createElement('canvas'); c.width = Math.max(1, w); c.height = Math.max(1, h); return c; };
 const tick = () => new Promise(r => setTimeout(r, 16));
 const status = t => $('status').textContent = t;
@@ -64,7 +64,7 @@ async function patchAll(fresh) {
     $('busyt').textContent = todo.length ? 'Patching ' + todo.length + ' layers…' : 'No marked areas found';
     for (let i = 0; i < todo.length; i++) {
       const { l, fill, src, m } = todo[i];
-      const r = C.autofill(l.orig, src, fill, l.w, l.h, { clean: 2, mode: S.fillMode === 'blend' ? 'blend' : null, dots: S.dots });
+      const r = C.autofill(l.orig, src, fill, l.w, l.h, { clean: 2, mode: S.fillMode === 'main' ? null : S.fillMode, dots: S.dots });
       l.marked = m;
       if (r.ok) { l.rgba = r.rgba; l.state = 'ok'; l.cAfter = cache(l, l.rgba); } else l.state = 'bad';
       bar(0.4 + 0.6 * (i + 1) / todo.length); await tick();

@@ -191,7 +191,7 @@ dialog h3{margin:0 0 12px;font-size:16px}
     <details open id="patchbox">
       <summary>Patch</summary>
       <div class="frow"><label for="tol">Tolerance</label><input id="tol" type="range" min="4" max="120" value="40"><output id="tolv">40</output></div>
-      <div class="frow"><label for="fmode">Fill style</label><select id="fmode" class="full"><option value="blend">Blend with surrounding colours</option><option value="main">One main colour</option></select></div>
+      <div class="frow"><label for="fmode">Fill style</label><select id="fmode" class="full"><option value="stretch">Stretch in from the edges</option><option value="blend">Blend with surrounding colours</option><option value="main">One main colour</option></select></div>
       <label class="chk" title="Paint a small dot of the colour you want inside a big marked area; it leads the fill there"><input id="dots" type="checkbox"> Use colour dots inside marked areas</label>
       <button id="patch" class="b-mint wide" disabled>Patch marked areas</button>
     </details>
@@ -606,8 +606,30 @@ const Core = (() => {
     let c = 0; for (let k = 0; k < n; k++) if (!fill[k] && !seen[k] && rgba[k * 4 + 3] > 0) { out[k] = 1; c++; }
     return { mask: out, count: c };
   }
+  // 'Stretch from the edges': every pixel of the mark takes the colour of the closest clean pixel on its edge, so colours
+  // run straight in from each side and meet in the middle between the sides (not at the middle of the shape's box).
+  // A light blur inside the mark then softens the line where two sides meet.
+  function stretchFill(rgba, wt, fill, src, nearClean, w, h, sample) {
+    const b = bbox(fill, w, h), f = new Float32Array(w * h * 3);
+    for (let k = 0; k < w * h; k++) { f[k * 3] = rgba[k * 4]; f[k * 3 + 1] = rgba[k * 4 + 1]; f[k * 3 + 2] = rgba[k * 4 + 2]; }
+    if (!b) return f;
+    const pad = Math.ceil(Math.max(b.w, b.h) / 2) + sample + 8, x0 = Math.max(0, b.x - pad), y0 = Math.max(0, b.y - pad), x1 = Math.min(w, b.x + b.w + pad), y1 = Math.min(h, b.y + b.h + pad), cw = x1 - x0, ch = y1 - y0, n = cw * ch;
+    const seed = new Uint8Array(n), tgt = new Uint8Array(n);
+    for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) { const g = (y + y0) * w + x + x0, k = y * cw + x; if (wt[g] > 0) seed[k] = 1; if (fill[g] || (src[g] && nearClean[g])) tgt[k] = 1; }
+    const I = nearestIndex(seed, cw, ch), c = [new Float32Array(n), new Float32Array(n), new Float32Array(n)], m = new Float32Array(n);
+    for (let k = 0; k < n; k++) { const o = tgt[k] ? I[k] : (seed[k] ? k : -1); if (o < 0) continue; const ox = o % cw, oy = (o / cw) | 0, g = (oy + y0) * w + ox + x0; m[k] = 1; for (let q = 0; q < 3; q++) c[q][k] = rgba[g * 4 + q]; }
+    // distance of each mark pixel to the edge it takes its colour from; the seams sit where this is largest
+    const dist = new Float32Array(n); let dmax = 1;
+    for (let k = 0; k < n; k++) if (tgt[k] && I[k] >= 0) { const dx = (k % cw) - (I[k] % cw), dy = ((k / cw) | 0) - ((I[k] / cw) | 0); dist[k] = Math.sqrt(dx * dx + dy * dy); if (dist[k] > dmax) dmax = dist[k]; }
+    const blur = (arr, r) => { let cs = arr.map(a => a.map((v, k) => v * m[k])); for (let pass = 0; pass < 2; pass++) { const ms = boxSum(m, cw, ch, r), nx = cs.map(a => boxSum(a, cw, ch, r)); cs = nx.map(a => a.map((v, k) => ms[k] > 0 ? v / ms[k] * m[k] : 0)); } return cs; };
+    const near = blur(c, 2), far = blur(c, Math.max(4, Math.round(dmax / 3))); // near the edges: crisp strands; deep inside: soft seams
+    for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) { const k = y * cw + x; if (!tgt[k] || !m[k]) continue; const g = (y + y0) * w + x + x0;
+      let t = Math.min(1, dist[k] / Math.max(6, dmax * 0.7)); t = t * t * (3 - 2 * t);
+      for (let q = 0; q < 3; q++) f[g * 3 + q] = near[q][k] * (1 - t) + far[q][k] * t; }
+    return f;
+  }
   function autofill(rgba, src, fill, w, h, { clean = 2, sample = 6, dominant = true, pick = null, mode = null, dots = false } = {}) {
-    if (mode === 'blend') dominant = false;
+    if (mode === 'blend' || mode === 'stretch') dominant = false;
     let dotCore = null;
     if (dots) { const isl = enclosedIslands(rgba, fill, w, h); if (isl.count) { dotCore = erode(isl.mask, w, h, 1); let any = 0; for (let k = 0; k < w * h; k++) any += dotCore[k]; if (!any) dotCore = isl.mask; fill = Uint8Array.from(fill, (v, k) => v || isl.mask[k] ? 1 : 0); } }
     const n = w * h, out = new Uint8ClampedArray(rgba);
@@ -636,7 +658,9 @@ const Core = (() => {
     }
     if (dotCore) for (let k = 0; k < n; k++) if (dotCore[k]) wt[k] = 3; // the artist's dots lead the colour inside the mark
     const col = new Float32Array(n * 3); for (let k = 0; k < n; k++) { col[k * 3] = rgba[k * 4]; col[k * 3 + 1] = rgba[k * 4 + 1]; col[k * 3 + 2] = rgba[k * 4 + 2]; }
-    let f = pushPull(col, wt, w, h); let filled = 0;
+    let f, filled = 0;
+    if (mode === 'stretch') f = stretchFill(rgba, wt, fill, src, nearClean, w, h, sample);
+    else f = pushPull(col, wt, w, h);
     if (dotCore) { // spread the dots' colours into broad, soft regions instead of small spots
       let area = 0; for (let k = 0; k < n; k++) area += fill[k];
       const R = Math.max(6, Math.round(Math.sqrt(area) / 5)), m = new Float32Array(n);
@@ -792,10 +816,10 @@ let dlNs = null;
 (async () => { if (window.claude && claude.use) { try { dlNs = await claude.use('downloads'); } catch (e) { dlNs = null; } } })();
 
 // ---------- settings (remembered) ----------
-const T = { tool: 'lasso', mode: 'new', stab: 4, penOnly: false, size: { selpen: 40, brush: 24, eraser: 40 }, color: [255, 0, 255], tol: 40, fill: 'blend', dots: false, autoPatch: false };
-try { const s = JSON.parse(localStorage.getItem('pc-set') || 'null'); if (s) { if (s.stab >= 0) T.stab = s.stab; if (s.size) Object.assign(T.size, s.size); if (s.fill) T.fill = s.fill; T.penOnly = !!s.penOnly; T.autoPatch = !!s.autoPatch; } } catch (e) {}
+const T = { tool: 'lasso', mode: 'new', stab: 4, penOnly: false, size: { selpen: 40, brush: 24, eraser: 40 }, color: [255, 0, 255], tol: 40, fill: 'stretch', dots: false, autoPatch: false };
+try { const s = JSON.parse(localStorage.getItem('pc-set') || 'null'); if (s) { if (s.stab >= 0) T.stab = s.stab; if (s.size) Object.assign(T.size, s.size); if (s.fill) T.fill = s.fill === 'blend' && !s.fillV ? 'stretch' : s.fill; T.penOnly = !!s.penOnly; T.autoPatch = !!s.autoPatch; } } catch (e) {}
 try { const s = JSON.parse(localStorage.getItem('mp-colour') || 'null'); if (s && s.c && s.c.length === 3) { T.color = s.c; T.tol = s.t || 40; } } catch (e) {}
-const saveSet = () => { try { localStorage.setItem('pc-set', JSON.stringify({ stab: T.stab, size: T.size, fill: T.fill, penOnly: T.penOnly, autoPatch: T.autoPatch })); localStorage.setItem('mp-colour', JSON.stringify({ c: T.color, t: T.tol })); } catch (e) {} };
+const saveSet = () => { try { localStorage.setItem('pc-set', JSON.stringify({ stab: T.stab, size: T.size, fill: T.fill, fillV: 2, penOnly: T.penOnly, autoPatch: T.autoPatch })); localStorage.setItem('mp-colour', JSON.stringify({ c: T.color, t: T.tol })); } catch (e) {} };
 
 // ---------- document: a tree of layers and folders, top -> bottom ----------
 let D = null, act = null, picked = new Set(), nid = 0;
@@ -1462,7 +1486,7 @@ function patchLayer(L, pix) {
   const [R, G, B] = T.color, t2 = T.tol * T.tol * 3;
   for (let k = 0, j = 0; k < n; k++, j += 4) { const a = d[j + 3]; if (!a) continue; const dr = d[j] - R, dg = d[j + 1] - G, db = d[j + 2] - B; if (dr * dr + dg * dg + db * db <= t2) { fill[k] = 1; m++; } else if (a > 127) src[k] = 1; }
   if (m < 16) return null; // ignore a few stray pixels that happen to match
-  const r = C.autofill(d, src, fill, w, h, { clean: 2, mode: T.fill === 'blend' ? 'blend' : null, dots: T.dots });
+  const r = C.autofill(d, src, fill, w, h, { clean: 2, mode: T.fill === 'main' ? null : T.fill, dots: T.dots });
   if (!r.ok) { L.state = 'bad'; return 'bad'; }
   if (pix) pix.push({ c: L.c, x: 0, y: 0, before: id });
   g2(L.c).putImageData(new ImageData(new Uint8ClampedArray(r.rgba.buffer, r.rgba.byteOffset, n * 4), w, h), 0, 0); touchC(L.c); L.state = 'ok'; return 'ok';
@@ -1480,7 +1504,7 @@ async function patch() {
       for (let k = 0, j = 0; k < n; k++, j += 4) { const a = d[j + 3]; if (!a) continue; const dr = d[j] - R, dg = d[j + 1] - G, db = d[j + 2] - B; if (dr * dr + dg * dg + db * db <= t2) { fill[k] = 1; m++; } else if (a > 127) src[k] = 1; }
       if (m >= 16) { // ignore a few stray pixels that happen to match
         found++; $('busyt').textContent = 'Patching "' + L.name + '"…'; await tick();
-        const r = C.autofill(d, src, fill, w, h, { clean: 2, mode: T.fill === 'blend' ? 'blend' : null, dots: T.dots });
+        const r = C.autofill(d, src, fill, w, h, { clean: 2, mode: T.fill === 'main' ? null : T.fill, dots: T.dots });
         if (r.ok) { tx.pix.push({ c: L.c, x: 0, y: 0, before: id }); g2(L.c).putImageData(new ImageData(new Uint8ClampedArray(r.rgba.buffer, r.rgba.byteOffset, n * 4), w, h), 0, 0); touchC(L.c); L.state = 'ok'; }
         else { L.state = 'bad'; bad.push(L.name); }
       }

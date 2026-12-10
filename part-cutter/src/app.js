@@ -18,10 +18,10 @@ let dlNs = null;
 (async () => { if (window.claude && claude.use) { try { dlNs = await claude.use('downloads'); } catch (e) { dlNs = null; } } })();
 
 // ---------- settings (remembered) ----------
-const T = { tool: 'lasso', mode: 'new', stab: 4, penOnly: false, size: { selpen: 40, brush: 24, eraser: 40 }, color: [255, 0, 255], tol: 40, fill: 'blend', dots: false, autoPatch: false };
-try { const s = JSON.parse(localStorage.getItem('pc-set') || 'null'); if (s) { if (s.stab >= 0) T.stab = s.stab; if (s.size) Object.assign(T.size, s.size); if (s.fill) T.fill = s.fill; T.penOnly = !!s.penOnly; T.autoPatch = !!s.autoPatch; } } catch (e) {}
+const T = { tool: 'lasso', mode: 'new', stab: 4, penOnly: false, size: { selpen: 40, brush: 24, eraser: 40 }, color: [255, 0, 255], tol: 40, fill: 'stretch', dots: false, autoPatch: false };
+try { const s = JSON.parse(localStorage.getItem('pc-set') || 'null'); if (s) { if (s.stab >= 0) T.stab = s.stab; if (s.size) Object.assign(T.size, s.size); if (s.fill) T.fill = s.fill === 'blend' && !s.fillV ? 'stretch' : s.fill; T.penOnly = !!s.penOnly; T.autoPatch = !!s.autoPatch; } } catch (e) {}
 try { const s = JSON.parse(localStorage.getItem('mp-colour') || 'null'); if (s && s.c && s.c.length === 3) { T.color = s.c; T.tol = s.t || 40; } } catch (e) {}
-const saveSet = () => { try { localStorage.setItem('pc-set', JSON.stringify({ stab: T.stab, size: T.size, fill: T.fill, penOnly: T.penOnly, autoPatch: T.autoPatch })); localStorage.setItem('mp-colour', JSON.stringify({ c: T.color, t: T.tol })); } catch (e) {} };
+const saveSet = () => { try { localStorage.setItem('pc-set', JSON.stringify({ stab: T.stab, size: T.size, fill: T.fill, fillV: 2, penOnly: T.penOnly, autoPatch: T.autoPatch })); localStorage.setItem('mp-colour', JSON.stringify({ c: T.color, t: T.tol })); } catch (e) {} };
 
 // ---------- document: a tree of layers and folders, top -> bottom ----------
 let D = null, act = null, picked = new Set(), nid = 0;
@@ -688,7 +688,7 @@ function patchLayer(L, pix) {
   const [R, G, B] = T.color, t2 = T.tol * T.tol * 3;
   for (let k = 0, j = 0; k < n; k++, j += 4) { const a = d[j + 3]; if (!a) continue; const dr = d[j] - R, dg = d[j + 1] - G, db = d[j + 2] - B; if (dr * dr + dg * dg + db * db <= t2) { fill[k] = 1; m++; } else if (a > 127) src[k] = 1; }
   if (m < 16) return null; // ignore a few stray pixels that happen to match
-  const r = C.autofill(d, src, fill, w, h, { clean: 2, mode: T.fill === 'blend' ? 'blend' : null, dots: T.dots });
+  const r = C.autofill(d, src, fill, w, h, { clean: 2, mode: T.fill === 'main' ? null : T.fill, dots: T.dots });
   if (!r.ok) { L.state = 'bad'; return 'bad'; }
   if (pix) pix.push({ c: L.c, x: 0, y: 0, before: id });
   g2(L.c).putImageData(new ImageData(new Uint8ClampedArray(r.rgba.buffer, r.rgba.byteOffset, n * 4), w, h), 0, 0); touchC(L.c); L.state = 'ok'; return 'ok';
@@ -706,7 +706,7 @@ async function patch() {
       for (let k = 0, j = 0; k < n; k++, j += 4) { const a = d[j + 3]; if (!a) continue; const dr = d[j] - R, dg = d[j + 1] - G, db = d[j + 2] - B; if (dr * dr + dg * dg + db * db <= t2) { fill[k] = 1; m++; } else if (a > 127) src[k] = 1; }
       if (m >= 16) { // ignore a few stray pixels that happen to match
         found++; $('busyt').textContent = 'Patching "' + L.name + '"…'; await tick();
-        const r = C.autofill(d, src, fill, w, h, { clean: 2, mode: T.fill === 'blend' ? 'blend' : null, dots: T.dots });
+        const r = C.autofill(d, src, fill, w, h, { clean: 2, mode: T.fill === 'main' ? null : T.fill, dots: T.dots });
         if (r.ok) { tx.pix.push({ c: L.c, x: 0, y: 0, before: id }); g2(L.c).putImageData(new ImageData(new Uint8ClampedArray(r.rgba.buffer, r.rgba.byteOffset, n * 4), w, h), 0, 0); touchC(L.c); L.state = 'ok'; }
         else { L.state = 'bad'; bad.push(L.name); }
       }

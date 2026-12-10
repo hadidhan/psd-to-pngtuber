@@ -29,3 +29,5 @@ Edit `src/shell.html` (markup, CSS) and `src/app.js` (UI), then run `python3 par
 Test in headless Chromium (Playwright): `node part-cutter/tests/cut_test.js`.
 
 **Stabilizer** (in ⋯ / tool options): 0 is off, 1–10 smooths the line, 11–30 is heavy: the line trails further behind the pen and is pulled in slowly, like dragging a weight on a rubber band.
+
+**Fill styles**: *Stretch in from the edges* (default) pulls the colours on each side of a marked area straight in, so they meet in the middle between the sides and strands of hair keep their direction; *Blend with surrounding colours* gives a smoother, softer fill; *One main colour* uses only the most common nearby colour.
