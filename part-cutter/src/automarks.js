@@ -207,6 +207,114 @@ const AutoMarks = (() => {
   // pixels take the part's own line colour with alpha from how dark they are (smooth edge, no halo of the colour
   // behind). Hidden = its mark where a part in front covers it, patched. Shadowed pixels of the part are patched too.
   // Returns { rgba, ok, hidden, fill, shadowPx } (shadowPx: rgba of the removed shadow, or null).
+
+  // ---- contrast snap (Dec 2026, his idea): the mark says what to cut; near its edge the cut moves to the nearest
+  // contrast line (and keeps that outline), and where there is no line the mark is only shrunk a little, its shape kept.
+  // Lines are found on perceptual lightness (L*) with the contrast stretched locally, so light or coloured lines count
+  // too. Grey alone misses borders between two colours of the same brightness (blue hair beside green hair), so a
+  // hue/chroma edge (Lab a*, b*) also stops the cut.
+  const LUT = new Float32Array(256); for (let i = 0; i < 256; i++) { const c = i / 255; LUT[i] = c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }
+  const fL = t => t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116;
+  function toLab(rgba, n) { // L*, a*, b* (D65)
+    const L = new Float32Array(n), A = new Float32Array(n), B = new Float32Array(n);
+    for (let k = 0; k < n; k++) { const r = LUT[rgba[k * 4]], g = LUT[rgba[k * 4 + 1]], b = LUT[rgba[k * 4 + 2]];
+      const x = fL((0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.95047), y = fL(0.2126 * r + 0.7152 * g + 0.0722 * b), z = fL((0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.08883);
+      L[k] = 116 * y - 16; A[k] = 500 * (x - y); B[k] = 200 * (y - z); }
+    return { L, A, B };
+  }
+  // barriers for one crop: 1 = contrast line, 2 = colour edge (no line). art: rgba, w x h, lineW: stroke width in px.
+  function barriers(art, w, h, lineW) {
+    const n = w * h, { L, A, B } = toLab(art, n), lum = new Float32Array(n), al = new Uint8Array(n);
+    for (let k = 0; k < n; k++) { al[k] = art[k * 4 + 3] > 40 ? 1 : 0; lum[k] = al[k] ? L[k] : 100; }
+    const r = Math.max(2, Math.round(lineW)), R = r * 2;
+    const clo = morph(morph(lum, w, h, r, true), w, h, r, false), hi = morph(lum, w, h, R, true), lo = morph(lum, w, h, R, false), bar = new Uint8Array(n);
+    for (let k = 0; k < n; k++) { if (!al[k]) continue; const bh = clo[k] - lum[k], range = hi[k] - lo[k];
+      if (bh > Math.max(7, range * 0.35) && lum[k] < hi[k] - 8) bar[k] = 1; } // darker than its surroundings, by a good share of the local contrast
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const k = y * w + x; if (!al[k] || bar[k]) continue;
+      for (const q of [x < w - 2 ? k + 2 : -1, y < h - 2 ? k + 2 * w : -1, x < w - 2 && y < h - 2 ? k + 2 * w + 2 : -1, x > 1 && y < h - 2 ? k + 2 * w - 2 : -1]) { if (q < 0 || !al[q]) continue; // 2 px apart, so soft antialiased edges count too
+        const dl = (L[k] - L[q]) * 0.3, da = A[k] - A[q], db = B[k] - B[q]; if (dl * dl + da * da + db * db > 400) { bar[k] = 2; break; } } } // hue/chroma change > 20
+    return bar;
+  }
+  // One part's shape on a crop (w x h): mark m (0/1), art rgba, bar from barriers(). Returns Uint8Array shape (0/1),
+  // the part as the artist meant it (visible + hidden). reach: how far (px) the cut may move from the mark edge;
+  // shrink: px taken off the mark where no line is found; edge: px kept past the line's outer edge.
+  function snapShape(art, m, bar, w, h, { reach = 30, shrink = 3, edge = 1, lineW = 6, dbg = null } = {}) {
+    const n = w * h, al = new Uint8Array(n); for (let k = 0; k < n; k++) al[k] = art[k * 4 + 3] > 40 ? 1 : 0;
+    const notM = new Uint8Array(n); for (let k = 0; k < n; k++) notM[k] = m[k] ? 0 : 1;
+    const dIn = Core.distIn(m, w, h), dOut = Core.distIn(notM, w, h); let md = 0; for (let k = 0; k < n; k++) if (dIn[k] > md) md = dIn[k];
+    const bin = Math.max(1, Math.min(reach, md * 0.45)), bout = reach;
+    // A thin part (a strap, a string, a brow, a closed mouth) is often itself one dark stroke, so it shows up as a
+    // "line": then the part is the strokes that lie mostly inside its mark, plus the small gaps they enclose.
+    if (md <= Math.max(lineW * 3, reach * 0.8)) {
+      const seen = new Uint8Array(n), S = new Uint8Array(n), st = []; let got = 0;
+      for (let s0 = 0; s0 < n; s0++) { if (seen[s0] || bar[s0] !== 1 || dOut[s0] > bout) continue; const c = []; let inside = 0; seen[s0] = 1; st.push(s0);
+        while (st.length) { const k = st.pop(); c.push(k); if (m[k]) inside++; const x = k % w, y = (k / w) | 0;
+          for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const xx = x + dx, yy = y + dy; if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue; const p = yy * w + xx; if (!seen[p] && bar[p] === 1 && dOut[p] <= bout) { seen[p] = 1; st.push(p); } } }
+        if (inside >= c.length * 0.4 && inside >= lineW * 2) { for (const k of c) if (dOut[k] <= lineW) S[k] = 1; got += inside; } } // only the stroke near the mark, not a crossing line far out
+      let mA = 0; for (let k = 0; k < n; k++) if (m[k] && al[k]) mA++;
+      if (got >= mA * 0.25) { // the strokes explain the mark: use them (and the colour between them)
+        { const rr = Math.max(2, Math.round(lineW * 0.75)), f = Float32Array.from(S), cl = morph(morph(f, w, h, rr, true), w, h, rr, false); // close the gaps between the strokes
+          for (let k = 0; k < n; k++) if (cl[k] > 0.5 && al[k] && (m[k] || dOut[k] <= lineW)) S[k] = 1; }
+        for (let e = 0; e < edge; e++) { const add = []; for (let k = 0; k < n; k++) { if (S[k] || !al[k]) continue; const x = k % w; for (const p of [k - w, k + w, x > 0 ? k - 1 : -1, x < w - 1 ? k + 1 : -1]) if (p >= 0 && p < n && S[p]) { add.push(k); break; } } for (const k of add) S[k] = 1; }
+        for (let k = 0; k < n; k++) if (!al[k] && m[k]) S[k] = 1; // hidden shape over empty canvas: as marked (does not matter)
+        return tidy(S, w, h, Math.max(64, (lineW * 4) ** 2)); }
+    }
+    const FI = new Uint8Array(n), FO = new Uint8Array(n), q = [];
+    const flood = (F, seed, blockCore) => { q.length = 0; for (let k = 0; k < n; k++) if (seed(k)) { F[k] = 1; q.push(k); }
+      for (let j = 0; j < q.length; j++) { const k = q[j], x = k % w; for (const p of [k - w, k + w, x > 0 ? k - 1 : -1, x < w - 1 ? k + 1 : -1]) {
+        if (p < 0 || p >= n || F[p] || !al[p] || bar[p] || dOut[p] > bout) continue; if (blockCore && m[p] && dIn[p] > bin) continue; F[p] = 1; q.push(p); } } };
+    flood(FI, k => m[k] && dIn[k] > bin && al[k] && !bar[k], false);
+    flood(FO, k => !m[k] && dOut[k] > bout && dOut[k] <= bout + 2 && al[k] && !bar[k], true);
+    // pockets neither flood reached (closed off by colour edges, not lines) go to whichever side reaches them first
+    // when colour edges may be crossed (lines still stop it)
+    { const Z = new Uint8Array(n); q.length = 0;
+      for (let k = 0; k < n; k++) if ((FI[k] || FO[k]) && !(FI[k] && FO[k])) { Z[k] = FI[k] ? 1 : 2; q.push(k); }
+      for (let j = 0; j < q.length; j++) { const k = q[j], x = k % w; for (const p of [k - w, k + w, x > 0 ? k - 1 : -1, x < w - 1 ? k + 1 : -1]) {
+        if (p < 0 || p >= n || Z[p] || FI[p] || FO[p] || !al[p] || bar[p] === 1 || dOut[p] > bout) continue; Z[p] = Z[k]; q.push(p); } }
+      for (let k = 0; k < n; k++) if (!FI[k] && !FO[k] && Z[k]) { if (Z[k] === 1) FI[k] = 1; else FO[k] = 1; } }
+    // pockets closed off by lines on every side: inside if their colours look like the part's, outside if they look
+    // like what is around it (a strip of skin beside a strap is not the strap)
+    { const bin4 = k => ((art[k * 4] >> 4) << 8) | ((art[k * 4 + 1] >> 4) << 4) | (art[k * 4 + 2] >> 4);
+      const Pi = new Float32Array(4096), Po = new Float32Array(4096); let ni = 0, no = 0;
+      for (let k = 0; k < n; k++) { if (!al[k] || bar[k]) continue; if (FI[k] && !FO[k]) { Pi[bin4(k)]++; ni++; } else if (FO[k] && !FI[k]) { Po[bin4(k)]++; no++; } }
+      if (ni && no) { const seen = new Uint8Array(n), st = [];
+        for (let s0 = 0; s0 < n; s0++) { if (seen[s0] || !al[s0] || bar[s0] || FI[s0] || FO[s0] || dOut[s0] > bout || (m[s0] && dIn[s0] > bin)) continue;
+          const c = []; let si = 0, so = 0; seen[s0] = 1; st.push(s0);
+          while (st.length) { const k = st.pop(); c.push(k); const b = bin4(k); si += Pi[b] / ni; so += Po[b] / no; const x = k % w;
+            for (const p of [k - w, k + w, x > 0 ? k - 1 : -1, x < w - 1 ? k + 1 : -1]) if (p >= 0 && p < n && !seen[p] && al[p] && !bar[p] && !FI[p] && !FO[p] && dOut[p] <= bout && !(m[p] && dIn[p] > bin)) { seen[p] = 1; st.push(p); } }
+          const F = si > so ? FI : FO; for (const k of c) F[k] = 1; } } } // a tie (colours found on neither side, e.g. a cast shadow) counts as outside
+    if (dbg) { dbg.FI = FI.slice(); dbg.FO = FO.slice(); dbg.bin = bin; }
+    const S = new Uint8Array(n);
+    for (let k = 0; k < n; k++) {
+      if (m[k] && dIn[k] > bin) { S[k] = 1; continue; } // deep inside the mark: always the part
+      if (dOut[k] > bout) continue;
+      if (bar[k]) continue; // decided below
+      const a = FI[k], b = FO[k];
+      if (a && !b) S[k] = 1; else if (b && !a) S[k] = 0; else S[k] = m[k] && dIn[k] > shrink ? 1 : 0; // no line between inside and outside (or not reached): the mark, a little smaller
+    }
+    // lines: a stroke touching the inside (and not only the outside) is the part's outline and belongs to it
+    const LD = new Int16Array(n).fill(-1); q.length = 0;
+    for (let k = 0; k < n; k++) if (S[k] && !bar[k] && dOut[k] <= bout) { const x = k % w; for (const p of [k - w, k + w, x > 0 ? k - 1 : -1, x < w - 1 ? k + 1 : -1]) if (p >= 0 && p < n && bar[p] && LD[p] < 0) { LD[p] = 0; q.push(p); } }
+    const depth = Math.max(4, Math.round(lineW * 2));
+    for (let j = 0; j < q.length; j++) { const k = q[j], x = k % w; if (LD[k] >= depth) continue; for (const p of [k - w, k + w, x > 0 ? k - 1 : -1, x < w - 1 ? k + 1 : -1]) if (p >= 0 && p < n && (bar[p] === 1 || (bar[p] === 2 && m[p])) && LD[p] < 0) { LD[p] = LD[k] + 1; q.push(p); } }
+    for (let k = 0; k < n; k++) if (LD[k] >= 0 && (bar[k] === 1 || m[k])) S[k] = 1;
+    for (let k = 0; k < n; k++) if (bar[k] && LD[k] < 0 && m[k] && dIn[k] > shrink && !FO[k]) S[k] = 1; // lines with no side decided: by the mark
+    // keep `edge` px past the outer edge of the outline (its soft antialiased rim)
+    for (let e = 0; e < edge; e++) { const add = []; for (let k = 0; k < n; k++) { if (S[k] || !al[k] || dOut[k] > bout) continue; const x = k % w; let t = false; for (const p of [k - w, k + w, x > 0 ? k - 1 : -1, x < w - 1 ? k + 1 : -1]) if (p >= 0 && p < n && S[p] && LD[p] >= 0) { t = true; break; } if (t) add.push(k); } for (const k of add) { S[k] = 1; LD[k] = 0; } }
+    // tiny specks of the shape cut off from the rest are dropped, small holes inside it are filled
+    return tidy(S, w, h, Math.max(16, lineW * lineW));
+  }
+  function tidy(S, w, h, minA) {
+    const n = w * h, seen = new Uint8Array(n), st = [];
+    for (const v of [1, 0]) { const comps = []; seen.fill(0);
+      for (let s0 = 0; s0 < n; s0++) { if (seen[s0] || S[s0] !== v) continue; const c = []; let edge = false; seen[s0] = 1; st.push(s0);
+        while (st.length) { const k = st.pop(); c.push(k); const x = k % w, y = (k / w) | 0; if (x === 0 || y === 0 || x === w - 1 || y === h - 1) edge = true; for (const p of [k - w, k + w, x > 0 ? k - 1 : -1, x < w - 1 ? k + 1 : -1]) if (p >= 0 && p < n && !seen[p] && S[p] === v) { seen[p] = 1; st.push(p); } }
+        comps.push({ c, edge }); }
+      if (v === 1) { let big = 0; for (const o of comps) big = Math.max(big, o.c.length); for (const o of comps) if (o.c.length < minA && o.c.length < big) for (const k of o.c) S[k] = 0; }
+      else for (const o of comps) if (!o.edge && o.c.length < minA) for (const k of o.c) S[k] = 1; }
+    return S;
+  }
+
   function buildPart(art, lab, mark, w, h, i, { mode = 'stretch', outline = true, shadow = null, rest = 1e9, tight = 50 } = {}) {
     const n = w * h, rgba = new Uint8ClampedArray(n * 4), src = new Uint8Array(n), fill = new Uint8Array(n); let hid = 0, sh = null;
     const lum = k => art[k * 4] * 0.3 + art[k * 4 + 1] * 0.59 + art[k * 4 + 2] * 0.11;
@@ -270,6 +378,6 @@ const AutoMarks = (() => {
       for (let c = 0; c < 3; c++) out[k * 4 + c] = out[k * 4 + c] * (1 - a) + col[c] * a; }
     return true;
   }
-  return { analyze, upCrop, buildPart, cleanCrumbs };
+  return { analyze, upCrop, buildPart, cleanCrumbs, barriers, snapShape, toLab };
 })();
 if (typeof module !== 'undefined') module.exports = AutoMarks;

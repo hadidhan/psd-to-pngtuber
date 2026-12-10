@@ -71,6 +71,15 @@ function testPSD() {
   await page.waitForFunction(() => document.getElementById('busy').style.display === 'none' && /Made/.test(document.getElementById('status').textContent), null, { timeout: 60000 });
   const m4 = await page.evaluate(() => window.__PC.D.root[0].kids.map(l => l.name).join());
   ok(m4 === 'Face,Part 2', 'auto cut uses the marks made in the page: ' + m4);
+  // option: cut exactly as marked (no snapping): the Face part then follows the mark, 3 px past the drawn head
+  await page.evaluate(() => window.__PC.undo());
+  await page.selectOption('#amedge', 'exact'); ok(await page.isHidden('#amsnapopts'), 'Exactly my marks hides the snap options');
+  await page.click('#automk');
+  await page.waitForFunction(() => document.getElementById('busy').style.display === 'none' && /exactly as marked/.test(document.getElementById('status').textContent), null, { timeout: 60000 });
+  const ex = await page.evaluate(({ CX, CY, RR }) => { const L = window.__PC.D.root[0].kids.find(l => l.name === 'Face'), d = L.c.getContext('2d').getImageData(0, 0, L.c.width, L.c.height).data; let out = 0;
+    for (let y = 0; y < L.c.height; y++) for (let x = 0; x < L.c.width; x++) if (d[(y * L.c.width + x) * 4 + 3] > 127 && Math.hypot(L.x + x - CX, L.y + y - CY) > RR + 1) out++; return out; }, { CX, CY, RR });
+  ok(ex > 300, 'Exactly my marks: the part keeps the whole mark, even past the drawn edge (' + ex + ' px)');
+  await page.selectOption('#amedge', 'snap');
   const psd = await page.evaluate(() => { const c = window.__PC.buildPSD(); return Array.isArray(c) ? c.length : !!c; });
   ok(psd, 'the result can be saved as PSD');
   ok(!errs.length, 'no page errors ' + errs.join(' | '));

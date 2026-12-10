@@ -18,10 +18,10 @@ let dlNs = null;
 (async () => { if (window.claude && claude.use) { try { dlNs = await claude.use('downloads'); } catch (e) { dlNs = null; } } })();
 
 // ---------- settings (remembered) ----------
-const T = { tool: 'lasso', mode: 'new', stab: 8, stabMode: 'spring', penOnly: false, size: { selpen: 40, brush: 24, eraser: 40 }, color: [255, 0, 255], tol: 40, fill: 'stretch', dots: false, autoPatch: false };
-try { const s = JSON.parse(localStorage.getItem('pc-set') || 'null'); if (s) { if (s.stab >= 0) T.stab = s.stab; if (s.size) Object.assign(T.size, s.size); if (s.fill) T.fill = s.fill === 'blend' && !s.fillV ? 'stretch' : s.fill; T.penOnly = !!s.penOnly; T.autoPatch = !!s.autoPatch; if (s.stabMode && s.stabV === 2) T.stabMode = s.stabMode; /* stabV 2: the weighted band became the default */ } } catch (e) {}
+const T = { tool: 'lasso', mode: 'new', stab: 8, stabMode: 'spring', amEdge: 'snap', amShrink: 3, amEdgePx: 1, penOnly: false, size: { selpen: 40, brush: 24, eraser: 40 }, color: [255, 0, 255], tol: 40, fill: 'stretch', dots: false, autoPatch: false };
+try { const s = JSON.parse(localStorage.getItem('pc-set') || 'null'); if (s) { if (s.stab >= 0) T.stab = s.stab; if (s.size) Object.assign(T.size, s.size); if (s.fill) T.fill = s.fill === 'blend' && !s.fillV ? 'stretch' : s.fill; T.penOnly = !!s.penOnly; T.autoPatch = !!s.autoPatch; if (s.stabMode && s.stabV === 2) T.stabMode = s.stabMode; if (s.amEdge) T.amEdge = s.amEdge; if (s.amShrink >= 0) T.amShrink = s.amShrink; if (s.amEdgePx >= 0) T.amEdgePx = s.amEdgePx; /* stabV 2: the weighted band became the default */ } } catch (e) {}
 try { const s = JSON.parse(localStorage.getItem('mp-colour') || 'null'); if (s && s.c && s.c.length === 3) { T.color = s.c; T.tol = s.t || 40; } } catch (e) {}
-const saveSet = () => { try { localStorage.setItem('pc-set', JSON.stringify({ stab: T.stab, size: T.size, fill: T.fill, fillV: 2, penOnly: T.penOnly, autoPatch: T.autoPatch, stabMode: T.stabMode, stabV: 2 })); localStorage.setItem('mp-colour', JSON.stringify({ c: T.color, t: T.tol })); } catch (e) {} };
+const saveSet = () => { try { localStorage.setItem('pc-set', JSON.stringify({ amEdge: T.amEdge, amShrink: T.amShrink, amEdgePx: T.amEdgePx, stab: T.stab, size: T.size, fill: T.fill, fillV: 2, penOnly: T.penOnly, autoPatch: T.autoPatch, stabMode: T.stabMode, stabV: 2 })); localStorage.setItem('mp-colour', JSON.stringify({ c: T.color, t: T.tol })); } catch (e) {} };
 
 // ---------- document: a tree of layers and folders, top -> bottom ----------
 let D = null, act = null, picked = new Set(), nid = 0;
@@ -279,6 +279,10 @@ const isTextEl = t => !!(t && t.closest && t.closest('input,textarea,select,[con
 document.addEventListener('selectstart', e => { if (!isTextEl(e.target)) e.preventDefault(); });
 document.addEventListener('contextmenu', e => { if (!isTextEl(e.target)) e.preventDefault(); });
 $('stage').addEventListener('pointerdown', () => { const sel = window.getSelection && window.getSelection(); if (sel && sel.rangeCount && !isTextEl(document.activeElement)) sel.removeAllRanges(); }, true);
+$('amedge').value = T.amEdge; $('amshrink').value = T.amShrink; $('amedgepx').value = T.amEdgePx; $('amsnapopts').hidden = T.amEdge === 'exact';
+$('amedge').addEventListener('change', e => { T.amEdge = e.target.value; $('amsnapopts').hidden = T.amEdge === 'exact'; saveSet(); });
+$('amshrink').addEventListener('change', e => { T.amShrink = Math.max(0, Math.min(30, Math.round(+e.target.value || 0))); e.target.value = T.amShrink; saveSet(); });
+$('amedgepx').addEventListener('change', e => { T.amEdgePx = Math.max(0, Math.min(5, Math.round(+e.target.value || 0))); e.target.value = T.amEdgePx; saveSet(); });
 $('stab').addEventListener('input', e => { T.stab = +e.target.value; $('stabv').textContent = e.target.value; saveSet(); });
 $('stab').value = T.stab; $('stabv').textContent = T.stab;
 $('stabm').value = T.stabMode; $('stabm').addEventListener('change', e => { T.stabMode = e.target.value; saveSet(); });
@@ -660,85 +664,73 @@ function alphaCrop(L, s, w, h) { // a layer's alpha (>64) at scale s, cropped to
 async function autoMarks() {
   if (!D) return; cancelTool();
   const M = findMarks();
-  if (!M) return status('Make a folder named MARKS first (or use + Part): one layer per part, painted roughly over the whole part (the hidden bit too). Layer name = part name, top layer = front.');
+  if (!M) return status('Make a folder named MARKS first (or use + Part): one layer per part, painted over the whole part (the hidden bit too). Layer name = part name, top layer = front.');
   const parts = leavesOf(M);
   if (!parts.length) return status('The MARKS folder has no visible layers with paint on them.');
   const S = findFolder(isShadow), shadows = leavesOf(S), paper = findPaper([M, S].filter(Boolean));
-  const nM = parts.length, notM = n => n !== M && n !== S && n !== paper && visN(n);
+  const nM = parts.length, notM = n => n !== M && n !== S && n !== paper && visN(n), exact = T.amEdge === 'exact';
+  const W = D.w, H = D.h, N = W * H, docR = { x: 0, y: 0, w: W, h: H };
   showBusy('Reading the art and ' + nM + ' marks…'); await tick();
   try {
-    // 1. art and rough marks at the analysis size (up to ~12 million pixels)
-    const s = Math.min(1, Math.sqrt(12e6 / (D.w * D.h))), w = Math.max(1, Math.round(D.w * s)), h = Math.max(1, Math.round(D.h * s)), N = w * h;
-    const ac = cpu(w, h), ag = g2(ac); ag.imageSmoothingEnabled = true; ag.imageSmoothingQuality = 'high';
-    renderNodes(ag, D.root, { s, ox: 0, oy: 0, mode: 'full', vis: notM });
-    const art = ag.getImageData(0, 0, w, h).data;
+    // 1. the art (every visible layer except marks and a flat background), at full size
+    const ac = cpu(W, H), ag = g2(ac); renderNodes(ag, D.root, { s: 1, ox: 0, oy: 0, mode: 'full', vis: notM });
+    const art = ag.getImageData(0, 0, W, H).data;
     let any = false; for (let k = 3; k < art.length; k += 4) if (art[k] > 20) { any = true; break; }
     if (!any) { hideBusy(); return status('There is no visible art outside the MARKS folder to cut.'); }
-    let shade = null;
-    if (shadows.length) { shade = new Uint8Array(N); for (const L of shadows) { const c = alphaCrop(L, s, w, h); if (!c) continue; for (let y = 0; y < c.h; y++) for (let x = 0; x < c.w; x++) if (c.m[y * c.w + x]) shade[(c.y + y) * w + c.x + x] = 1; } }
-    const run = () => { // rough owner map (front wins) + analysis, for the current order of `parts`
-      const R = new Int16Array(N).fill(-1), marks = [];
-      for (let i = nM - 1; i >= 0; i--) { const c = alphaCrop(parts[i], s, w, h); marks[i] = c; if (!c) continue;
-        for (let y = 0; y < c.h; y++) for (let x = 0; x < c.w; x++) if (c.m[y * c.w + x]) R[(c.y + y) * w + c.x + x] = i; }
-      const res = AutoMarks.analyze(art, w, h, R, marks, nM, { shade, lineW: Math.max(2, Math.round(Math.max(D.w, D.h) * 0.0016 * s)), band: Math.max(5, Math.round(Math.max(w, h) / 300)) });
-      res.marks = marks; return res;
-    };
-    $('busyt').textContent = 'Finding the parts along the lines…'; bar(0.05); await tick();
-    let A = run();
-    // Order check: if a part listed lower clearly shows over a good share of its own art deep inside the mark of a part
-    // listed above it (an arm over the torso), the list is wrong there: move it up and analyse again. Features drawn on
-    // a surface (a mouth on the face) cover only a small share of the surface, so they never trigger this.
-    const moved = [];
-    { const margin = Math.max(3, Math.max(D.w, D.h) * 0.005 * s), cnt = new Map(), bnd = new Map(), touch = new Map(), vis = new Float64Array(nM + 1);
-      for (let k = 0; k < N; k++) if (A.lab[k] >= 0) vis[A.lab[k]]++;
-      for (let i = 0; i < nM; i++) { const M = A.marks[i]; if (!M) continue; const dp = Core.distIn(M.m, M.w, M.h);
-        for (let y = 0; y < M.h; y++) for (let x = 0; x < M.w; x++) { const q = y * M.w + x; if (!M.m[q] || dp[q] <= margin) continue; const k = (M.y + y) * w + M.x + x, l = A.lab[k]; if (l < 0 || l === i || l >= nM) continue; const key = i * 4096 + l; cnt.set(key, (cnt.get(key) || 0) + 1);
-          // how much of this piece's border touches part i's own visible pixels: a lot for something i is drawn on
-          // (skin around an eye), little for something lying over i's hidden bit (a horn over the scalp)
-          for (const nq of [k - 1, k + 1, k - w, k + w]) { if (nq < 0 || nq >= N) continue; const nl = A.lab[nq]; if (nl === l) continue; bnd.set(key, (bnd.get(key) || 0) + 1); if (nl === i) touch.set(key, (touch.get(key) || 0) + 1); } } }
-      const pairs = []; for (const [key, c] of cnt) { const i = Math.floor(key / 4096), j = key % 4096; if (j < i) continue; // j is listed behind i but shows inside i's mark
-        const back = cnt.get(j * 4096 + i) || 0, tch = (touch.get(key) || 0) / Math.max(1, bnd.get(key) || 0);
-        if (c >= N * 2e-4 && c >= back * 3 && ((c >= vis[j] * 0.05 && tch < 0.5) || (c >= vis[j] * 0.015 && tch < 0.15))) pairs.push({ i, j, c }); }
-      if (pairs.length) { pairs.sort((a, b) => b.c - a.c); const order = parts.slice();
-        for (const { i, j } of pairs) { const pi = order.indexOf(parts[i]), pj = order.indexOf(parts[j]); if (pj > pi) { order.splice(pj, 1); order.splice(pi, 0, parts[j]); moved.push(`${parts[j].name} above ${parts[i].name}`); } }
-        parts.splice(0, nM, ...order); $('busyt').textContent = 'Fixing the order and looking again…'; await tick(); A = run(); } }
-    const { lab, REST } = A;
-    if (window.__AMDBG) window.__AMDBG = { lab, w, h, s, names: parts.map(p => p.name) }; // for tests
+    const cropArt = r => { const o = new Uint8ClampedArray(r.w * r.h * 4); for (let y = 0; y < r.h; y++) o.set(art.subarray(((r.y + y) * W + r.x) * 4, ((r.y + y) * W + r.x + r.w) * 4), y * r.w * 4); return o; };
+    const maskCrop = (Ls, r) => { const mc = cpu(r.w, r.h), mg = g2(mc); for (const L of Ls) mg.drawImage(L.c, L.x - r.x, L.y - r.y); const d = mg.getImageData(0, 0, r.w, r.h).data, m = new Uint8Array(r.w * r.h); for (let k = 0; k < m.length; k++) m[k] = d[k * 4 + 3] > 64 ? 1 : 0; return m; };
+    // sizes scale with the canvas (tuned on his 3800 x 5000 models)
+    const big = Math.max(W, H), lineW = Math.max(2, Math.round(big * 0.0016)), reach = Math.max(4, Math.round(big * (T.amReach ?? 0.6) / 100));
+    const shrink = Math.max(0, T.amShrink ?? 3), edgePx = Math.max(0, T.amEdgePx ?? 1);
+    // 2. each part's shape, front to back; a pixel of art belongs to the frontmost part whose shape covers it
+    const lab = new Int16Array(N).fill(-1), shapes = [];
+    for (let i = 0; i < nM; i++) {
+      $('busyt').textContent = `${exact ? 'Reading' : 'Snapping'} "${parts[i].name}" to the lines (${i + 1}/${nM})…`; bar(0.03 + 0.4 * i / nM); await tick();
+      const r = inter(roundR({ x: parts[i].x - reach - 4, y: parts[i].y - reach - 4, w: parts[i].c.width + 2 * reach + 8, h: parts[i].c.height + 2 * reach + 8 }), docR);
+      if (!r) { shapes[i] = null; continue; }
+      const m = maskCrop([parts[i]], r); let Sh = m;
+      if (!exact) { const a = cropArt(r); Sh = AutoMarks.snapShape(a, m, AutoMarks.barriers(a, r.w, r.h, lineW), r.w, r.h, { reach, shrink, edge: edgePx, lineW }); }
+      shapes[i] = { r, S: Sh };
+      for (let y = 0; y < r.h; y++) for (let x = 0; x < r.w; x++) { if (!Sh[y * r.w + x]) continue; const g = (r.y + y) * W + r.x + x; if (lab[g] < 0 && art[g * 4 + 3] > 20) lab[g] = i; }
+    }
+    // 3. art left between shapes (where a mark was shrunk on both sides) goes to the nearest part; far away it is "unmarked"
+    { const REST = nM; let q = [];
+      for (let g = 0; g < N; g++) if (lab[g] < 0 && art[g * 4 + 3] > 20) { const x = g % W; if ((x > 0 && lab[g - 1] >= 0) || (x < W - 1 && lab[g + 1] >= 0) || (g >= W && lab[g - W] >= 0) || (g < N - W && lab[g + W] >= 0)) q.push(g); }
+      for (let step = 0; step < shrink * 2 + lineW + 2 && q.length; step++) { const upd = [];
+        for (const g of q) { if (lab[g] >= 0) continue; const x = g % W; let best = -1; for (const p of [g - W, g + W, x > 0 ? g - 1 : -1, x < W - 1 ? g + 1 : -1]) if (p >= 0 && p < N && lab[p] >= 0 && lab[p] < REST && (best < 0 || lab[p] > best)) best = lab[p]; if (best >= 0) upd.push(g, best); }
+        const nxt = []; for (let j = 0; j < upd.length; j += 2) { const g = upd[j]; if (lab[g] >= 0) continue; lab[g] = upd[j + 1]; const x = g % W; for (const p of [g - W, g + W, x > 0 ? g - 1 : -1, x < W - 1 ? g + 1 : -1]) if (p >= 0 && p < N && lab[p] < 0 && art[p * 4 + 3] > 20) nxt.push(p); }
+        q = nxt; }
+      for (let g = 0; g < N; g++) if (lab[g] < 0 && art[g * 4 + 3] > 20) lab[g] = REST; }
+    const REST = nM;
+    if (window.__AMDBG) window.__AMDBG = { lab, w: W, h: H, s: 1, names: parts.map(p => p.name) }; // for tests
     // a cast shadow lies on the part furthest back under it: only that part gets it patched away
     const shadowOf = parts.map(() => []);
-    for (const L of shadows) { const c = alphaCrop(L, s, w, h); if (!c) continue; const cnt = new Int32Array(nM + 1); let tot = 0;
-      for (let y = 0; y < c.h; y++) for (let x = 0; x < c.w; x++) if (c.m[y * c.w + x]) { const l = lab[(c.y + y) * w + c.x + x]; if (l >= 0) { cnt[l]++; tot++; } }
+    for (const L of shadows) { const r = inter(rectOf(L), docR); if (!r) continue; const m = maskCrop([L], r), cnt = new Int32Array(nM + 1); let tot = 0;
+      for (let y = 0; y < r.h; y++) for (let x = 0; x < r.w; x++) if (m[y * r.w + x]) { const l = lab[(r.y + y) * W + r.x + x]; if (l >= 0) { cnt[l]++; tot++; } }
       for (let i = nM - 1; i >= 0; i--) if (cnt[i] >= tot * 0.05) { shadowOf[i].push(L); break; } }
-    const bx = new Int32Array((nM + 1) * 4); for (let i = 0; i <= nM; i++) { bx[i * 4] = w; bx[i * 4 + 1] = h; bx[i * 4 + 2] = -1; bx[i * 4 + 3] = -1; }
-    for (let y = 0, k = 0; y < h; y++) for (let x = 0; x < w; x++, k++) { const l = lab[k]; if (l < 0) continue; const o = l * 4; if (x < bx[o]) bx[o] = x; if (y < bx[o + 1]) bx[o + 1] = y; if (x > bx[o + 2]) bx[o + 2] = x; if (y > bx[o + 3]) bx[o + 3] = y; }
-    const fullBox = l => bx[l * 4 + 2] < 0 ? null : roundR({ x: bx[l * 4] / s - 3 / s, y: bx[l * 4 + 1] / s - 3 / s, w: (bx[l * 4 + 2] - bx[l * 4] + 1) / s + 6 / s, h: (bx[l * 4 + 3] - bx[l * 4 + 1] + 1) / s + 6 / s });
-    const docR = { x: 0, y: 0, w: D.w, h: D.h };
-    const maskCrop = (Ls, r) => { const mc = cpu(r.w, r.h), mg = g2(mc); for (const L of Ls) mg.drawImage(L.c, L.x - r.x, L.y - r.y); const d = mg.getImageData(0, 0, r.w, r.h).data, m = new Uint8Array(r.w * r.h); for (let k = 0; k < m.length; k++) m[k] = d[k * 4 + 3] > 64 ? 1 : 0; return m; };
-    // 3. each part at full size
+    // 4. each part: its own pixels, and its shape where parts in front cover it, patched
     const out = [], bad = [], empty = [], mode = T.fill === 'main' ? null : T.fill; let nShadow = 0;
     for (let i = 0; i < nM; i++) {
-      $('busyt').textContent = `Cutting and patching "${parts[i].name}" (${i + 1}/${nM})…`; bar(0.1 + 0.85 * i / nM); await tick();
-      const own = fullBox(i), r = inter(own ? union(own, rectOf(parts[i])) : null, docR);
-      if (!own || !r) { empty.push(parts[i].name); continue; }
-      const c = cpu(r.w, r.h), g = g2(c); renderNodes(g, D.root, { s: 1, ox: r.x, oy: r.y, mode: 'full', vis: notM });
-      const artC = g.getImageData(0, 0, r.w, r.h).data, mark = maskCrop([parts[i]], r);
-      const sh = shadowOf[i].length ? maskCrop(shadowOf[i], r) : null;
-      const res = AutoMarks.buildPart(artC, AutoMarks.upCrop(lab, w, h, D.w, D.h, r.x, r.y, r.w, r.h), mark, r.w, r.h, i, { mode, shadow: sh, rest: REST, tight: Math.max(6, Math.round(Math.max(D.w, D.h) * 0.005)) });
-      if (!res.ok) { const [cr, cg, cb] = T.color; for (let k = 0; k < mark.length; k++) if (res.fill[k]) { res.rgba[k * 4] = cr; res.rgba[k * 4 + 1] = cg; res.rgba[k * 4 + 2] = cb; res.rgba[k * 4 + 3] = 255; } bad.push(parts[i].name); }
-      g.putImageData(new ImageData(res.rgba, r.w, r.h), 0, 0);
-      const bb = alphaBox(c); if (!bb) { empty.push(parts[i].name); continue; }
+      $('busyt').textContent = `Cutting and patching "${parts[i].name}" (${i + 1}/${nM})…`; bar(0.45 + 0.5 * i / nM); await tick();
+      const sh0 = shapes[i]; if (!sh0) { empty.push(parts[i].name); continue; }
+      const r = sh0.r, labC = new Int16Array(r.w * r.h); let own = 0;
+      for (let y = 0; y < r.h; y++) for (let x = 0; x < r.w; x++) { const l = lab[(r.y + y) * W + r.x + x]; labC[y * r.w + x] = l; if (l === i) own++; }
+      // pixels of this part outside its crop cannot exist: a part only claims inside its own shape
+      if (!own) { empty.push(parts[i].name); }
+      const artC = cropArt(r), shd = shadowOf[i].length ? maskCrop(shadowOf[i], r) : null;
+      const res = AutoMarks.buildPart(artC, labC, sh0.S, r.w, r.h, i, { mode, shadow: shd, rest: REST, tight: Math.max(6, Math.round(big * 0.005)) });
+      if (!res.ok) { const [cr, cg, cb] = T.color; for (let k = 0; k < labC.length; k++) if (res.fill[k]) { res.rgba[k * 4] = cr; res.rgba[k * 4 + 1] = cg; res.rgba[k * 4 + 2] = cb; res.rgba[k * 4 + 3] = 255; } bad.push(parts[i].name); }
+      const c = cpu(r.w, r.h), g = g2(c); g.putImageData(new ImageData(res.rgba, r.w, r.h), 0, 0);
+      const bb = alphaBox(c); if (!bb) { if (own) empty.push(parts[i].name); continue; }
       const pc = cpu(bb.w, bb.h); g2(pc).drawImage(c, -bb.x, -bb.y);
       if (res.shadowPx) { const sc = cpu(r.w, r.h); g2(sc).putImageData(new ImageData(res.shadowPx, r.w, r.h), 0, 0); const sb = alphaBox(sc);
         if (sb) { const sp = cpu(sb.w, sb.h); g2(sp).drawImage(sc, -sb.x, -sb.y); out.push(newLayer(parts[i].name + ' shadow', sp, r.x + sb.x, r.y + sb.y, { hidden: true })); nShadow++; } }
       out.push(newLayer(parts[i].name, pc, r.x + bb.x, r.y + bb.y, { state: res.ok ? (res.hidden ? 'ok' : null) : 'bad' }));
     }
     // art nobody marked stays together on one layer
-    const rb = fullBox(REST); let rest = null;
-    if (rb) { const r = inter(rb, docR), c = cpu(r.w, r.h), g = g2(c); renderNodes(g, D.root, { s: 1, ox: r.x, oy: r.y, mode: 'full', vis: notM });
-      const id = g.getImageData(0, 0, r.w, r.h), d = id.data, lc = AutoMarks.upCrop(lab, w, h, D.w, D.h, r.x, r.y, r.w, r.h);
-      for (let k = 0; k < lc.length; k++) if (lc[k] !== REST) d[k * 4 + 3] = 0;
-      g.putImageData(id, 0, 0); const bb = alphaBox(c);
-      if (bb) { const pc = cpu(bb.w, bb.h); g2(pc).drawImage(c, -bb.x, -bb.y); rest = newLayer('Unmarked', pc, r.x + bb.x, r.y + bb.y); } }
+    let rest = null; { let x0 = W, y0 = H, x1 = -1, y1 = -1; for (let g = 0; g < N; g++) if (lab[g] === REST) { const x = g % W, y = (g / W) | 0; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+      if (x1 >= 0) { const r = { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 }, d = cropArt(r); for (let y = 0; y < r.h; y++) for (let x = 0; x < r.w; x++) if (lab[(r.y + y) * W + r.x + x] !== REST) d[(y * r.w + x) * 4 + 3] = 0;
+        const c = cpu(r.w, r.h); g2(c).putImageData(new ImageData(d, r.w, r.h), 0, 0); rest = newLayer('Unmarked', c, r.x, r.y); } }
     let pap = null; if (paper) { const pc = cpu(paper.c.width, paper.c.height); g2(pc).drawImage(paper.c, 0, 0); pap = newLayer(paper.name, pc, paper.x, paper.y); }
     bar(1); await tick();
     edit('Auto cut from marks', () => {
@@ -747,11 +739,10 @@ async function autoMarks() {
       act = out.find(l => !l.hidden) || rest; picked = new Set(act ? [act] : []);
     });
     hideBusy();
-    status(`Made ${out.length - nShadow} part layers` + (rest ? ' plus "Unmarked" (art no mark covered)' : '') + (nShadow ? `, and ${nShadow} hidden shadow layer(s) with the shadows that were patched away` : '') + '.'
+    status(`Made ${out.length - nShadow} part layers (${exact ? 'exactly as marked' : 'edges snapped to the lines'})` + (rest ? ' plus "Unmarked" (art no mark covered)' : '') + (nShadow ? `, and ${nShadow} hidden shadow layer(s) with the shadows that were patched away` : '') + '.'
       + (paper ? ` "${paper.name}" was left out of the art (a flat background).` : '') + ' The originals and marks are in the hidden folder "Before auto cut"; one Ctrl+Z undoes everything.'
       + (bad.length ? ` Could not patch (nothing to take colour from, left in the marker colour): ${bad.join(', ')}.` : '')
-      + (empty.length ? ` No visible art under: ${empty.join(', ')}.` : '')
-      + (moved.length ? ` Order fixed from the art (the marks list said otherwise): ${moved.join('; ')}. The Parts folder uses the fixed order; if that is wrong, change the marks and run again.` : ''));
+      + (empty.length ? ` No visible art under: ${empty.join(', ')}.` : ''));
   } catch (e) { console.error(e); hideBusy(); status('Auto cut failed: ' + (e && e.message || e) + '. The file may be too big for this device.'); }
 }
 
