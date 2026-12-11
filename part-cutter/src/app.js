@@ -744,7 +744,7 @@ async function autoMarks() {
         const r = inter(roundR({ x: parts[i].x - reach - 4, y: parts[i].y - reach - 4, w: parts[i].c.width + 2 * reach + 8, h: parts[i].c.height + 2 * reach + 8 }), docR);
         if (!r) { shapes[i] = null; continue; }
         const m = maskCrop([parts[i]], r); let Sh = exact ? AutoMarks.shrinkMark(m, r.w, r.h, shrink) : m;
-        if (!exact) { const a = cropArt(r); Sh = AutoMarks.snapShape(a, m, AutoMarks.barriers(a, r.w, r.h, lineW), r.w, r.h, { reach, shrink, edge: edgePx, lineW }); }
+        if (!exact) { const a = cropArt(r), sm = shadows.length ? maskCrop(shadows, r) : null; Sh = AutoMarks.snapShape(a, m, AutoMarks.barriers(a, r.w, r.h, lineW, sm), r.w, r.h, { reach, shrink, edge: edgePx, lineW }); }
         shapes[i] = { r, S: Sh };
         for (let y = 0; y < r.h; y++) for (let x = 0; x < r.w; x++) { if (!Sh[y * r.w + x]) continue; const g = (r.y + y) * W + r.x + x; if (lab[g] < 0 && art[g * 4 + 3] > 20) lab[g] = i; }
       }
@@ -758,11 +758,28 @@ async function autoMarks() {
         for (let g = 0; g < N; g++) if (lab[g] < 0 && art[g * 4 + 3] > 20) lab[g] = REST; }
       const REST = nM;
       if (window.__AMDBG) window.__AMDBG = { lab, w: W, h: H, s: 1, names: parts.map(p => p.name) }; // for tests
-      // a cast shadow lies on the part furthest back under it: only that part gets it patched away
-      const shadowOf = parts.map(() => []);
-      for (const L of shadows) { const r = inter(rectOf(L), docR); if (!r) continue; const m = maskCrop([L], r), cnt = new Int32Array(nM + 1); let tot = 0;
-        for (let y = 0; y < r.h; y++) for (let x = 0; x < r.w; x++) if (m[y * r.w + x]) { const l = lab[(r.y + y) * W + r.x + x]; if (l >= 0) { cnt[l]++; tot++; } }
-        for (let i = nM - 1; i >= 0; i--) if (cnt[i] >= tot * 0.05) { shadowOf[i].push(L); break; } }
+      // Cast shadows. Each separate blob of the shadow marks lies on ONE part: the one furthest back among the parts
+      // that fill a good share of the blob and are clearly darker inside it than around it (the skin a strand casts
+      // its shadow on). The strand itself, also under the loosely painted blob, keeps its own shading.
+      const shadowFor = new Map(); // part index -> full-size Uint8 mask of the blobs that lie on it
+      if (shadows.length) {
+        const SM = new Uint8Array(N); { const r0 = docR, m0 = maskCrop(shadows, r0); for (let k = 0; k < N; k++) SM[k] = m0[k]; }
+        const Lst = k => { const r = art[k * 4] / 255, g = art[k * 4 + 1] / 255, b = art[k * 4 + 2] / 255; return 116 * Math.cbrt(0.2126 * r * r + 0.7152 * g * g + 0.0722 * b * b) - 16; };
+        const seen = new Uint8Array(N), st = [];
+        for (let s0 = 0; s0 < N; s0++) { if (!SM[s0] || seen[s0]) continue; const px = []; let x0 = W, y0 = H, x1 = 0, y1 = 0; seen[s0] = 1; st.push(s0);
+          while (st.length) { const g = st.pop(); px.push(g); const x = g % W, y = (g / W) | 0; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+            for (const p of [g - W, g + W, x > 0 ? g - 1 : -1, x < W - 1 ? g + 1 : -1]) if (p >= 0 && p < N && SM[p] && !seen[p]) { seen[p] = 1; st.push(p); } }
+          const r = inter({ x: x0 - 32, y: y0 - 32, w: x1 - x0 + 65, h: y1 - y0 + 65 }, docR), bw = r.w, bh = r.h, inB = new Uint8Array(bw * bh);
+          for (const g of px) inB[((g / W | 0) - r.y) * bw + (g % W) - r.x] = 1;
+          const notB = Uint8Array.from(inB, v => v ? 0 : 1), dB = Core.distIn(notB, bw, bh), ring = new Map(), mine = new Map();
+          for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) { const q = y * bw + x, g = (r.y + y) * W + r.x + x, l = lab[g]; if (l < 0 || l >= nM || art[g * 4 + 3] < 128) continue;
+            if (inB[q]) { (mine.get(l) || mine.set(l, []).get(l)).push(g); } else if (dB[q] >= 6 && dB[q] <= 30) { (ring.get(l) || ring.set(l, []).get(l)).push(Lst(g)); } }
+          let target = -1;
+          for (const [l, ps] of mine) { const rg = ring.get(l); if (!rg || rg.length < 20 || ps.length < px.length * 0.15) continue; rg.sort((a, b) => a - b); const ref = rg[rg.length >> 1];
+            let dk = 0; for (const g of ps) if (Lst(g) < ref - 4) dk++; if (dk >= ps.length * 0.3 && l > target) target = l; }
+          if (target < 0) continue;
+          let M2 = shadowFor.get(target); if (!M2) shadowFor.set(target, M2 = new Uint8Array(N)); for (const g of px) M2[g] = 1; } }
+      const shadowCrop = (i, r) => { const M2 = shadowFor.get(i); if (!M2) return null; const o = new Uint8Array(r.w * r.h); let any = false; for (let y = 0; y < r.h; y++) for (let x = 0; x < r.w; x++) { const v = M2[(r.y + y) * W + r.x + x]; o[y * r.w + x] = v; if (v) any = true; } return any ? o : null; };
       // 4. each part: its own pixels, and its shape where parts in front cover it, patched
       const out = [], bad = [], empty = [], mode = T.fill === 'main' ? null : T.fill; let nShadow = 0;
       for (let i = 0; i < nM; i++) {
@@ -772,7 +789,7 @@ async function autoMarks() {
         for (let y = 0; y < r.h; y++) for (let x = 0; x < r.w; x++) { const l = lab[(r.y + y) * W + r.x + x]; labC[y * r.w + x] = l; if (l === i) own++; }
         // pixels of this part outside its crop cannot exist: a part only claims inside its own shape
         if (!own) { empty.push(parts[i].name); }
-        const artC = cropArt(r), shd = shadowOf[i].length ? maskCrop(shadowOf[i], r) : null;
+        const artC = cropArt(r), shd = shadowCrop(i, r);
         const res = AutoMarks.buildPart(artC, labC, sh0.S, r.w, r.h, i, { mode, shadow: shd, rest: REST, tight: Math.max(6, Math.round(big * 0.005)) });
         if (!res.ok) { const [cr, cg, cb] = T.color; for (let k = 0; k < labC.length; k++) if (res.fill[k]) { res.rgba[k * 4] = cr; res.rgba[k * 4 + 1] = cg; res.rgba[k * 4 + 2] = cb; res.rgba[k * 4 + 3] = 255; } bad.push(parts[i].name); }
         const c = cpu(r.w, r.h), g = g2(c); g.putImageData(new ImageData(res.rgba, r.w, r.h), 0, 0);

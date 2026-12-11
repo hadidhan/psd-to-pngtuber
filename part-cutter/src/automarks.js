@@ -223,14 +223,18 @@ const AutoMarks = (() => {
     return { L, A, B };
   }
   // barriers for one crop: 1 = contrast line, 2 = colour edge (no line). art: rgba, w x h, lineW: stroke width in px.
-  function barriers(art, w, h, lineW) {
+  // shade (optional, 0/1): cast-shadow marks; the edge of a cast shadow is not a part border, so colour edges are
+  // ignored there (lines still count), and the shadowed skin stays with the face it falls on
+  function barriers(art, w, h, lineW, shade = null) {
     const n = w * h, { L, A, B } = toLab(art, n), lum = new Float32Array(n), al = new Uint8Array(n);
     for (let k = 0; k < n; k++) { al[k] = art[k * 4 + 3] > 40 ? 1 : 0; lum[k] = al[k] ? L[k] : 100; }
     const r = Math.max(2, Math.round(lineW)), R = r * 2;
     const clo = morph(morph(lum, w, h, r, true), w, h, r, false), hi = morph(lum, w, h, R, true), lo = morph(lum, w, h, R, false), bar = new Uint8Array(n);
     for (let k = 0; k < n; k++) { if (!al[k]) continue; const bh = clo[k] - lum[k], range = hi[k] - lo[k];
+      if (shade && shade[k]) { if (bh > Math.max(20, range * 0.6) && lum[k] < 50) bar[k] = 1; continue; } // under a shadow mark only real (dark) lines count: the shadow's own dark band is not an outline
       if (bh > Math.max(7, range * 0.35) && lum[k] < hi[k] - 8) bar[k] = 1; } // darker than its surroundings, by a good share of the local contrast
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const k = y * w + x; if (!al[k] || bar[k]) continue;
+      if (shade && shade[k]) continue;
       for (const q of [x < w - 2 ? k + 2 : -1, y < h - 2 ? k + 2 * w : -1, x < w - 2 && y < h - 2 ? k + 2 * w + 2 : -1, x > 1 && y < h - 2 ? k + 2 * w - 2 : -1]) { if (q < 0 || !al[q]) continue; // 2 px apart, so soft antialiased edges count too
         const dl = (L[k] - L[q]) * 0.3, da = A[k] - A[q], db = B[k] - B[q]; if (dl * dl + da * da + db * db > 400) { bar[k] = 2; break; } } } // hue/chroma change > 20
     return bar;
@@ -370,9 +374,32 @@ const AutoMarks = (() => {
       rgba[j] = art[kc * 4]; rgba[j + 1] = art[kc * 4 + 1]; rgba[j + 2] = art[kc * 4 + 2]; rgba[j + 3] = Math.round(rgba[j + 3] * t);
     }
     for (let k = 0; k < n; k++) if (rgba[k * 4 + 3] > 127) src[k] = 1;
-    if (shadow) { let ns = 0; for (let k = 0; k < n; k++) if (shadow[k] && lab[k] === i && src[k]) ns++;
-      if (ns) { sh = new Uint8ClampedArray(n * 4);
-        for (let k = 0; k < n; k++) if (shadow[k] && lab[k] === i && src[k]) { for (let c = 0; c < 4; c++) sh[k * 4 + c] = rgba[k * 4 + c]; src[k] = 0; fill[k] = 1; hid++; } } }
+    // Cast shadow: a shadow mark can lie over several parts (the face it falls on, the hair that casts it, hair
+    // around). Only pixels that really are darker than the same part just outside the shadow mark are a shadow on
+    // this part: each one is compared with the nearest pixel of this part outside the mark (a ring a few px wide).
+    if (shadow) { const inS = []; for (let k = 0; k < n; k++) if (shadow[k] && lab[k] === i && src[k]) inS.push(k);
+      if (inS.length) {
+        const notS = new Uint8Array(n); for (let k = 0; k < n; k++) notS[k] = shadow[k] ? 0 : 1;
+        const dOut = Core.distIn(notS, w, h); let nr = 0;
+        const L = k => { const r = art[k * 4] / 255, g = art[k * 4 + 1] / 255, b = art[k * 4 + 2] / 255; return 116 * Math.cbrt(0.2126 * r * r + 0.7152 * g * g + 0.0722 * b * b) - 16; }; // rough L*
+        // each separate blob of the shadow mark is compared with this part's clean pixels around it (a ring 6-30 px
+        // outside the blob, so the soft edge of the shadow itself is not the reference)
+        const comp = new Int32Array(n).fill(-1), blobs = [], st = [];
+        for (let s0 = 0; s0 < n; s0++) { if (!shadow[s0] || comp[s0] >= 0) continue; const id = blobs.length, px = []; comp[s0] = id; st.push(s0);
+          while (st.length) { const k = st.pop(); px.push(k); const x = k % w; for (const p of [k - w, k + w, x > 0 ? k - 1 : -1, x < w - 1 ? k + 1 : -1]) if (p >= 0 && p < n && comp[p] < 0 && shadow[p]) { comp[p] = id; st.push(p); } }
+          blobs.push({ px, ring: [] }); }
+        // ring pixels: nearest blob by a short search outward (blobs are found through the nearest shadow pixel)
+        const nearS = Core.nearestIndex(shadow, w, h);
+        for (let k = 0; k < n; k++) { if (shadow[k] || lab[k] !== i || !src[k] || dOut[k] > 30) continue; const q = nearS[k]; if (q < 0 || comp[q] < 0) continue;
+          if (dOut[k] <= 14) blobs[comp[q]].px.push(k); // the soft edge of the shadow often goes past the painted mark: checked too
+          if (dOut[k] > 14) { blobs[comp[q]].ring.push(L(k)); nr++; } }
+        sh = new Uint8ClampedArray(n * 4); let ns = 0;
+        for (const B of blobs) { if (B.ring.length < 20) continue; B.ring.sort((a, b) => a - b); const ref = B.ring[B.ring.length >> 1];
+          const mine = B.px.filter(k => lab[k] === i && src[k]); if (!mine.length) continue;
+          const dark = mine.filter(k => L(k) < ref - 4);
+          for (const k of dark) { for (let ch = 0; ch < 4; ch++) sh[k * 4 + ch] = rgba[k * 4 + ch]; src[k] = 0; fill[k] = 1; hid++; ns++; } }
+        { if (globalThis.__shadowStats) globalThis.__shadowStats.push({ i, under: inS.length, dark: ns, ring: nr });
+          if (!ns) sh = null; } } }
     if (!hid) return { rgba, ok: true, hidden: 0, fill, shadowPx: sh, conflicts };
     // rough marks are wobbly: smooth the hidden shape a little, never into pixels the part shows
     const Pm = new Uint8Array(n); for (let k = 0; k < n; k++) Pm[k] = fill[k] || rgba[k * 4 + 3] > 0 ? 1 : 0;
