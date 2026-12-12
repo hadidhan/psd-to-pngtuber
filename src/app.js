@@ -47,7 +47,10 @@ function drawNode(n,clips,ctx){
 }
 // ===== Parts =====
 function hasGroup(g){return g.children.some(c=>c.type==='group')}
-const isBaseName=(n,folder)=>{const a=String(n).trim().toLowerCase();return a==='base'||a===String(folder).trim().toLowerCase()};
+// base layer of a folder: "base", the folder's own name, or "<folder> base" / "base <folder>" (also after translation: "Kepala base" in "Head")
+const isBaseName=(n,folder)=>{const norm=x=>String(x).trim().toLowerCase().replace(/[_\-]+/g,' ').replace(/\s+/g,' ');
+  const a=[norm(n),norm(translateName(n))],f=[norm(folder),norm(translateName(folder))];
+  return a.some(x=>x==='base'||f.some(y=>x===y||x===y+' base'||x==='base '+y))};
 // a folder is a joint when it holds subfolders or a base layer (named "base" or like the folder)
 const isJoint=g=>g.type==='group'&&(hasGroup(g)||g.children.some(c=>!c.hidden&&isBaseName(c.name,g.name)));
 // Remix eye folder: holds a sclera layer. Its layers stay separate (sclera clips the pupil/iris).
@@ -90,6 +93,7 @@ function splitFolder(g){
     return {type:'group',name:lead[0].name,children:list.flat(),opacity:1,blend:'pass',hidden:false,_first:order.get(list[0])}}).sort((a,b)=>a._first-b._first);
 }
 function collect(root,mode,remix){
+  const clipSep=$('#clipsep').checked;
   const parts=[];let jid=0,fid=0;
   const walk=(list,path,joints)=>{
     for(let i=0;i<list.length;i++){
@@ -116,7 +120,12 @@ function collect(root,mode,remix){
         for(const u of splitFolder(n))parts.push({node:u,clips:[],name:u.name,path:path.concat(n.name.replace(/\s*\[(split|merge)\]\s*/ig,' ').trim()),joints,isBase:false});
         continue}
       const J=joints[joints.length-1];
-      parts.push({node:n,clips,name:n.name,path,joints,isBase:!!J&&isBaseName(n.name,J.name)});
+      const vis=clips.filter(c=>!c.hidden);
+      if(mode==='rig'&&clipSep&&vis.length){
+        // clipping layers as their own parts: children of the layer they clip, which clips them in the app
+        const base={node:n,clips:[],name:n.name,path,joints,isBase:!!J&&isBaseName(n.name,J.name)};parts.push(base);
+        for(const c of vis)parts.push({node:c,clips:[],name:c.name,path,joints,clipOf:base});
+      } else parts.push({node:n,clips,name:n.name,path,joints,isBase:!!J&&isBaseName(n.name,J.name),nclip:vis.length});
     }
   };
   walk(root.children,[],[]);
@@ -176,12 +185,17 @@ function makeSave(rows,model){
   const G=new Map();
   for(const r of rows){const pv=pivotOf(r.row,all);G.set(r.row.key,[Math.floor((pv[0]+.5)*sc)-Math.round(W*sc)/2|0,Math.floor((pv[1]+.5)*sc)-Math.round(H*sc)/2|0])}
   // parents before children
-  const order=[],done=new Set();const visit=r=>{if(done.has(r))return;done.add(r);const p=rigOn?parentOf(r):null;if(p)visit(p);order.push(r)};rows.forEach(visit);
+  // clipping parts always hang from the layer they clip (that layer clips them), even with Auto-rig off
+  const clipBase=r=>r.row.clipOfKey&&sel.has(r.row.clipOfKey)?sel.get(r.row.clipOfKey):null;
+  const bases=new Set(rows.map(r=>clipBase(r)).filter(Boolean));
+  const P=r=>rigOn?parentOf(r):clipBase(r);
+  const GG=r=>rigOn||clipBase(r)||bases.has(r)?G.get(r.row.key):[0,0];
+  const order=[],done=new Set();const visit=r=>{if(done.has(r))return;done.add(r);const p=P(r);if(p)visit(p);order.push(r)};rows.forEach(visit);
   const out={};
   order.forEach((r,i)=>{
-    const p=rigOn?parentOf(r):null,g=rigOn?G.get(r.row.key):[0,0],pg=p?G.get(p.row.key):[0,0];
+    const p=P(r),g=GG(r),pg=p?GG(p):[0,0];
     const m=MOTION[rigOn?r.row.motion||'rigid':'rigid'],sign=r.row.side===-1?-1:1;
-    out[String(i)]={animSpeed:0,clipped:false,costumeLayers:'[1, 1, 1, 1, 1, 1, 1, 1, 1, 1]',drag:0,frames:1,
+    out[String(i)]={animSpeed:0,clipped:bases.has(r),costumeLayers:'[1, 1, 1, 1, 1, 1, 1, 1, 1, 1]',drag:0,frames:1,
       identification:ids.get(r.row.key),ignoreBounce:false,imageData:b64(r.png),offset:`Vector2(${-g[0]}, ${-g[1]})`,parentId:p?ids.get(p.row.key):null,
       path:'user://Model/'+model+'/'+r.file,pos:`Vector2(${g[0]-pg[0]}, ${g[1]-pg[1]})`,rLimitMax:180,rLimitMin:-180,rotDrag:(m.rot||0)*sign,
       showBlink:r.blink,showTalk:r.talk,stretchAmount:m.stretch||0,toggle:'null',type:'sprite',xAmp:0,xFrq:0,
@@ -235,13 +249,15 @@ async function build(){
     const g=guess(p.path.concat(p.name).join(' ')+' '+translateName(p.path.concat(p.name).join(' ')));
     const paper=/^(paper|kertas|用紙)$/i.test(p.name.trim());
     const key=p.path.concat(p.name).join('\u0001')+'\u0001'+i;
-    const row={key,geo,crop,eyeFolder:p.eyeFolder||null,eyeRole:p.eyeRole||null,joints:p.joints,isBase:p.isBase,orig:base,name:nameFor(base),path:p.path,blob,thumb:th.toDataURL(),talk:g.talk,blink:g.blink,isMouth:g.isMouth,isEye:g.isEye,on:!paper,hidden:p.node.hidden};
+    const row={key,geo,crop,nclip:p.nclip||0,clipOf:p.clipOf||null,partRef:p,eyeFolder:p.eyeFolder||null,eyeRole:p.eyeRole||null,joints:p.joints,isBase:p.isBase,orig:base,name:nameFor(base),path:p.path,blob,thumb:th.toDataURL(),talk:g.talk,blink:g.blink,isMouth:g.isMouth,isEye:g.isEye,on:!paper,hidden:p.node.hidden};
     const old=prev.get(key);if(old&&old.orig===base)Object.assign(row,{name:old.name,edited:old.edited,talk:old.talk,blink:old.blink,on:old.on,kept:true,oldParent:old.parentKey,oldMotion:old.motion});
     rows.push(row);
     status('Building part '+(i+1)+' of '+total+' …');
     await new Promise(r=>setTimeout(r,0));
   }
   for(const r of rows)if(r.eyeFolder)r.blink=0;
+  // link clipping parts to the row of the layer they clip
+  {const byPart=new Map(rows.map(r=>[r.partRef,r]));for(const r of rows){r.clipOfKey=r.clipOf?(byPart.get(r.clipOf)||{}).key||null:null;delete r.clipOf}}
   if(!rows.some(r=>r.kept))pairUp(rows.filter(r=>!r.eyeFolder));
   rig();
   for(const r of rows)if(r.kept){r.parentKey=r.oldParent;r.motion=r.oldMotion}
@@ -268,6 +284,7 @@ async function remixFile(sel){
     const c=r.crop;if(!c)throw new Error('parts were built for PNGTuber+; switch Export for again and wait for the build to finish');
     const center=[c.x+c.w/2-OW/2,c.y+c.h/2-OH/2];
     let pk=r.eyeFolder?resolve(r.parentKey):(rigOn?resolve(r.parentKey):null);
+    if(r.clipOfKey&&on.has(r.clipOfKey))pk=r.clipOfKey;
     const st={},sign=r.side===-1?-1:1;
     if(r.talk){st.should_talk=true;if(r.talk===2)st.open_mouth=true}
     if(r.blink){st.should_blink=true;if(r.blink===2)st.open_eyes=false}
@@ -279,7 +296,7 @@ async function remixFile(sel){
         if(r.isMainHead){px(.03);st.follow_type2=I(0);st.rot_min=F(-0.05);st.rot_max=F(0.05)}
         else if(r.cat==='face'&&r.parentKey===head.key)px(.02);
         else if(r.cat==='hair'&&r.parentKey===head.key)/(back|belakang)/i.test(r.orig+' '+r.name)?px(.01,true):px(.01);}}
-    if(r.eyeRole==='sclera')st.clip=I(2);
+    if(r.eyeRole==='sclera'||sel.some(x=>x.clipOfKey===r.key))st.clip=I(2);
     if(r.eyeRole==='pupil'){const s2=sel.find(x=>x.eyeFolder&&x.eyeFolder.id===r.eyeFolder.id&&x.eyeRole==='sclera')||r;
       const mx=Math.max(2,Math.round(s2.crop.w*.06)),my=Math.max(2,Math.round(s2.crop.h*.09));
       Object.assign(st,{follow_type:I(0),pos_x_min:F(-mx),pos_x_max:F(mx),pos_y_min:F(-my),pos_y_max:F(my)})}
@@ -301,7 +318,7 @@ function render(){
   <td><input type="checkbox" data-i="${i}" data-k="on" ${r.on?'checked':''} aria-label="Include ${esc(r.name)}"></td>
   <td><img src="${r.thumb}" alt=""></td>
   <td><input type="text" data-i="${i}" data-k="name" value="${esc(r.name)}" aria-label="Part name">
-    <small>${r.name!==r.orig?'From: '+esc(r.orig)+(r.path.length?' · ':''):''}${esc(r.path.join(' › '))}</small></td>
+    <small>${r.name!==r.orig?'From: '+esc(r.orig)+(r.path.length?' · ':''):''}${esc(r.path.join(' › '))}${r.nclip?` · <b>includes ${r.nclip} clipped layer${r.nclip>1?'s':''}</b>`:''}${r.clipOfKey?' · clipped to the layer below':''}</small></td>
   <td><select data-i="${i}" data-k="talk" aria-label="Mouth"><option value="0">Always</option><option value="1">When silent</option><option value="2">When talking</option></select></td>
   <td><select data-i="${i}" data-k="blink" aria-label="Eyes"><option value="0">Always</option><option value="1">When eyes open</option><option value="2">When blinking</option></select></td>
   ${r.eyeFolder?`<td><small class="fixed">${r.eyeRole==='pupil'?'Sclera · follows mouse':'Eye folder “'+esc(r.eyeFolder.name)+'”'+(r.eyeRole==='sclera'?' · clips pupil':'')}</small></td>`:`<td><select data-i="${i}" data-k="parentKey" aria-label="Parent"><option value="">None</option>${order.filter(j=>j!==i).map(j=>`<option value="${esc(rows[j].key)}">${esc(rows[j].name)}</option>`).join('')}</select></td>`}
@@ -320,6 +337,7 @@ $('#list').addEventListener('change',e=>{const t=e.target,i=t.dataset.i,k=t.data
     r.parentKey=v}
   else if(k==='motion')r.motion=t.value;else r[k]=+t.value});
 $('#rig').addEventListener('change',()=>{rig();render()});
+$('#clipsep').addEventListener('change',()=>rebuild(true));
 let again=false;
 function rebuild(reset){if(!doc)return;if(reset)rows=[];if(busy){again=true;return}
   busy=true;lock(true);build().catch(e=>{console.error(e);status('Failed: '+e.message)}).finally(()=>{busy=false;lock(false);if(again){again=false;rebuild()}})}

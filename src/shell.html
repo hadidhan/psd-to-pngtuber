@@ -51,7 +51,7 @@ nav.tools a:hover{border-color:var(--acc2)}
 <li>In Clip Studio Paint, <b>make every layer you want to use visible</b>, including closed eyes and open mouth. Hidden layers and folders are skipped.</li>
 <li>Save with <b>File › Save duplicate › .psd</b>. Do not use Export (Single Layer), which flattens the image.</li>
 <li>Drop the PSD into the box below.</li>
-<li>Parents come from your folders (<b>Folder structure = parents</b>, the default). In each folder, the layer named <code>base</code> (or named like the folder) is the parent of everything else in that folder. Nothing is merged: every layer is its own part (clipping layers stay with the layer they clip), so merge in CSP what should be one part. A folder without a base is just a group whose layers hang from the base above.</li>
+<li>Parents are found automatically (<b>Auto parents, no merge</b>, the default). Nothing is merged: every visible layer is its own part, so merge in CSP what should be one part. Clipping layers stay inside the layer they clip unless you tick <b>Keep clipping layers separate</b>. Parents, strongest first: a layer named <code>base</code> (or named like its folder) is the parent of everything in that folder; then the layer name (eyes, hair, hand…); then the folder names (a layer inside a <i>Head</i> folder is a head part); then the part that covers it most.</li>
 <li>Review the parts. Names are translated to English automatically and can be edited; correct any mouth or eye settings the auto-detection got wrong, then download the ZIP.</li>
 </ol>
 <label id="drop" for="file"><strong>Drop your PSD here</strong><span>or click to choose a file (.psd / .psb)</span>
@@ -64,8 +64,9 @@ nav.tools a:hover{border-color:var(--acc2)}
 <label>Model name<input id="model" type="text" value="Model"></label>
 <label class="chk"><input id="tr" type="checkbox" checked> Translate part names to English</label>
 <label class="chk"><input id="rig" type="checkbox" checked> Auto-rig (anchors, parents, simple motion)</label>
+<label class="chk" title="Off: a clipping layer is drawn into the layer it clips (shading stays inside). On: it becomes its own part, a child of that layer, which clips it in PNGTuber+/Remix; note the layer then clips all of its children."><input id="clipsep" type="checkbox"> Keep clipping layers separate</label>
 <label>One part =
-<select id="mode"><option value="rig" selected>Folder structure = parents (every layer separate)</option><option value="top">Each top-level folder or layer (merged)</option><option value="deep">Each innermost folder</option><option value="layer">Each layer (folders split)</option></select></label>
+<select id="mode"><option value="rig" selected>Auto parents, no merge (folders + names)</option><option value="top">Each top-level folder or layer (merged)</option><option value="deep">Each innermost folder</option><option value="layer">Each layer (folders split)</option></select></label>
 <label>Output size<select id="size"><option value="1">100%</option></select></label>
 <button id="zipAll">Download ZIP for PNGTuber+</button>
 <button id="zipPng" class="ghost">PNGs only</button>

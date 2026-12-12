@@ -10,15 +10,18 @@ Notes for Claude Code working in this repo.
 ## Tools in this repo
 | Folder | What it is | Live page |
 |---|---|---|
-| `/` (root) | PSD to PNGTuber+ / PNGTube Remix exporter | `https://kusimi-lgtm.github.io/psd-to-pngtuber/` |
-| `magenta-patch/` | Magenta Patch: fills the hidden areas behind cut parts | `https://kusimi-lgtm.github.io/psd-to-pngtuber/magenta-patch/` |
-| `part-cutter/` | Part Cutter: open, merge, select, cut parts with a marker, patch, save | `https://kusimi-lgtm.github.io/psd-to-pngtuber/part-cutter/` |
+| `/` (root) | PSD to PNGTuber+ / PNGTube Remix exporter | `https://hadidhan.github.io/psd-to-pngtuber/` |
+| `magenta-patch/` | Magenta Patch: fills the hidden areas behind cut parts | `https://hadidhan.github.io/psd-to-pngtuber/magenta-patch/` |
+| `part-cutter/` | Part Cutter: open, merge, select, cut parts with a marker, patch, save | `https://hadidhan.github.io/psd-to-pngtuber/part-cutter/` |
 
 Both are single self-contained HTML pages built from `src/` files. Never edit an `index.html` by hand; edit `src/` and rebuild.
 
 - Root tool: `python3 build.py` (sources in `src/`, tests in `tests/`).
 - Magenta Patch: `python3 magenta-patch/build.py`, test with `node magenta-patch/tests/fill_test.js`.
 - Part Cutter: `python3 part-cutter/build.py` (also pulls in `magenta-patch/src/core.js`, so rebuild it after changing core), test with `node part-cutter/tests/cut_test.js`, `keys_test.js`, `autocut_test.js` and `automarks_test.js` (Playwright, headless Chromium).
+
+## Root tool: parenting (Dec 2026)
+Default mode `rig` = "Auto parents, no merge": he asked to avoid accidental merging. Every visible layer is one part; clipping layers are drawn into their base unless "Keep clipping layers separate" (`#clipsep`): then they are children of the base, which gets `clipped: true` (PNGTuber+) / `clip: 2` (Remix). Parent order in `autoRig` (rig.js): own folder base (`base`, folder name, `<folder> base`, also translated) > strong name category (face/hair/ear/horn/headwear/hand) when that target hangs under the base > outer folder base > folder-name hints (`classify` falls back to folder names) > `coverParent` (bigger part covering >= 30%). Remix eye folders keep their own structure. GitHub account renamed to hadidhan; the old kusimi-lgtm remote URL still redirects for git.
 
 ## Magenta Patch
 Workflow: Hadi cuts parts manually in CSP, paints the area hidden behind other parts with a marker colour on each part layer, saves a PSD, opens it in the page, checks Before/After, and downloads the patched PSD. Everything runs in the browser; nothing is uploaded.

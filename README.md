@@ -27,12 +27,15 @@ With **Auto-rig** on, the `.save` is pre-rigged from layer names and shapes:
 - **Motion**: body breathes (squash + slow bob), head and limbs get a light sway, hair/tail/wings sway, left and right sway in opposite directions.
 Every parent and motion can be changed in the table before downloading.
 
-### Folder structure = parents
-**One part = Folder structure = parents** (the default) to build the parenting from your PSD folders instead of guessing from names:
-- A folder that contains subfolders, or a layer named `base` or named like the folder itself, is a **joint**. That layer is the joint's base sprite; everything else in the folder becomes its child, and the base hangs from the base of the folder above.
-- Nothing is merged in this mode: every layer is its own part (clipping layers stay with the layer they clip). Merge in Clip Studio Paint whatever should be one part.
-- A folder without a base layer is just a group: its layers hang from the nearest base above.
-- Parts outside every folder fall back to the name rules. Layer order (front/back) is not changed.
+### Auto parents, no merge (default)
+- **Nothing is merged**: every visible layer is its own part. Merge in Clip Studio Paint what should be one part.
+- **Clipping layers** are drawn into the layer they clip (the table says "includes N clipped layers"). Tick **Keep clipping layers separate** to make each one its own part, a child of the layer it clips, which clips it in PNGTuber+ (`clipped`) and Remix (`clip`). That layer then clips all of its children.
+- **Parents, strongest first**:
+  1. A layer named `base`, named like its folder, or `<folder> base` is the parent of everything in that folder (and hangs from the base above).
+  2. The layer name: eyes, mouth, hair, ears, horns, headwear go to the head; hands to the arm on the same side; props to the nearest hand. A head part kept in an outer folder for layering (Hair Back inside Body, outside Head) still goes to the head.
+  3. The folder names: a layer with no clue in its own name inside a *Head* / *Kepala* folder is a head part, inside *Arm L* an arm part, and so on.
+  4. The bigger part that covers most of it.
+- Every parent can be changed in the table.
 
 Anchors always sit on the part's own opaque pixels, also after resizing.
 
