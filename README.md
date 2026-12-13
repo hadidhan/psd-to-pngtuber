@@ -36,6 +36,13 @@ Only the eyes and mouth are rigged; parents, motion and layering are left to you
 
 PNGs are made when you download, so changing the output size or the export target is instant. Layer depth (z) is not set (0 everywhere): the PSD order is kept in the tree and the rest is up to you.
 
+### Add new layers to an existing .pngRemix
+Load the PSD, then pick your edited `.pngRemix` under **Add new layers to an existing PNGTube Remix model**. Parts already in the file (matched by name, PSD or translated, and folder; duplicates by position) are unticked; the new ones are ticked. **Download updated .pngRemix** adds only those:
+- Position: the PSD-to-Remix scale and shift are measured on the shared layers (median), so a model moved or exported at another size still lines up.
+- Parent: the parent of a part in the same PSD folder that is already in the file, else a Remix folder with the PSD folder's name, else the top level. An iris/pupil goes under its sclera and follows the mouse.
+- Order: right after its nearest PSD neighbour below (and that neighbour's children), else before the one above; depth (z) copied from that neighbour.
+- Nothing already in the file changes: existing sprites, images, settings and hotkeys are written back byte for byte (the reader/writer round-trips his files exactly). Rotation and scale of a parent are not taken into account (a note lists parts placed under one).
+
 ### Animated mouth
 A folder named **Animated Mouth** (also `Mouth Animation`, `Mulut Animasi`) holds one mouth shape per layer or folder (layers clipped onto a shape stay with it; hidden shapes count). Shapes are numbered by a leading number in their names (`1_closed` … `5_wide`), otherwise top to bottom. They become one sprite-sheet strip, frames side by side, all cropped to the same box (+ padding), in the order set under **Mouth order** (default `2,1,3,1,4,1,5,2,5,5,3,1,4,4`, as in the PSD to Mouth Strip page) at **Mouth fps** (default 8): PNGTuber+ `frames` / `animSpeed`, Remix `hframes` / `animation_speed`. It shows while talking (Mouth column).
 

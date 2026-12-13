@@ -16,6 +16,7 @@ ol.how{margin:0 0 22px;padding-left:20px;color:var(--mute)}ol.how b{color:var(--
 #drop.hot,#drop:hover{border-color:var(--acc);background:light-dark(#fff8dc,#2b2614)}
 #drop strong{display:block;font-size:20px;margin-bottom:4px}#drop span{color:var(--mute)}
 #file{position:absolute;opacity:0;width:1px;height:1px}
+p.rxadd{margin:12px 0 0;font-size:14px}p.rxadd small{color:var(--mute)}
 #status{margin:14px 0 4px;font-weight:600}#meta{color:var(--mute);font-size:14px}
 #notes{background:light-dark(#fff4d1,#33290f);border-radius:10px;padding:10px 14px 10px 30px;font-size:14px}
 .bar{display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin:20px 0 12px}
@@ -58,6 +59,7 @@ nav.tools a:hover{border-color:var(--acc2)}
 </ol>
 <label id="drop" for="file"><strong>Drop your PSD here</strong><span>or click to choose a file (.psd / .psb)</span>
 <input id="file" type="file" accept=".psd,.psb"></label>
+<p class="rxadd"><label>Add new layers to an existing PNGTube Remix model (optional): <input id="rxfile" type="file" accept=".pngRemix,.pngremix"></label><br><small id="rxinfo">Load your edited .pngRemix together with the PSD: only layers it does not have yet are added, next to their PSD neighbours; everything already in it stays as it is.</small></p>
 <div id="status" aria-live="polite"></div><div id="meta"></div>
 <ul id="notes" hidden></ul>
 <section id="out" hidden>
@@ -94,6 +96,7 @@ nav.tools a:hover{border-color:var(--acc2)}
 /*TRANSLATE*/
 /*RIG*/
 /*REMIX*/
+/*MERGE*/
 /*APP*/
 }
 </script>

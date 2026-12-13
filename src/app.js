@@ -275,6 +275,7 @@ async function build(){
   rig();
   for(const r of rows)if(r.kept){r.parentKey=r.oldParent;r.motion=r.oldMotion}
   globalThis.__rows=rows;
+  if(RXF)matchRemix(rows);
   render();
   status(rows.length+' parts ready. Review the table, then download (PNGs are made at download, at the chosen size).');
 }
@@ -409,7 +410,7 @@ function render(){
   <td><input type="checkbox" data-i="${i}" data-k="on" ${r.on?'checked':''} aria-label="Include ${esc(r.name)}"></td>
   <td><img src="${r.thumb}" alt=""></td>
   <td><input type="text" data-i="${i}" data-k="name" value="${esc(r.name)}" aria-label="Part name">
-    <small>${r.name!==r.orig?'From: '+esc(r.orig)+(r.path.length?' · ':''):''}${esc(r.path.join(' › '))}${r.nclip?` · <b>includes ${r.nclip} clipped layer${r.nclip>1?'s':''}</b>`:''}${r.clipOfKey?' · clipped to the layer below':''}${r.anim?' · <b>'+r.frames.length+' mouth shapes → strip of '+mouthOrder(r.frames.length).length+' frames</b>':''}</small></td>
+    <small>${r.name!==r.orig?'From: '+esc(r.orig)+(r.path.length?' · ':''):''}${esc(r.path.join(' › '))}${r.nclip?` · <b>includes ${r.nclip} clipped layer${r.nclip>1?'s':''}</b>`:''}${r.clipOfKey?' · clipped to the layer below':''}${RXF?(r.rx?' · already in the .pngRemix':' · <b>new: will be added</b>'):''}${r.anim?' · <b>'+r.frames.length+' mouth shapes → strip of '+mouthOrder(r.frames.length).length+' frames</b>':''}</small></td>
   <td><select data-i="${i}" data-k="talk" aria-label="Mouth"><option value="0">Always</option><option value="1">When silent</option><option value="2">When talking</option></select></td>
   <td><select data-i="${i}" data-k="blink" aria-label="Eyes"><option value="0">Always</option><option value="1">When eyes open</option><option value="2">When blinking</option></select></td>
   ${r.eyeFolder?`<td><small class="fixed">${r.eyeRole==='pupil'?'Sclera · follows mouse':'Eye folder “'+esc(r.eyeFolder.name)+'”'+(r.eyeRole==='sclera'?' · clips pupil':'')}</small></td>`:`<td><select data-i="${i}" data-k="parentKey" aria-label="Parent"><option value="">None</option>${order.filter(j=>j!==i).map(j=>`<option value="${esc(rows[j].key)}">${esc(rows[j].name)}</option>`).join('')}</select></td>`}
@@ -437,7 +438,7 @@ function rebuild(reset){if(!doc)return;if(reset)rows=[];if(busy){again=true;retu
   busy=true;lock(true);build().catch(e=>{console.error(e);status('Failed: '+e.message)}).finally(()=>{busy=false;lock(false);if(again){again=false;rebuild()}})}
 function lock(on){for(const id of ['zipAll','zipPng'])$('#'+id).disabled=on}
 $('#target').addEventListener('change',()=>{targetUI();if(rows.length)render()});
-function targetUI(){const rx=$('#target').value==='remix';$('#zipAll').textContent=rx?'Download .pngRemix':'Download ZIP for PNGTuber+';
+function targetUI(){const rx=$('#target').value==='remix';$('#zipAll').textContent=rx?(RXF?'Download updated .pngRemix':'Download .pngRemix'):'Download ZIP for PNGTuber+';
   $('#afterPT').hidden=rx;$('#afterRX').hidden=!rx}
 try{for(const id of ['mode','target','rig','morder','mfps','mpad']){const el=$('#'+id),v=localStorage.getItem('p2p_'+id);if(v!==null&&(el.tagName!=='SELECT'||[...el.options].some(o=>o.value===v)))el.value=v;
   $('#'+id).addEventListener('change',()=>{try{localStorage.setItem('p2p_'+id,$('#'+id).value)}catch(e){}})}}catch(e){}
@@ -476,6 +477,10 @@ $('#zipPng').addEventListener('click',()=>guard(exportPng));
 async function guard(fn){if(busy)return status('Still building the parts, try again in a moment.');
   busy=true;lock(true);try{await fn()}catch(e){console.error(e);status('Download failed: '+(e&&e.message||e)+' — please send this message to get it fixed.')}finally{busy=false;lock(false)}}
 async function exportMain(){
+  if($('#target').value==='remix'&&RXF){const sel=rows.filter(r=>r.on);if(!sel.length)return status('No new parts selected.');
+    status('Adding '+sel.length+' parts …');dl(await mergeRemix(sel),RXF.name);
+    status('Done. '+RXF.name+' now also holds '+sel.length+' new parts; nothing that was already in it was changed.');
+    RXF=null;$('#rxinfo').textContent='The file was updated and downloaded. Load the new file again to add more.';targetUI();if(rows.length)render();return}
   if($('#target').value==='remix'){const model=safe($('#model').value);const sel=rows.filter(r=>r.on);if(!sel.length)return status('No parts selected.');
     status('Creating .pngRemix …');dl(await remixFile(sel),model+'.pngRemix');status('Done. '+model+'.pngRemix holds '+sel.length+' parts.');return}
   const model=safe($('#model').value);const fr=await finalRows();if(!fr.length)return status('No parts selected.');
@@ -492,6 +497,12 @@ async function exportPng(){
   const model=safe($('#model').value);const fr=await finalRows();if(!fr.length)return;
   dl(zip(fr.map(r=>({name:model+'/'+r.file,data:r.png}))),model+'_PNG.zip');status('Done. The ZIP contains '+fr.length+' PNGs.');
 }
+$('#rxfile').addEventListener('change',async e=>{const f=e.target.files[0];if(!f)return;
+  try{loadRemix(await f.arrayBuffer(),f.name);$('#target').value='remix';
+    $('#rxinfo').textContent=f.name+': '+RXF.sprites.length+' sprites. Parts of the PSD that are not in it yet are ticked; only those are added.';
+    if(rows.length){matchRemix(rows);render();$('#rxinfo').textContent+=' Matched '+rows.filter(r=>r.rx).length+' of '+rows.length+' parts.'}targetUI()}
+  catch(err){console.error(err);RXF=null;$('#rxinfo').textContent='Could not read '+f.name+': '+err.message;targetUI()}
+  e.target.value=''});
 const drop=$('#drop');
 $('#file').addEventListener('change',e=>{if(e.target.files[0])load(e.target.files[0])});
 ['dragenter','dragover'].forEach(t=>drop.addEventListener(t,e=>{e.preventDefault();drop.classList.add('hot')}));

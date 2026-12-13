@@ -1,5 +1,35 @@
 // ===== PNGTube Remix (.pngRemix) writer: Godot 4 binary Variant, same layout as Remix 1.4.5 =====
-const GDT={Vector2:[5,2],Rect2:[7,4],Vector3:[9,3],Color:[20,4],Vector2i:[6,2]};
+const GDT={Vector2:[5,2],Vector2i:[6,2],Rect2:[7,4],Rect2i:[8,4],Vector3:[9,3],Vector3i:[10,3],Transform2D:[11,6],Vector4:[12,4],Vector4i:[13,4],Plane:[14,4],Quaternion:[15,4],AABB:[16,6],Basis:[17,9],Transform3D:[18,12],Projection:[19,16],Color:[20,4]};
+const GDN=Object.fromEntries(Object.entries(GDT).map(([k,v])=>[v[0],[k,v[1]]]));
+// reader: the same tagged values the writer takes, so a file read and written back is byte-for-byte the same
+function gdDecode(buf){
+  const dv=new DataView(buf),u8=new Uint8Array(buf);let p=4;
+  const u32=()=>{const v=dv.getUint32(p,true);p+=4;return v};
+  const str=()=>{const n=u32();const s=new TextDecoder().decode(u8.subarray(p,p+n));p+=n+((4-n%4)%4);return s};
+  const rd=()=>{
+    const h=u32(),t=h&255,f64=!!(h&(1<<16));
+    switch(t){
+      case 0:return null;case 1:return !!u32();
+      case 2:if(f64){const v=dv.getBigInt64(p,true);p+=8;return ['i',Number(v)]}{const v=dv.getInt32(p,true);p+=4;return ['i',v]}
+      case 3:if(f64){const v=dv.getFloat64(p,true);p+=8;return ['f',v]}{const v=dv.getFloat32(p,true);p+=4;return ['f',v]}
+      case 4:return ['s',str()];case 21:return ['sn',str()];
+      case 24:{if(f64)throw new Error('object ids are not supported');const c=str();if(!c)return ['obj',null];const n=u32(),pr=[];for(let i=0;i<n;i++){const k=str();pr.push([k,rd()])}return ['obj',[c,pr]]}
+      case 27:{if((h>>16)&15&~1)throw new Error('typed dictionaries are not supported');const n=u32()&0x7fffffff,out=[];for(let i=0;i<n;i++){const k=rd();out.push([k,rd()])}return ['dict',out]}
+      case 28:{if((h>>16)&3)throw new Error('typed arrays are not supported');const n=u32()&0x7fffffff,out=[];for(let i=0;i<n;i++)out.push(rd());return ['arr',out]}
+      case 29:{const n=u32();const v=u8.slice(p,p+n);p+=n+((4-n%4)%4);return ['bytes',v]}
+      case 34:{const n=u32(),a=[];for(let i=0;i<n;i++)a.push(str());return ['packed',[34,a]]}
+      case 30:case 31:case 32:case 33:case 35:case 36:case 37:case 38:{
+        const n=u32(),k=t>=35?{35:2,36:3,37:4,38:4}[t]:1,a=[];
+        for(let i=0;i<n*k;i++){if(t===30){a.push(dv.getInt32(p,true));p+=4}else if(t===31){a.push(Number(dv.getBigInt64(p,true)));p+=8}
+          else if(t===33){a.push(dv.getFloat64(p,true));p+=8}else{a.push(dv.getFloat32(p,true));p+=4}}
+        return ['packed',[t,a]]}
+      default:{const g=GDN[t];if(!g)throw new Error('unknown value type '+t);const a=[];
+        for(let i=0;i<g[1];i++){if(f64){a.push(dv.getFloat64(p,true));p+=8}else if(g[0].endsWith('i')){a.push(dv.getInt32(p,true));p+=4}else{a.push(dv.getFloat32(p,true));p+=4}}
+        return f64?[g[0],a,'d']:[g[0],a]}
+    }
+  };
+  return rd();
+}
 function gdEncode(root){
   const parts=[];let size=0;
   const push=u=>{parts.push(u);size+=u.length};
@@ -19,7 +49,14 @@ function gdEncode(root){
       case 'bytes':u32(29);u32(v.length);push(v);{const pad=(4-v.length%4)%4;if(pad)push(new Uint8Array(pad))}return;
       case 'arr':u32(28);u32(v.length);v.forEach(enc);return;
       case 'dict':u32(27);u32(v.length);for(const [a,b] of v){enc(a);enc(b)}return;
-      default:{const g=GDT[k];if(!g)throw new Error('cannot write '+k);u32(g[0]);
+      case 'obj':{u32(24);if(!v){str('');return}const [cls,props]=v;str(cls);u32(props.length);for(const [pn,pv] of props){str(pn);enc(pv)}return}
+      case 'packed':{const [t,arr]=v;u32(t);u32(t===29?arr.length:(t>=35?arr.length/({35:2,36:3,37:4,38:4}[t]):arr.length));
+        if(t===34){arr.forEach(str);return}
+        const sz={30:4,31:8,32:4,33:8,35:4,36:4,37:4,38:4}[t],b=new Uint8Array(arr.length*sz),dv=new DataView(b.buffer);
+        arr.forEach((x,i)=>{if(t===30)dv.setInt32(i*4,x,true);else if(t===31)dv.setBigInt64(i*8,BigInt(x),true);else if(t===33)dv.setFloat64(i*8,x,true);else dv.setFloat32(i*4,x,true)});push(b);return}
+      default:{const g=GDT[k];if(!g)throw new Error('cannot write '+k);
+        if(t[2]==='d'){u32(g[0]|1<<16);const b=new Uint8Array(8*g[1]),dv=new DataView(b.buffer);v.forEach((x,i)=>dv.setFloat64(i*8,x,true));push(b);return}
+        u32(g[0]);
         const b=new Uint8Array(4*g[1]),dv=new DataView(b.buffer);v.forEach((x,i)=>k.endsWith('i')?dv.setInt32(i*4,x,true):dv.setFloat32(i*4,x,true));push(b)}
     }
   };
