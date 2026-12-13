@@ -34,7 +34,10 @@ Only the eyes and mouth are rigged; parents, motion and layering are left to you
 - **PSD folders are kept**: every visible folder becomes a folder in the app (Remix folder sprites; in PNGTuber+ an empty sprite), in the same order, and each part hangs from its folder. A folder's anchor is the centre of its parts.
 - Every part's anchor sits on its own pixels. Choose **Full auto-rig** for parents and motion as described below.
 
-PNGs are made when you download, so changing the output size or the export target is instant.
+PNGs are made when you download, so changing the output size or the export target is instant. Layer depth (z) is not set (0 everywhere): the PSD order is kept in the tree and the rest is up to you.
+
+### Animated mouth
+A folder named **Animated Mouth** (also `Mouth Animation`, `Mulut Animasi`) holds one mouth shape per layer or folder (layers clipped onto a shape stay with it; hidden shapes count). Shapes are numbered by a leading number in their names (`1_closed` … `5_wide`), otherwise top to bottom. They become one sprite-sheet strip, frames side by side, all cropped to the same box (+ padding), in the order set under **Mouth order** (default `2,1,3,1,4,1,5,2,5,5,3,1,4,4`, as in the PSD to Mouth Strip page) at **Mouth fps** (default 8): PNGTuber+ `frames` / `animSpeed`, Remix `hframes` / `animation_speed`. It shows while talking (Mouth column).
 
 ### Auto parents, no merge
 - **Nothing is merged**: every visible layer is its own part. Merge in Clip Studio Paint what should be one part.

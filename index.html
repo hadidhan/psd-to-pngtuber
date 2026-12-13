@@ -52,6 +52,7 @@ nav.tools a:hover{border-color:var(--acc2)}
 <li>In Clip Studio Paint, <b>make every layer you want to use visible</b>, including closed eyes and open mouth. Hidden layers and folders are skipped.</li>
 <li>Save with <b>File › Save duplicate › .psd</b>. Do not use Export (Single Layer), which flattens the image.</li>
 <li>Drop the PSD into the box below.</li>
+<li>Animated mouth: put one mouth shape per layer (or folder) in a folder named <b>Animated Mouth</b>, numbered closed to open (<code>1_closed</code>, <code>2_…</code>). Hidden shapes are used too. It becomes one strip sprite (default order <code>2,1,3,1,4,1,5,2,5,5,3,1,4,4</code>, 8 fps), shown while talking; change order, fps and padding above the table.</li>
 <li>Parents are found automatically (<b>Auto parents, no merge</b>, the default). Nothing is merged: every visible layer is its own part, so merge in CSP what should be one part. Clipping layers stay inside the layer they clip unless you tick <b>Keep clipping layers separate</b>. Parents, strongest first: a layer named <code>base</code> (or named like its folder) is the parent of everything in that folder; then the layer name (eyes, hair, hand…); then the folder names (a layer inside a <i>Head</i> folder is a head part); then the part that covers it most.</li>
 <li>Review the parts. Names are translated to English automatically and can be edited; correct any mouth or eye settings the auto-detection got wrong, then download the ZIP.</li>
 </ol>
@@ -78,7 +79,7 @@ nav.tools a:hover{border-color:var(--acc2)}
 <div class="after" id="afterPT"><h2>After downloading the ZIP</h2><ol>
 <li>In PNGTuber+ edit mode, press <b>Esc</b> to open its data folder, then open the <code>Model</code> folder.</li>
 <li>Extract the ZIP there. You get an image folder and a <code>.save</code> file with the same name, like your other models.</li>
-<li>Click <b>Load</b> and choose the <code>.save</code> file. Parts are stacked in your Clip Studio Paint layer order, already parented with anchors at the joints and simple motion. Fine-tune in PNGTuber+, then save.</li>
+<li>Click <b>Load</b> and choose the <code>.save</code> file. Parts keep your PSD order and folders; layer depth (z) is left at 0 for you to set. Fine-tune in PNGTuber+, then save.</li>
 </ol></div>
 <div class="after" id="afterRX" hidden><h2>After downloading the .pngRemix</h2><ol>
 <li>Open PNGTube Remix and load the <code>.pngRemix</code> file. Images are inside the file; no folder is needed.</li>
