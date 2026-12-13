@@ -23,6 +23,8 @@ Both are single self-contained HTML pages built from `src/` files. Never edit an
 ## Root tool: parenting (Dec 2026)
 Default mode `rig` = "Auto parents, no merge": he asked to avoid accidental merging. Every visible layer is one part; clipping layers are drawn into their base unless "Keep clipping layers separate" (`#clipsep`): then they are children of the base, which gets `clipped: true` (PNGTuber+) / `clip: 2` (Remix). Parent order in `autoRig` (rig.js): own folder base (`base`, folder name, `<folder> base`, also translated) > strong name category (face/hair/ear/horn/headwear/hand) when that target hangs under the base > outer folder base > folder-name hints (`classify` falls back to folder names) > `coverParent` (bigger part covering >= 30%). Remix eye folders keep their own structure. GitHub account renamed to hadidhan; the old kusimi-lgtm remote URL still redirects for git.
 
+Dec 13: he asked to focus on eyes/mouth only. `#rig` is now a select: `eyes` (default, `eyesOnly()`: no parents except pupil -> sclera via `clipOfKey`, pivots at each part's centre) or `full` (`autoRig`). Pupils are found by name (`eyeRole`), clipped ones are split from their base in `collect`, unclipped ones get the sclera they overlap (`findPupils`). Build is target/size independent: each row keeps a trimmed full-res canvas (`row.img`, `row.crop`); PNGs are made at download (`fullPng`, `scaledPart`).
+
 ## Magenta Patch
 Workflow: Hadi cuts parts manually in CSP, paints the area hidden behind other parts with a marker colour on each part layer, saves a PSD, opens it in the page, checks Before/After, and downloads the patched PSD. Everything runs in the browser; nothing is uploaded.
 

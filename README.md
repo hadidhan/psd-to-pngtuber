@@ -27,7 +27,15 @@ With **Auto-rig** on, the `.save` is pre-rigged from layer names and shapes:
 - **Motion**: body breathes (squash + slow bob), head and limbs get a light sway, hair/tail/wings sway, left and right sway in opposite directions.
 Every parent and motion can be changed in the table before downloading.
 
-### Auto parents, no merge (default)
+### Rig: Eyes and mouth only (default)
+Only the eyes and mouth are rigged; parents, motion and layering are left to you.
+- **Iris / Pupil** (also `Irish`): clipped in CSP to the sclera / eye white, or not, it becomes a child of the sclera it overlaps, the sclera clips it (PNGTuber+ `clipped`, Remix `clip`), and in Remix it follows the mouse (about 6% of the sclera's width, 9% of its height).
+- Closed eyes, open/closed mouth from the names (Mouth / Eyes columns). Parts of an eye folder blink (Remix: the folder; PNGTuber+: each part).
+- Every part's anchor sits on its own pixels. Choose **Full auto-rig** for parents and motion as described below.
+
+PNGs are made when you download, so changing the output size or the export target is instant.
+
+### Auto parents, no merge
 - **Nothing is merged**: every visible layer is its own part. Merge in Clip Studio Paint what should be one part.
 - **Clipping layers** are drawn into the layer they clip (the table says "includes N clipped layers"). Tick **Keep clipping layers separate** to make each one its own part, a child of the layer it clips, which clips it in PNGTuber+ (`clipped`) and Remix (`clip`). That layer then clips all of its children.
 - **Parents, strongest first**:
