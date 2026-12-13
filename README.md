@@ -31,6 +31,7 @@ Every parent and motion can be changed in the table before downloading.
 Only the eyes and mouth are rigged; parents, motion and layering are left to you.
 - **Iris / Pupil** (also `Irish`): clipped in CSP to the sclera / eye white, or not, it becomes a child of the sclera it overlaps, the sclera clips it (PNGTuber+ `clipped`, Remix `clip`), and in Remix it follows the mouse (about 6% of the sclera's width, 9% of its height).
 - Closed eyes, open/closed mouth from the names (Mouth / Eyes columns). Parts of an eye folder blink (Remix: the folder; PNGTuber+: each part).
+- **PSD folders are kept**: every visible folder becomes a folder in the app (Remix folder sprites; in PNGTuber+ an empty sprite), in the same order, and each part hangs from its folder. A folder's anchor is the centre of its parts.
 - Every part's anchor sits on its own pixels. Choose **Full auto-rig** for parents and motion as described below.
 
 PNGs are made when you download, so changing the output size or the export target is instant.

@@ -195,7 +195,8 @@ function makeSave(rows,model){
   // clipping parts always hang from the layer they clip (that layer clips them), even with Auto-rig off
   const clipBase=r=>r.row.clipOfKey&&sel.has(r.row.clipOfKey)?sel.get(r.row.clipOfKey):null;
   const bases=new Set(rows.map(r=>clipBase(r)).filter(Boolean));
-  const P=r=>rigOn?parentOf(r):clipBase(r);
+  const T=globalThis.__tree;
+  const P=r=>{if(rigOn)return parentOf(r);if(T){const k=r.folder?r.row.parentKey:T.parentOfRow.get(r.row.key);return k&&sel.has(k)?sel.get(k):null}return clipBase(r)};
   const GG=r=>G.get(r.row.key);  // every part keeps its own anchor (on its pixels), also without the full rig
   const order=[],done=new Set();const visit=r=>{if(done.has(r))return;done.add(r);const p=P(r);if(p)visit(p);order.push(r)};rows.forEach(visit);
   const out={};
@@ -304,6 +305,7 @@ async function remixFile(sel){
     else{if(on.has(k))return k;k=(all.get(k)||{}).parentKey}}return null};
   const world=pv=>[Math.floor((pv[0]+.5)*sc)-OW/2,Math.floor((pv[1]+.5)*sc)-OH/2];
   const nodes=[];const idx=new Map(rows.map((r,i)=>[r.key,i]));
+  const tree=rigOn?null:folderTree(sel);
   const head=rigOn?sel.find(r=>r.isMainHead):null,hw=head?head.crop.w*sc:0,hh=head?head.crop.h*sc:0;
   let n0=0;
   for(const r of sel){
@@ -312,6 +314,7 @@ async function remixFile(sel){
     const center=[p.x+cw/2-OW/2,p.y+ch/2-OH/2];r._ow=cw;r._oh=ch;
     let pk=r.eyeFolder?resolve(r.parentKey):(rigOn?resolve(r.parentKey):null);
     if(r.clipOfKey&&on.has(r.clipOfKey))pk=r.clipOfKey;
+    if(tree)pk=tree.parentOfRow.get(r.key)||null;
     const st={},sign=r.side===-1?-1:1;
     if(r.talk){st.should_talk=true;if(r.talk===2)st.open_mouth=true}
     if(r.blink){st.should_blink=true;if(r.blink===2)st.open_eyes=false}
@@ -330,13 +333,34 @@ async function remixFile(sel){
       Object.assign(st,{follow_type:I(0),pos_x_min:F(-mx),pos_x_max:F(mx),pos_y_min:F(-my),pos_y_max:F(my)})}
     nodes.push({key:r.key,name:r.name,parentKey:pk,anchor:world(pivotOf(r,all)),center,png,state:st,ord:idx.get(r.key)});
   }
-  for(const id of used){const Fd=folders.get(id),kids=nodes.filter(n=>{const r=all.get(n.key);return r&&r.eyeFolder&&r.eyeFolder.id===id});if(!kids.length)continue;
+  if(tree)for(const n of tree.nodes.values()){const c=world(n.pivot);
+    nodes.push({key:n.key,name:nameFor(n.name),parentKey:n.parentKey,anchor:c,center:c,state:n.eye?{folder:true,should_blink:true}:{folder:true},ord:n.ord})}
+  else for(const id of used){const Fd=folders.get(id),kids=nodes.filter(n=>{const r=all.get(n.key);return r&&r.eyeFolder&&r.eyeFolder.id===id});if(!kids.length)continue;
     const sclera=kids.find(n=>all.get(n.key).eyeRole==='sclera')||kids[0];
     nodes.push({key:'@'+id,name:nameFor(Fd.name),parentKey:rigOn?resolve(Fd.parentKey):null,anchor:sclera.center,center:sclera.center,
       state:Object.assign({folder:true,should_blink:true},head&&Fd.parentKey===head.key?{follow_type:I(0),pos_x_min:F(-Math.max(1,Math.round(hw*.02))),pos_x_max:F(Math.max(1,Math.round(hw*.02))),pos_y_min:F(-Math.max(1,Math.round(hh*.014))),pos_y_max:F(Math.max(1,Math.round(hh*.014)))}:{}),ord:Math.min(...kids.map(n=>n.ord))-.5})}
   nodes.sort((a,b)=>a.ord-b.ord).forEach((n,i)=>n.abs=i);
   return makeRemix(nodes);
 }
+// ---- PSD folders kept as folders (Rig: Eyes and mouth only) ----
+// Every visible PSD folder that holds a selected part becomes a folder in the app, in the same order;
+// parts hang from their folder, an iris/pupil from its sclera. Folder anchor = centre of its parts.
+function folderTree(sel){
+  const nodes=new Map(),idx=new Map(rows.map((r,i)=>[r.key,i])),on=new Set(sel.map(r=>r.key)),parentOfRow=new Map();
+  for(const r of sel){
+    let p=null;const j=r.joints||[];
+    j.forEach((J,d)=>{const k='@J'+J.id;if(!nodes.has(k))nodes.set(k,{key:k,name:J.name,parentKey:p,depth:d});p=k});
+    if(r.eyeFolder){const k='@'+r.eyeFolder.id;if(!nodes.has(k))nodes.set(k,{key:k,name:r.eyeFolder.name,parentKey:p,depth:j.length,eye:true});p=k}
+    parentOfRow.set(r.key,r.clipOfKey&&on.has(r.clipOfKey)?r.clipOfKey:p);
+    // grow the bounds and first position of every folder above this part
+    for(let k=p;k;k=nodes.get(k).parentKey){const n=nodes.get(k),c=r.crop;
+      n.box=n.box?[Math.min(n.box[0],c.x),Math.min(n.box[1],c.y),Math.max(n.box[2],c.x+c.w),Math.max(n.box[3],c.y+c.h)]:[c.x,c.y,c.x+c.w,c.y+c.h];
+      n.first=Math.min(n.first??Infinity,idx.get(r.key))}
+  }
+  for(const n of nodes.values()){n.pivot=[(n.box[0]+n.box[2])/2,(n.box[1]+n.box[3])/2];n.ord=n.first-.5+n.depth*.001}
+  return {nodes,parentOfRow};
+}
+let blankPng=null;async function blank(){if(!blankPng){const c=document.createElement('canvas');c.width=c.height=1;blankPng=await toPng(c)}return blankPng}
 function countText(){const on=rows.filter(r=>r.on),{OW,OH}=sizeNow();return on.length+' of '+rows.length+' parts selected · '+OW+' × '+OH+' px'}
 function render(){
   // show top layer first, like the CSP layer palette
@@ -410,10 +434,14 @@ async function exportMain(){
   if($('#target').value==='remix'){const model=safe($('#model').value);const sel=rows.filter(r=>r.on);if(!sel.length)return status('No parts selected.');
     status('Creating .pngRemix …');dl(await remixFile(sel),model+'.pngRemix');status('Done. '+model+'.pngRemix holds '+sel.length+' parts.');return}
   const model=safe($('#model').value);const fr=await finalRows();if(!fr.length)return status('No parts selected.');
+  if(!rigFull()){const T=folderTree(fr.map(r=>r.row)),png=await blank();globalThis.__tree=T;
+    for(const n of T.nodes.values())fr.push({file:'folder_'+safe(nameFor(n.name))+'_'+n.key.replace(/\W/g,'')+'.png',png,talk:0,blink:0,
+      z:Math.max(0,Math.ceil(n.ord)),row:{key:n.key,pivot:n.pivot,parentKey:n.parentKey,name:nameFor(n.name)},folder:true})}
+  else globalThis.__tree=null;
   status('Creating ZIP …');
   const files=fr.map(r=>({name:model+'/'+r.file,data:r.png}));
   files.push({name:model+'.save',data:new TextEncoder().encode(makeSave(fr,model))});
-  dl(zip(files),model+'_PNGTuberPlus.zip');status('Done. The ZIP contains '+fr.length+' PNGs + '+model+'.save.');
+  dl(zip(files),model+'_PNGTuberPlus.zip');status('Done. The ZIP contains '+fr.filter(r=>!r.folder).length+' PNGs + '+model+'.save.');
 }
 async function exportPng(){
   const model=safe($('#model').value);const fr=await finalRows();if(!fr.length)return;
