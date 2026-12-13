@@ -100,6 +100,10 @@ function collect(root,mode){
     for(let i=0;i<list.length;i++){
       const n=list[i];if(n.clip&&i>0)continue;
       const clips=[];for(let j=i+1;j<list.length&&list[j].clip;j++)clips.push(list[j]);
+      if(n.type==='group'&&MOUTH_FOLDER.test(n.name)){
+        // every layer (or folder) in it is one mouth shape; layers clipped onto it stay with it; hidden ones count too
+        const sh=[];const L=n.children;for(let a=0;a<L.length;a++){if(L[a].clip&&a>0)continue;const u=[L[a]];for(let b=a+1;b<L.length&&L[b].clip;b++)u.push(L[b]);sh.push(u)}
+        parts.push({node:n,clips:[],name:n.name,path,joints,anim:sh.reverse()});continue}
       if(n.hidden)continue;
       if(remix&&isEyeFolder(n)){
         const F={id:'F'+(++fid),name:n.name};const L=n.children;
@@ -203,11 +207,13 @@ function makeSave(rows,model){
   order.forEach((r,i)=>{
     const p=P(r),g=GG(r),pg=p?GG(p):[0,0];
     const m=MOTION[rigOn?r.row.motion||'rigid':'rigid'],sign=r.row.side===-1?-1:1;
-    out[String(i)]={animSpeed:0,clipped:bases.has(r),costumeLayers:'[1, 1, 1, 1, 1, 1, 1, 1, 1, 1]',drag:0,frames:1,
-      identification:ids.get(r.row.key),ignoreBounce:false,imageData:b64(r.png),offset:`Vector2(${-g[0]}, ${-g[1]})`,parentId:p?ids.get(p.row.key):null,
+    // full-canvas images are centred on the canvas; the mouth strip is centred on its own frame box
+    const off=r.center?[Math.round(r.center[0]-g[0]),Math.round(r.center[1]-g[1])]:[-g[0],-g[1]];
+    out[String(i)]={animSpeed:r.frames?mouthFps():0,clipped:bases.has(r),costumeLayers:'[1, 1, 1, 1, 1, 1, 1, 1, 1, 1]',drag:0,frames:r.frames||1,
+      identification:ids.get(r.row.key),ignoreBounce:false,imageData:b64(r.png),offset:`Vector2(${off[0]}, ${off[1]})`,parentId:p?ids.get(p.row.key):null,
       path:'user://Model/'+model+'/'+r.file,pos:`Vector2(${g[0]-pg[0]}, ${g[1]-pg[1]})`,rLimitMax:180,rLimitMin:-180,rotDrag:(m.rot||0)*sign,
       showBlink:r.blink,showTalk:r.talk,stretchAmount:m.stretch||0,toggle:'null',type:'sprite',xAmp:0,xFrq:0,
-      yAmp:m.breath?Math.max(4,Math.round(H*sc*.007)):0,yFrq:m.breath?0.025:0,zindex:r.z};
+      yAmp:m.breath?Math.max(4,Math.round(H*sc*.007)):0,yFrq:m.breath?0.025:0,zindex:0};
   });
   return JSON.stringify(out);
 }
@@ -240,6 +246,7 @@ async function build(){
   const total=parts.length;
   for(let i=0;i<total;i++){
     const p=parts[i];
+    if(p.anim){rows.push(await buildMouth(p,i));status('Building part '+(i+1)+' of '+total+' …');continue}
     const cv=mk(),ctx=cv.getContext('2d');drawNode(p.node,p.clips.filter(c=>!c.hidden),ctx);
     // only the part's own pixels are kept (full size); PNGs are made when you download, at the chosen size and format
     const geo=partGeo(cv);const crop=trimBox(cv,geo);
@@ -279,6 +286,35 @@ function trimBox(c,geo){let bx=0,by=0,bw=c.width,bh=c.height;
   let x0=bw,y0=bh,x1=-1,y1=-1;
   for(let y=0;y<bh;y++){const o=y*bw*4;for(let x=0;x<bw;x++)if(d[o+x*4+3]){if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y}}
   if(x1<0)return {x:0,y:0,w:1,h:1};return {x:bx+x0,y:by+y0,w:x1-x0+1,h:y1-y0+1}}
+// ---- animated mouth (same rules as the PSD to Mouth Strip page) ----
+const MOUTH_DEFAULT=[2,1,3,1,4,1,5,2,5,5,3,1,4,4];
+async function buildMouth(p,i){
+  // shapes top to bottom as in the layer panel; if every name starts with a different number, that number orders them
+  let shapes=p.anim.map(u=>{const cv=mk(),x=cv.getContext('2d');drawNode(u[0],u.slice(1).filter(c=>!c.hidden),x);return {name:u[0].name,cv}});
+  const nums=shapes.map(s=>{const m=/^\s*(\d+)/.exec(s.name);return m?+m[1]:NaN});
+  if(!nums.some(isNaN)&&new Set(nums).size===nums.length)shapes=shapes.map((s,k)=>[s,nums[k]]).sort((a,b)=>a[1]-b[1]).map(x=>x[0]);
+  const boxes=shapes.map(s=>trimBox(s.cv));let x0=W,y0=H,x1=0,y1=0;
+  shapes.forEach((s,k)=>{const b=boxes[k];if(b.w<=1&&b.h<=1)return;x0=Math.min(x0,b.x);y0=Math.min(y0,b.y);x1=Math.max(x1,b.x+b.w);y1=Math.max(y1,b.y+b.h)});
+  if(x1<=x0){x0=0;y0=0;x1=W;y1=H}
+  const pad=Math.max(0,+$('#mpad').value||0);x0=Math.max(0,x0-pad);y0=Math.max(0,y0-pad);x1=Math.min(W,x1+pad);y1=Math.min(H,y1+pad);
+  const box={x:x0,y:y0,w:x1-x0,h:y1-y0};
+  const geo=partGeo(shapes[0].cv);
+  const frames=shapes.map(s=>{const c=document.createElement('canvas');c.width=box.w;c.height=box.h;c.getContext('2d').drawImage(s.cv,-box.x,-box.y);free(s.cv);return {name:s.name,cv:c}});
+  const th=document.createElement('canvas');const sc=Math.min(1,96/Math.max(W,H));th.width=Math.round(W*sc);th.height=Math.round(H*sc);
+  th.getContext('2d').drawImage(frames[0].cv,box.x*sc,box.y*sc,box.w*sc,box.h*sc);
+  const key=p.path.concat(p.name).join('\u0001')+'\u0001'+i,orig='Animated Mouth';
+  return {key,geo,crop:box,img:frames[0].cv,frames,nclip:0,partRef:p,eyeFolder:null,eyeRole:null,joints:p.joints,isBase:false,orig,name:orig,path:p.path,
+    thumb:th.toDataURL(),talk:2,blink:0,isMouth:true,isEye:false,on:true,hidden:false,anim:true,pivotFix:[box.x+box.w/2,box.y+box.h/2]};
+}
+function mouthOrder(n){const v=$('#morder').value.split(/[^0-9]+/).filter(Boolean).map(Number).filter(k=>k>=1&&k<=n);
+  return v.length?v:(n>=5?MOUTH_DEFAULT:[...Array(n)].map((_,k)=>k+1))}
+// the strip: frames side by side, all the same size, in the chosen order
+function mouthStrip(r,sc){const n=r.frames.length,seq=mouthOrder(n),fw=Math.max(1,Math.round(r.crop.w*sc)),fh=Math.max(1,Math.round(r.crop.h*sc));
+  const small=r.frames.map(f=>sc<1?shrink(f.cv,fw,fh):f.cv);
+  const o=document.createElement('canvas');o.width=fw*seq.length;o.height=fh;const x=o.getContext('2d');x.imageSmoothingQuality='high';
+  seq.forEach((k,j)=>x.drawImage(small[k-1],j*fw,0,fw,fh));small.forEach((c,k)=>{if(c!==r.frames[k].cv)free(c)});
+  if(o.width>16384)note('The mouth strip is '+o.width+' px wide; PNGTuber apps may not load images wider than 16384 px. Pick a smaller Output size.');
+  return {cv:o,n:seq.length,fw,fh}}
 // ---- PNGs at download time ----
 const sizeNow=()=>{const sc=+$('#size').value||1;return {sc,OW:Math.max(1,Math.round(W*sc)),OH:Math.max(1,Math.round(H*sc))}};
 const toPng=c=>new Promise(r=>c.toBlob(b=>b.arrayBuffer().then(a=>r(new Uint8Array(a))),'image/png'));
@@ -310,8 +346,9 @@ async function remixFile(sel){
   let n0=0;
   for(const r of sel){
     status('Making image '+(++n0)+' of '+sel.length+' …');
-    const p=scaledPart(r,sc),png=await toPng(p.cv),cw=p.cv.width,ch=p.cv.height;if(p.cv!==r.img)free(p.cv);
-    const center=[p.x+cw/2-OW/2,p.y+ch/2-OH/2];r._ow=cw;r._oh=ch;
+    let png,center,anim=null;
+    if(r.anim){anim=mouthStrip(r,sc);png=await toPng(anim.cv);free(anim.cv);center=[(r.crop.x+r.crop.w/2)*sc-OW/2,(r.crop.y+r.crop.h/2)*sc-OH/2]}
+    else{const p=scaledPart(r,sc),cw=p.cv.width,ch=p.cv.height;png=await toPng(p.cv);if(p.cv!==r.img)free(p.cv);center=[p.x+cw/2-OW/2,p.y+ch/2-OH/2]}
     let pk=r.eyeFolder?resolve(r.parentKey):(rigOn?resolve(r.parentKey):null);
     if(r.clipOfKey&&on.has(r.clipOfKey))pk=r.clipOfKey;
     if(tree)pk=tree.parentOfRow.get(r.key)||null;
@@ -327,6 +364,7 @@ async function remixFile(sel){
         else if(r.cat==='face'&&r.parentKey===head.key)px(.02);
         else if(r.cat==='hair'&&r.parentKey===head.key)/(back|belakang)/i.test(r.orig+' '+r.name)?px(.01,true):px(.01);}}
     if(r.eyeRole==='sclera'||sel.some(x=>x.clipOfKey===r.key))st.clip=I(2);
+    if(anim)Object.assign(st,{hframes:F(anim.n),vframes:I(1),frame:I(0),animation_speed:F(mouthFps())});
     if(r.eyeRole==='pupil'){const s2=all.get(r.clipOfKey)||r;
       // the iris can move about 6% of the sclera's width and 9% of its height each way
       const mx=Math.max(2,Math.round(s2.crop.w*sc*.06)),my=Math.max(2,Math.round(s2.crop.h*sc*.09));
@@ -361,15 +399,17 @@ function folderTree(sel){
   return {nodes,parentOfRow};
 }
 let blankPng=null;async function blank(){if(!blankPng){const c=document.createElement('canvas');c.width=c.height=1;blankPng=await toPng(c)}return blankPng}
+function mouthFps(){return Math.min(60,Math.max(1,+$('#mfps').value||8))}
 function countText(){const on=rows.filter(r=>r.on),{OW,OH}=sizeNow();return on.length+' of '+rows.length+' parts selected · '+OW+' × '+OH+' px'}
 function render(){
+  $('#mouthOpts').style.display=rows.some(r=>r.anim)?'contents':'none';
   // show top layer first, like the CSP layer palette
   const order=rows.map((r,i)=>i).reverse();
   $('#list').innerHTML=order.map(i=>{const r=rows[i];return `<tr class="${r.on?'':'off'}">
   <td><input type="checkbox" data-i="${i}" data-k="on" ${r.on?'checked':''} aria-label="Include ${esc(r.name)}"></td>
   <td><img src="${r.thumb}" alt=""></td>
   <td><input type="text" data-i="${i}" data-k="name" value="${esc(r.name)}" aria-label="Part name">
-    <small>${r.name!==r.orig?'From: '+esc(r.orig)+(r.path.length?' · ':''):''}${esc(r.path.join(' › '))}${r.nclip?` · <b>includes ${r.nclip} clipped layer${r.nclip>1?'s':''}</b>`:''}${r.clipOfKey?' · clipped to the layer below':''}</small></td>
+    <small>${r.name!==r.orig?'From: '+esc(r.orig)+(r.path.length?' · ':''):''}${esc(r.path.join(' › '))}${r.nclip?` · <b>includes ${r.nclip} clipped layer${r.nclip>1?'s':''}</b>`:''}${r.clipOfKey?' · clipped to the layer below':''}${r.anim?' · <b>'+r.frames.length+' mouth shapes → strip of '+mouthOrder(r.frames.length).length+' frames</b>':''}</small></td>
   <td><select data-i="${i}" data-k="talk" aria-label="Mouth"><option value="0">Always</option><option value="1">When silent</option><option value="2">When talking</option></select></td>
   <td><select data-i="${i}" data-k="blink" aria-label="Eyes"><option value="0">Always</option><option value="1">When eyes open</option><option value="2">When blinking</option></select></td>
   ${r.eyeFolder?`<td><small class="fixed">${r.eyeRole==='pupil'?'Sclera · follows mouse':'Eye folder “'+esc(r.eyeFolder.name)+'”'+(r.eyeRole==='sclera'?' · clips pupil':'')}</small></td>`:`<td><select data-i="${i}" data-k="parentKey" aria-label="Parent"><option value="">None</option>${order.filter(j=>j!==i).map(j=>`<option value="${esc(rows[j].key)}">${esc(rows[j].name)}</option>`).join('')}</select></td>`}
@@ -390,6 +430,8 @@ $('#list').addEventListener('change',e=>{const t=e.target,i=t.dataset.i,k=t.data
 $('#rig').addEventListener('change',()=>{rig();render()});
 try{if(localStorage.getItem('p2p_v')!=='3'){localStorage.removeItem('p2p_mode');localStorage.setItem('p2p_v','3')}}catch(e){}
 $('#clipsep').addEventListener('change',()=>rebuild(true));
+$('#mpad').addEventListener('change',()=>rebuild());
+$('#morder').addEventListener('change',()=>{if(rows.length)render()});
 let again=false;
 function rebuild(reset){if(!doc)return;if(reset)rows=[];if(busy){again=true;return}
   busy=true;lock(true);build().catch(e=>{console.error(e);status('Failed: '+e.message)}).finally(()=>{busy=false;lock(false);if(again){again=false;rebuild()}})}
@@ -397,11 +439,11 @@ function lock(on){for(const id of ['zipAll','zipPng'])$('#'+id).disabled=on}
 $('#target').addEventListener('change',()=>{targetUI();if(rows.length)render()});
 function targetUI(){const rx=$('#target').value==='remix';$('#zipAll').textContent=rx?'Download .pngRemix':'Download ZIP for PNGTuber+';
   $('#afterPT').hidden=rx;$('#afterRX').hidden=!rx}
-try{for(const id of ['mode','target','rig']){const v=localStorage.getItem('p2p_'+id);if(v&&[...$('#'+id).options].some(o=>o.value===v))$('#'+id).value=v;
+try{for(const id of ['mode','target','rig','morder','mfps','mpad']){const el=$('#'+id),v=localStorage.getItem('p2p_'+id);if(v!==null&&(el.tagName!=='SELECT'||[...el.options].some(o=>o.value===v)))el.value=v;
   $('#'+id).addEventListener('change',()=>{try{localStorage.setItem('p2p_'+id,$('#'+id).value)}catch(e){}})}}catch(e){}
 targetUI();
 function rigFull(){return $('#rig').value==='full'}
-function rig(){if(rigFull())autoRig(rows,$('#mode').value==='rig');else eyesOnly(rows);$('#tbl').classList.toggle('norig',!rigFull())}
+function rig(){if(rigFull())autoRig(rows,$('#mode').value==='rig');else eyesOnly(rows);for(const r of rows)if(r.pivotFix)r.pivot=r.pivotFix;$('#tbl').classList.toggle('norig',!rigFull())}
 // "Eyes and mouth only": no parents except iris/pupil -> its sclera (which clips it); each part's anchor at its own centre
 function eyesOnly(rows){
   const folders=new Map();
@@ -422,6 +464,9 @@ async function finalRows(){
     let f=String(i+1).padStart(2,'0')+'_'+safe(r.name)+'.png';while(names.has(f))f=f.replace(/\.png$/,'_.png');names.add(f);
     status('Making PNG '+(i+1)+' of '+sel.length+' …');
     // PNGTuber+ has no folders: parts of an eye folder hide while blinking
+    if(r.anim){const {sc,OW,OH}=sizeNow(),st=mouthStrip(r,sc);
+      out.push({file:f,png:await toPng(st.cv),talk:r.talk,blink:r.blink,z:i,row:r,frames:st.n,
+        center:[(r.crop.x+r.crop.w/2)*sc-OW/2,(r.crop.y+r.crop.h/2)*sc-OH/2]});free(st.cv);continue}
     out.push({file:f,png:await fullPng(r),talk:r.talk,blink:r.eyeFolder&&!r.blink?1:r.blink,z:i,row:r});}
   return out;
 }

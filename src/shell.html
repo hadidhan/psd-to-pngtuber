@@ -20,7 +20,7 @@ ol.how{margin:0 0 22px;padding-left:20px;color:var(--mute)}ol.how b{color:var(--
 #notes{background:light-dark(#fff4d1,#33290f);border-radius:10px;padding:10px 14px 10px 30px;font-size:14px}
 .bar{display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin:20px 0 12px}
 label{font-size:13px;color:var(--mute);display:grid;gap:4px}
-input[type=text],select{font:inherit;font-size:16px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);min-height:40px}
+input[type=text],input[type=number],select{font:inherit;font-size:16px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);min-height:40px}
 button{font:inherit;font-weight:700;border:0;border-radius:10px;padding:11px 18px;min-height:44px;cursor:pointer;background:var(--acc);color:#1f1c14}
 button.ghost{background:transparent;border:1px solid var(--line);color:var(--ink)}
 button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--acc2);outline-offset:2px}
@@ -64,6 +64,7 @@ nav.tools a:hover{border-color:var(--acc2)}
 <label>Export for<select id="target"><option value="pt">PNGTuber+</option><option value="remix">PNGTube Remix</option></select></label>
 <label>Model name<input id="model" type="text" value="Model"></label>
 <label class="chk"><input id="tr" type="checkbox" checked> Translate part names to English</label>
+<span id="mouthOpts" style="display:none"><label>Mouth order<input id="morder" type="text" placeholder="2,1,3,1,4,1,5,2,5,5,3,1,4,4" style="width:220px"></label><label>Mouth fps<input id="mfps" type="number" value="8" min="1" max="60" style="width:80px"></label><label>Mouth padding<input id="mpad" type="number" value="8" min="0" max="500" style="width:80px"></label></span>
 <label>Rig<select id="rig"><option value="eyes" selected>Eyes and mouth only</option><option value="full">Full auto-rig (parents, motion)</option></select></label>
 <label class="chk" title="Off: a clipping layer is drawn into the layer it clips (shading stays inside). On: it becomes its own part, a child of that layer, which clips it in PNGTuber+/Remix; note the layer then clips all of its children."><input id="clipsep" type="checkbox"> Keep clipping layers separate</label>
 <label>One part =

@@ -1,3 +1,5 @@
+// folder holding the frames of an animated mouth
+const MOUTH_FOLDER=/^\s*(animated\s*mouth|mouth\s*anim(ated|ation)?|mulut\s*anim(asi)?|anim(asi)?\s*mulut)\b/i;
 // ===== PSD parser (8-bit RGB/Gray, PSD & PSB) =====
 async function inflateZlib(u8){
   const ds=new DecompressionStream('deflate');
@@ -95,8 +97,11 @@ async function parsePSD(buf){
   }
   // drop hidden layers/folders (and everything inside a hidden folder) before decoding
   let visible=0,skipped=0;
+  // the "Animated mouth" folder keeps its hidden layers: usually only one mouth shape is shown in the PSD
+  const keepAll=g=>{for(const c of g.children){if(c.type==='group')keepAll(c);else visible++}};
   const prune=g=>{const keep=[];let baseGone=false;
     for(const c of g.children){
+      if(c.type==='group'&&MOUTH_FOLDER.test(c.name)){keepAll(c);keep.push(c);baseGone=false;continue}
       if(c.clip&&baseGone){skipped++;continue}   // clipped onto a hidden base: hidden too
       if(!c.clip)baseGone=!!c.hidden;
       if(c.hidden){skipped++;continue}
