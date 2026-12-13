@@ -53,7 +53,7 @@ nav.tools a:hover{border-color:var(--acc2)}
 <li>In Clip Studio Paint, <b>make every layer you want to use visible</b>, including closed eyes and open mouth. Hidden layers and folders are skipped.</li>
 <li>Save with <b>File › Save duplicate › .psd</b>. Do not use Export (Single Layer), which flattens the image.</li>
 <li>Drop the PSD into the box below.</li>
-<li>Animated mouth: put one mouth shape per layer (or folder) in a folder named <b>Animated Mouth</b>, numbered closed to open (<code>1_closed</code>, <code>2_…</code>). Hidden shapes are used too. It becomes one strip sprite (default order <code>2,1,3,1,4,1,5,2,5,5,3,1,4,4</code>, 8 fps), shown while talking; change order, fps and padding above the table.</li>
+<li>Animated mouth: put one mouth shape per layer (or folder) in a folder named <b>Animated Mouth</b>, numbered closed to open (<code>1_closed</code>, <code>2_…</code>). Hidden shapes are used too. It becomes one strip sprite (default order <code>2,1,3,1,4,1,5,2,5,5,3,1,4,4</code>), shown while talking: in PNGTuber+ it loops at the mouth fps, in Remix it uses <b>Advanced Lip Sync</b> (the 14 frames are picked from your voice; record your samples in Remix under File › Lipsync Configuration). Change order, fps and padding above the table.</li>
 <li>Parents are found automatically (<b>Auto parents, no merge</b>, the default). Nothing is merged: every visible layer is its own part, so merge in CSP what should be one part. Clipping layers stay inside the layer they clip unless you tick <b>Keep clipping layers separate</b>. Parents, strongest first: a layer named <code>base</code> (or named like its folder) is the parent of everything in that folder; then the layer name (eyes, hair, hand…); then the folder names (a layer inside a <i>Head</i> folder is a head part); then the part that covers it most.</li>
 <li>Review the parts. Names are translated to English automatically and can be edited; correct any mouth or eye settings the auto-detection got wrong, then download the ZIP.</li>
 </ol>
@@ -700,7 +700,7 @@ async function mergeRemix(sel){
       if(r.blink){tset(st,'should_blink',true);if(r.blink===2)tset(st,'open_eyes',false)}
       if(r.eyeRole==='pupil'&&P){const mx=Math.max(2,Math.round((P.w||0)*.06)),my=Math.max(2,Math.round((P.h||0)*.09));
         Object.entries({follow_type:I(0),pos_x_min:F(-mx),pos_x_max:F(mx),pos_y_min:F(-my),pos_y_max:F(my)}).forEach(([k,v])=>tset(st,k,v))}
-      if(hf)Object.entries({hframes:F(hf),vframes:I(1),frame:I(0),animation_speed:F(mouthFps())}).forEach(([k,v])=>tset(st,k,v))}
+      if(hf)Object.entries({hframes:F(hf),vframes:I(1),frame:I(0),animation_speed:F(mouthFps()),advanced_lipsync:true}).forEach(([k,v])=>tset(st,k,v))}
     const sid=rid(used),iid=rid(used);
     tset(t,'sprite_name',['s',r.name]);tset(t,'sprite_id',F(sid));tset(t,'parent_id',F(P?P.id:0));tset(t,'image_id',I(iid));
     // image entry
@@ -1037,6 +1037,7 @@ function mouthStrip(r,sc){const n=r.frames.length,seq=mouthOrder(n),fw=Math.max(
   const small=r.frames.map(f=>sc<1?shrink(f.cv,fw,fh):f.cv);
   const o=document.createElement('canvas');o.width=fw*seq.length;o.height=fh;const x=o.getContext('2d');x.imageSmoothingQuality='high';
   seq.forEach((k,j)=>x.drawImage(small[k-1],j*fw,0,fw,fh));small.forEach((c,k)=>{if(c!==r.frames[k].cv)free(c)});
+  if($('#target').value==='remix'&&seq.length!==14)note('Remix Advanced Lip Sync expects 14 frames; the mouth order has '+seq.length+'.');
   if(o.width>16384)note('The mouth strip is '+o.width+' px wide; PNGTuber apps may not load images wider than 16384 px. Pick a smaller Output size.');
   return {cv:o,n:seq.length,fw,fh}}
 // ---- PNGs at download time ----
@@ -1088,7 +1089,8 @@ async function remixFile(sel){
         else if(r.cat==='face'&&r.parentKey===head.key)px(.02);
         else if(r.cat==='hair'&&r.parentKey===head.key)/(back|belakang)/i.test(r.orig+' '+r.name)?px(.01,true):px(.01);}}
     if(r.eyeRole==='sclera'||sel.some(x=>x.clipOfKey===r.key))st.clip=I(2);
-    if(anim)Object.assign(st,{hframes:F(anim.n),vframes:I(1),frame:I(0),animation_speed:F(mouthFps())});
+    // Remix: Advanced Lip Sync picks the frame from the voice (the 14 frames follow the mouth order), not a loop
+    if(anim)Object.assign(st,{hframes:F(anim.n),vframes:I(1),frame:I(0),animation_speed:F(mouthFps()),advanced_lipsync:true});
     if(r.eyeRole==='pupil'){const s2=all.get(r.clipOfKey)||r;
       // the iris can move about 6% of the sclera's width and 9% of its height each way
       const mx=Math.max(2,Math.round(s2.crop.w*sc*.06)),my=Math.max(2,Math.round(s2.crop.h*sc*.09));

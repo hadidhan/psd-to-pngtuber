@@ -314,6 +314,7 @@ function mouthStrip(r,sc){const n=r.frames.length,seq=mouthOrder(n),fw=Math.max(
   const small=r.frames.map(f=>sc<1?shrink(f.cv,fw,fh):f.cv);
   const o=document.createElement('canvas');o.width=fw*seq.length;o.height=fh;const x=o.getContext('2d');x.imageSmoothingQuality='high';
   seq.forEach((k,j)=>x.drawImage(small[k-1],j*fw,0,fw,fh));small.forEach((c,k)=>{if(c!==r.frames[k].cv)free(c)});
+  if($('#target').value==='remix'&&seq.length!==14)note('Remix Advanced Lip Sync expects 14 frames; the mouth order has '+seq.length+'.');
   if(o.width>16384)note('The mouth strip is '+o.width+' px wide; PNGTuber apps may not load images wider than 16384 px. Pick a smaller Output size.');
   return {cv:o,n:seq.length,fw,fh}}
 // ---- PNGs at download time ----
@@ -365,7 +366,8 @@ async function remixFile(sel){
         else if(r.cat==='face'&&r.parentKey===head.key)px(.02);
         else if(r.cat==='hair'&&r.parentKey===head.key)/(back|belakang)/i.test(r.orig+' '+r.name)?px(.01,true):px(.01);}}
     if(r.eyeRole==='sclera'||sel.some(x=>x.clipOfKey===r.key))st.clip=I(2);
-    if(anim)Object.assign(st,{hframes:F(anim.n),vframes:I(1),frame:I(0),animation_speed:F(mouthFps())});
+    // Remix: Advanced Lip Sync picks the frame from the voice (the 14 frames follow the mouth order), not a loop
+    if(anim)Object.assign(st,{hframes:F(anim.n),vframes:I(1),frame:I(0),animation_speed:F(mouthFps()),advanced_lipsync:true});
     if(r.eyeRole==='pupil'){const s2=all.get(r.clipOfKey)||r;
       // the iris can move about 6% of the sclera's width and 9% of its height each way
       const mx=Math.max(2,Math.round(s2.crop.w*sc*.06)),my=Math.max(2,Math.round(s2.crop.h*sc*.09));

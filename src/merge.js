@@ -119,7 +119,7 @@ async function mergeRemix(sel){
       if(r.blink){tset(st,'should_blink',true);if(r.blink===2)tset(st,'open_eyes',false)}
       if(r.eyeRole==='pupil'&&P){const mx=Math.max(2,Math.round((P.w||0)*.06)),my=Math.max(2,Math.round((P.h||0)*.09));
         Object.entries({follow_type:I(0),pos_x_min:F(-mx),pos_x_max:F(mx),pos_y_min:F(-my),pos_y_max:F(my)}).forEach(([k,v])=>tset(st,k,v))}
-      if(hf)Object.entries({hframes:F(hf),vframes:I(1),frame:I(0),animation_speed:F(mouthFps())}).forEach(([k,v])=>tset(st,k,v))}
+      if(hf)Object.entries({hframes:F(hf),vframes:I(1),frame:I(0),animation_speed:F(mouthFps()),advanced_lipsync:true}).forEach(([k,v])=>tset(st,k,v))}
     const sid=rid(used),iid=rid(used);
     tset(t,'sprite_name',['s',r.name]);tset(t,'sprite_id',F(sid));tset(t,'parent_id',F(P?P.id:0));tset(t,'image_id',I(iid));
     // image entry
