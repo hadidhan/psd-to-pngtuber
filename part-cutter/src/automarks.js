@@ -242,7 +242,7 @@ const AutoMarks = (() => {
   // One part's shape on a crop (w x h): mark m (0/1), art rgba, bar from barriers(). Returns Uint8Array shape (0/1),
   // the part as the artist meant it (visible + hidden). reach: how far (px) the cut may move from the mark edge;
   // shrink: px taken off the mark where no line is found; edge: px kept past the line's outer edge.
-  function snapShape(art, m, bar, w, h, { reach = 30, shrink = 3, edge = 1, lineW = 6, dbg = null } = {}) {
+  function snapShape(art, m, bar, w, h, { reach = 30, shrink = 3, edge = 1, lineW = 6, gap = 0, dbg = null } = {}) {
     const n = w * h, al = new Uint8Array(n); for (let k = 0; k < n; k++) al[k] = art[k * 4 + 3] > 40 ? 1 : 0;
     const notM = new Uint8Array(n); for (let k = 0; k < n; k++) notM[k] = m[k] ? 0 : 1;
     const dIn = Core.distIn(m, w, h), dOut = Core.distIn(notM, w, h); let md = 0; for (let k = 0; k < n; k++) if (dIn[k] > md) md = dIn[k];
@@ -266,9 +266,16 @@ const AutoMarks = (() => {
     const FI = new Uint8Array(n), FO = new Uint8Array(n), q = [];
     const flood = (F, seed, blockCore) => { q.length = 0; for (let k = 0; k < n; k++) if (seed(k)) { F[k] = 1; q.push(k); }
       for (let j = 0; j < q.length; j++) { const k = q[j], x = k % w; for (const p of [k - w, k + w, x > 0 ? k - 1 : -1, x < w - 1 ? k + 1 : -1]) {
-        if (p < 0 || p >= n || F[p] || !al[p] || bar[p] || dOut[p] > bout) continue; if (blockCore && m[p] && dIn[p] > bin) continue; F[p] = 1; q.push(p); } } };
-    flood(FI, k => m[k] && dIn[k] > bin && al[k] && !bar[k], false);
-    flood(FO, k => !m[k] && dOut[k] > bout && dOut[k] <= bout + 2 && al[k] && !bar[k], true);
+        if (p < 0 || p >= n || F[p] || !al[p] || bar[p] || dOut[p] > bout || (NW && NW[p])) continue; if (blockCore && m[p] && dIn[p] > bin) continue; F[p] = 1; q.push(p); } } };
+    const NW = narrowMask(bar, w, h, gap);
+    flood(FI, k => m[k] && dIn[k] > bin && al[k] && !bar[k] && !(NW && NW[k]), false);
+    flood(FO, k => !m[k] && dOut[k] > bout && dOut[k] <= bout + 2 && al[k] && !bar[k] && !(NW && NW[k]), true);
+    if (NW) { // grow back into the narrow pixels, up to gap/2 px, from both sides at once (first come wins)
+      const Z = new Uint8Array(n), DP = new Uint16Array(n); q.length = 0; const lim = Math.ceil(gap / 2) + 1;
+      for (let k = 0; k < n; k++) if (FI[k] !== FO[k]) { Z[k] = FI[k] ? 1 : 2; q.push(k); }
+      for (let j = 0; j < q.length; j++) { const k = q[j], x = k % w; if (DP[k] >= lim) continue; for (const p of [k - w, k + w, x > 0 ? k - 1 : -1, x < w - 1 ? k + 1 : -1]) {
+        if (p < 0 || p >= n || Z[p] || !NW[p] || !al[p] || bar[p] || dOut[p] > bout) continue; Z[p] = Z[k]; DP[p] = DP[k] + 1; q.push(p); } }
+      for (let k = 0; k < n; k++) if (NW[k] && Z[k] && !FI[k] && !FO[k]) { if (Z[k] === 1) FI[k] = 1; else FO[k] = 1; } }
     // pockets neither flood reached (closed off by colour edges, not lines) go to whichever side reaches them first
     // when colour edges may be crossed (lines still stop it)
     { const Z = new Uint8Array(n); q.length = 0;
@@ -340,6 +347,76 @@ const AutoMarks = (() => {
     const d = edt(m, w, h), loc = morph(d, w, h, Math.ceil(px * 2 + 2), true), o = new Uint8Array(w * h);
     for (let k = 0; k < o.length; k++) o[k] = m[k] && d[k] > Math.min(px, loc[k] * 0.4) ? 1 : 0;
     return o;
+  }
+
+
+  // ---- close gap (like Clip Studio's "Close gap" for fills): a flood may not pass through an opening in the lineart
+  // narrower than `gap` px. Pixels closer than gap/2 to a line are "narrow": the floods first spread only through
+  // wide space, then each grows back up to gap/2 px into the narrow pixels next to what it reached (first come wins),
+  // so a break in a line up to `gap` px wide stops the flood, but corners and thin spaces are still filled.
+  function narrowMask(bar, w, h, gap) {
+    const r = gap / 2; if (!(r >= 0.5)) return null;
+    const n = w * h, notLine = new Uint8Array(n); for (let k = 0; k < n; k++) notLine[k] = bar[k] === 1 ? 0 : 1;
+    const d = edt(notLine, w, h), nm = new Uint8Array(n); for (let k = 0; k < n; k++) if (bar[k] !== 1 && d[k] <= r) nm[k] = 1;
+    return nm;
+  }
+  // ---- offset after the cut: grow (+px) or shrink (-px) a finished part shape. Growing lets the part reach under the
+  // lineart of the part next to it; shrinking keeps the shape (curves stay curved, tips stay pointed).
+  function offsetShape(S, w, h, px, art) {
+    if (!px) return S;
+    if (px < 0) return shrinkMark(S, w, h, -px);
+    const n = w * h, notS = new Uint8Array(n); for (let k = 0; k < n; k++) notS[k] = S[k] ? 0 : 1;
+    const d = edt(notS, w, h), o = new Uint8Array(n); for (let k = 0; k < n; k++) o[k] = S[k] || (d[k] <= px && (!art || art[k * 4 + 3] > 20)) ? 1 : 0;
+    return o;
+  }
+  // ---- tile masks (light on iPad memory): a mask the size of the canvas cut into 256 px tiles. A tile that is all
+  // empty or all full is stored as the number 0 or 255; only tiles along an edge keep their pixels.
+  class TileMask {
+    constructor(W, H, ts = 256) { this.W = W; this.H = H; this.ts = ts; this.tw = Math.ceil(W / ts); this.th = Math.ceil(H / ts); this.t = new Array(this.tw * this.th).fill(0); }
+    // write a dense 0/1 crop (r = {x, y, w, h}) into the mask; op 'set' replaces, 'or' adds
+    put(r, m, op = 'set') {
+      const ts = this.ts, tx0 = Math.max(0, Math.floor(r.x / ts)), ty0 = Math.max(0, Math.floor(r.y / ts)), tx1 = Math.min(this.tw - 1, Math.floor((r.x + r.w - 1) / ts)), ty1 = Math.min(this.th - 1, Math.floor((r.y + r.h - 1) / ts));
+      for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) {
+        const ti = ty * this.tw + tx, X0 = tx * ts, Y0 = ty * ts, tw = Math.min(ts, this.W - X0), th = Math.min(ts, this.H - Y0);
+        let cur = this.t[ti]; const full = cur === 255, arr = cur instanceof Uint8Array ? cur : new Uint8Array(ts * ts).fill(full ? 1 : 0);
+        for (let y = 0; y < th; y++) { const Y = Y0 + y - r.y; if (Y < 0 || Y >= r.h) continue; for (let x = 0; x < tw; x++) { const X = X0 + x - r.x; if (X < 0 || X >= r.w) continue; const v = m[Y * r.w + X]; if (op === 'or') { if (v) arr[y * ts + x] = 1; } else arr[y * ts + x] = v ? 1 : 0; } }
+        this.t[ti] = TileMask.pack(arr, tw, th, ts);
+      }
+      return this;
+    }
+    static pack(arr, tw, th, ts) { let ones = 0; for (let y = 0; y < th; y++) for (let x = 0; x < tw; x++) ones += arr[y * ts + x]; return ones === 0 ? 0 : ones === tw * th ? 255 : arr; }
+    get(x, y) { if (x < 0 || y < 0 || x >= this.W || y >= this.H) return 0; const ts = this.ts, v = this.t[Math.floor(y / ts) * this.tw + Math.floor(x / ts)]; return v === 0 ? 0 : v === 255 ? 1 : v[(y % ts) * ts + (x % ts)]; }
+    // a dense 0/1 crop of the mask
+    crop(r) { const o = new Uint8Array(r.w * r.h), ts = this.ts;
+      for (let y = 0; y < r.h; y++) { const Y = r.y + y; if (Y < 0 || Y >= this.H) continue; const row = Math.floor(Y / ts) * this.tw, yy = (Y % ts) * ts;
+        for (let x = 0; x < r.w; x++) { const X = r.x + x; if (X < 0 || X >= this.W) continue; const v = this.t[row + Math.floor(X / ts)]; o[y * r.w + x] = v === 0 ? 0 : v === 255 ? 1 : v[yy + (X % ts)]; } }
+      return o; }
+    any(r) { const ts = this.ts; for (let ty = Math.max(0, Math.floor(r.y / ts)); ty <= Math.min(this.th - 1, Math.floor((r.y + r.h - 1) / ts)); ty++) for (let tx = Math.max(0, Math.floor(r.x / ts)); tx <= Math.min(this.tw - 1, Math.floor((r.x + r.w - 1) / ts)); tx++) if (this.t[ty * this.tw + tx] !== 0) return true; return false; }
+    bytes() { let b = this.t.length * 8; for (const v of this.t) if (v instanceof Uint8Array) b += v.length; return b; }
+  }
+
+
+  // ---- one entry point for the heavy jobs, used the same way in the page and in the Web Worker ----
+  // Returns { res, tr }: the result and the list of buffers to hand over (transfer) instead of copying.
+  function job(op, a) {
+    const uniq = arr => [...new Set(arr.filter(Boolean))];
+    if (op === 'snap') { // one part's shape from its mark (Snap to lines or Exactly my marks), then the offset
+      let S = a.m;
+      if (a.exact) S = shrinkMark(a.m, a.w, a.h, a.o.shrink);
+      else S = snapShape(a.art, a.m, barriers(a.art, a.w, a.h, a.o.lineW, a.shade), a.w, a.h, a.o);
+      S = offsetShape(S, a.w, a.h, a.o.offset || 0, null);
+      return { res: { S }, tr: [S.buffer] };
+    }
+    if (op === 'build') { // one part: its pixels, its hidden bit patched, its cast shadow taken out
+      const r = buildPart(a.art, a.lab, a.mark, a.w, a.h, a.i, a.o);
+      const res = { rgba: r.rgba, ok: r.ok, hidden: r.hidden, fill: r.fill, shadowPx: r.shadowPx };
+      return { res, tr: uniq([r.rgba && r.rgba.buffer, r.fill && r.fill.buffer, r.shadowPx && r.shadowPx.buffer]) };
+    }
+    if (op === 'fill') { // the Patch button: fill the marked area of one layer
+      const r = Core.autofill(a.rgba, a.src, a.fill, a.w, a.h, a.o);
+      return { res: { ok: r.ok, rgba: r.rgba }, tr: uniq([r.rgba && r.rgba.buffer]) };
+    }
+    throw new Error('unknown job ' + op);
   }
 
   function buildPart(art, lab, mark, w, h, i, { mode = 'stretch', outline = true, shadow = null, rest = 1e9, tight = 50 } = {}) {
@@ -428,6 +505,6 @@ const AutoMarks = (() => {
       for (let c = 0; c < 3; c++) out[k * 4 + c] = out[k * 4 + c] * (1 - a) + col[c] * a; }
     return true;
   }
-  return { analyze, upCrop, buildPart, cleanCrumbs, barriers, snapShape, toLab, edt, shrinkMark };
+  return { analyze, upCrop, buildPart, cleanCrumbs, barriers, snapShape, toLab, edt, shrinkMark, narrowMask, offsetShape, TileMask, job };
 })();
 if (typeof module !== 'undefined') module.exports = AutoMarks;

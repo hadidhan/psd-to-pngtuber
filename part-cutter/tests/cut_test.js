@@ -287,5 +287,19 @@ function testPSD() {
     ok(st1.v === st0.v, 'the tap does not move or zoom the view');
     await tapN(3); const st2 = await page.evaluate(() => ({ r: document.getElementById('redo').disabled, s: document.getElementById('status').textContent }));
     ok(st2.r && /Redo/.test(st2.s), 'three-finger tap redoes'); }
+  // pen pressure: points carry the smoothed pressure; a 0 reading mid-stroke keeps the last value (no full-size dab);
+  // the brush paints round dabs sized by pressure; held still, the line comes in until it touches the pen
+  { await page.evaluate(() => { const P = window.__PC; P.setTool('brush'); P.T.stab = 6; P.T.stabMode = 'spring'; P.T.pressure = true; });
+    const pr = await page.evaluate(async () => { const cv = document.getElementById('cv'), r = cv.getBoundingClientRect(), wait = ms => new Promise(f => setTimeout(f, ms));
+      const ev = (type, x, y, p) => cv.dispatchEvent(new PointerEvent(type, { pointerId: 61, pointerType: 'pen', clientX: r.left + x, clientY: r.top + y, pressure: p, bubbles: true, button: 0, buttons: type === 'pointerup' ? 0 : 1 }));
+      ev('pointerdown', 100, 300, 0.2); for (let i = 1; i <= 20; i++) { ev('pointermove', 100 + i * 6, 300, 0.2 + i * 0.03); await wait(12); }
+      ev('pointermove', 226, 300, 0); await wait(12); ev('pointermove', 232, 300, 0); await wait(40); // pressure readings of 0 while the pen is down
+      const I = window.__PC.I, mid = I.pts.map(p => p[2]); await wait(700);
+      const v = window.__PC.view, tip = I.lazy, dx = Math.abs((tip.x * v.s + v.ox) - 232) + Math.abs((tip.y * v.s + v.oy) - 300);
+      ev('pointerup', 232, 300, 0); return { mid, dx }; });
+    const last = pr.mid[pr.mid.length - 1], mx = Math.max(...pr.mid), mn = Math.min(...pr.mid);
+    ok(pr.mid.every(p => p != null) && mn >= 0.15 && mx <= 0.85, 'pen pressure is kept per point (' + mn.toFixed(2) + ' .. ' + mx.toFixed(2) + ')');
+    ok(last > 0.6, 'a 0 reading while drawing keeps the last pressure, no sudden full-size or zero-size dab (' + last.toFixed(2) + ')');
+    ok(pr.dx < 0.5, 'held still, the line comes in until it touches the pen (' + pr.dx.toFixed(2) + ' px left)'); }
   await browser.close(); console.log('all good');
 })().catch(e => { console.error(e); process.exit(1); });

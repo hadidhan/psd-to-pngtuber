@@ -18,10 +18,10 @@ let dlNs = null;
 (async () => { if (window.claude && claude.use) { try { dlNs = await claude.use('downloads'); } catch (e) { dlNs = null; } } })();
 
 // ---------- settings (remembered) ----------
-const T = { tool: 'lasso', mode: 'new', stab: 8, stabMode: 'spring', amEdge: 'snap', amShrink: 3, amEdgePx: 1, penOnly: false, size: { selpen: 40, brush: 24, eraser: 40 }, color: [255, 0, 255], tol: 40, fill: 'stretch', dots: false, autoPatch: false };
-try { const s = JSON.parse(localStorage.getItem('pc-set') || 'null'); if (s) { if (s.stab >= 0) T.stab = s.stab; if (s.size) Object.assign(T.size, s.size); if (s.fill) T.fill = s.fill === 'blend' && !s.fillV ? 'stretch' : s.fill; T.penOnly = !!s.penOnly; T.autoPatch = !!s.autoPatch; if (s.stabMode && s.stabV === 2) T.stabMode = s.stabMode; if (s.amEdge) T.amEdge = s.amEdge; if (s.amShrink >= 0) T.amShrink = s.amShrink; if (s.amEdgePx >= 0) T.amEdgePx = s.amEdgePx; /* stabV 2: the weighted band became the default */ } } catch (e) {}
+const T = { tool: 'lasso', mode: 'new', stab: 8, stabMode: 'spring', amEdge: 'snap', amShrink: 3, amEdgePx: 1, amGap: 0, amOffset: 0, pressure: true, penOnly: false, size: { selpen: 40, brush: 24, eraser: 40, lefto: 60 }, lo: { tol: 25, hard: 70, cont: true, samp: 'once', prot: false, pcol: [30, 30, 40] }, color: [255, 0, 255], tol: 40, fill: 'stretch', dots: false, autoPatch: false };
+try { const s = JSON.parse(localStorage.getItem('pc-set') || 'null'); if (s) { if (s.stab >= 0) T.stab = s.stab; if (s.size) Object.assign(T.size, s.size); if (s.fill) T.fill = s.fill === 'blend' && !s.fillV ? 'stretch' : s.fill; T.penOnly = !!s.penOnly; T.autoPatch = !!s.autoPatch; if (s.stabMode && s.stabV === 2) T.stabMode = s.stabMode; if (s.amEdge) T.amEdge = s.amEdge; if (s.lo) Object.assign(T.lo, s.lo); if (s.amShrink >= 0) T.amShrink = s.amShrink; if (s.amEdgePx >= 0) T.amEdgePx = s.amEdgePx; if (s.amGap >= 0) T.amGap = s.amGap; if (typeof s.pressure === 'boolean') T.pressure = s.pressure; if (typeof s.amOffset === 'number') T.amOffset = s.amOffset; /* stabV 2: the weighted band became the default */ } } catch (e) {}
 try { const s = JSON.parse(localStorage.getItem('mp-colour') || 'null'); if (s && s.c && s.c.length === 3) { T.color = s.c; T.tol = s.t || 40; } } catch (e) {}
-const saveSet = () => { try { localStorage.setItem('pc-set', JSON.stringify({ amEdge: T.amEdge, amShrink: T.amShrink, amEdgePx: T.amEdgePx, stab: T.stab, size: T.size, fill: T.fill, fillV: 2, penOnly: T.penOnly, autoPatch: T.autoPatch, stabMode: T.stabMode, stabV: 2 })); localStorage.setItem('mp-colour', JSON.stringify({ c: T.color, t: T.tol })); } catch (e) {} };
+const saveSet = () => { try { localStorage.setItem('pc-set', JSON.stringify({ pressure: T.pressure, lo: T.lo, amEdge: T.amEdge, amShrink: T.amShrink, amEdgePx: T.amEdgePx, amGap: T.amGap, amOffset: T.amOffset, stab: T.stab, size: T.size, fill: T.fill, fillV: 2, penOnly: T.penOnly, autoPatch: T.autoPatch, stabMode: T.stabMode, stabV: 2 })); localStorage.setItem('mp-colour', JSON.stringify({ c: T.color, t: T.tol })); } catch (e) {} };
 
 // ---------- document: a tree of layers and folders, top -> bottom ----------
 let D = null, act = null, picked = new Set(), nid = 0;
@@ -253,16 +253,17 @@ const TOOLS = {
   selpen: ['Selection pen', 'Paint a selection with a round brush. Alt (or Subtract) paints it away. [ and ] change the size.'],
   brush: ['Marker brush', 'Paints the marker colour on the active layer: add marker where something should be patched.'],
   eraser: ['Eraser', 'Erases on the active layer: remove marker (or art) that should not be there.'],
+  lefto: ['Remove leftovers', 'Like a background eraser: erases only pixels close to the colour under the brush centre (sampled where the stroke starts, or all along). Contiguous floods from the centre only; Protect keeps one colour (your lines). [ and ] change the size.'],
 };
 const isSelTool = t => ['lasso', 'poly', 'rect', 'selpen'].includes(t);
-const hasSize = t => ['selpen', 'brush', 'eraser'].includes(t);
-const hasStab = t => ['lasso', 'selpen', 'brush', 'eraser'].includes(t);
+const hasSize = t => ['selpen', 'brush', 'eraser', 'lefto'].includes(t);
+const hasStab = t => ['lasso', 'selpen', 'brush', 'eraser', 'lefto'].includes(t);
 let I = null, poly = null, hover = null, spaceDown = false, picking = false;
 function setTool(t) {
   cancelTool(); T.tool = t;
   document.querySelectorAll('#tools [data-t]').forEach(b => b.classList.toggle('on', b.dataset.t === t));
   $('optt').textContent = TOOLS[t][0]; $('thint').textContent = TOOLS[t][1];
-  $('mode').hidden = !isSelTool(t); $('o-sel').hidden = !isSelTool(t); $('o-size').hidden = !hasSize(t); $('o-stab').hidden = !hasStab(t);
+  $('mode').hidden = !isSelTool(t); $('o-sel').hidden = !isSelTool(t); $('o-lo').hidden = t !== 'lefto'; $('o-size').hidden = !hasSize(t); $('o-stab').hidden = !hasStab(t);
   if (hasSize(t)) { $('size').value = T.size[t]; $('sizev').textContent = T.size[t]; }
   stageCls(); requestDraw('tool');
 }
@@ -279,8 +280,11 @@ const isTextEl = t => !!(t && t.closest && t.closest('input,textarea,select,[con
 document.addEventListener('selectstart', e => { if (!isTextEl(e.target)) e.preventDefault(); });
 document.addEventListener('contextmenu', e => { if (!isTextEl(e.target)) e.preventDefault(); });
 $('stage').addEventListener('pointerdown', () => { const sel = window.getSelection && window.getSelection(); if (sel && sel.rangeCount && !isTextEl(document.activeElement)) sel.removeAllRanges(); }, true);
-$('amedge').value = T.amEdge; $('amshrink').value = T.amShrink; $('amedgepx').value = T.amEdgePx; $('amlinepx').hidden = T.amEdge === 'exact';
-$('amedge').addEventListener('change', e => { T.amEdge = e.target.value; $('amlinepx').hidden = T.amEdge === 'exact'; saveSet(); });
+$('amedge').value = T.amEdge; $('amshrink').value = T.amShrink; $('amedgepx').value = T.amEdgePx; $('amlinepx').hidden = $('amgaprow').hidden = T.amEdge === 'exact';
+$('amedge').addEventListener('change', e => { T.amEdge = e.target.value; $('amlinepx').hidden = $('amgaprow').hidden = T.amEdge === 'exact'; saveSet(); });
+$('amgap').value = $('amgapv').textContent = T.amGap; $('amoff').value = $('amoffv').textContent = T.amOffset;
+$('amgap').addEventListener('input', e => { T.amGap = +e.target.value; $('amgapv').textContent = T.amGap; saveSet(); });
+$('amoff').addEventListener('input', e => { T.amOffset = +e.target.value; $('amoffv').textContent = (T.amOffset > 0 ? '+' : '') + T.amOffset; saveSet(); });
 $('amshrink').addEventListener('change', e => { T.amShrink = Math.max(0, Math.min(30, Math.round(+e.target.value || 0))); e.target.value = T.amShrink; saveSet(); });
 $('amedgepx').addEventListener('change', e => { T.amEdgePx = Math.max(0, Math.min(5, Math.round(+e.target.value || 0))); e.target.value = T.amEdgePx; saveSet(); });
 // ---------- long help texts folded into "?" ----------
@@ -319,6 +323,14 @@ $('amedgepx').addEventListener('change', e => { T.amEdgePx = Math.max(0, Math.mi
   addEventListener('click', e => { if (swallow) { e.preventDefault(); e.stopPropagation(); } }, true);
   addEventListener('scroll', hide, true); addEventListener('keydown', e => { if (e.key === 'Escape') hide(); });
 })();
+$('pressure').checked = T.pressure; $('pressure').addEventListener('change', e => { T.pressure = e.target.checked; saveSet(); });
+$('lotol').value = $('lotolv').textContent = T.lo.tol; $('lohard').value = $('lohardv').textContent = T.lo.hard; $('locont').checked = T.lo.cont; $('losamp').value = T.lo.samp; $('loprot').checked = T.lo.prot; $('lopcol').value = hex(T.lo.pcol);
+$('lotol').addEventListener('input', e => { T.lo.tol = +e.target.value; $('lotolv').textContent = T.lo.tol; saveSet(); });
+$('lohard').addEventListener('input', e => { T.lo.hard = +e.target.value; $('lohardv').textContent = T.lo.hard; saveSet(); });
+$('locont').addEventListener('change', e => { T.lo.cont = e.target.checked; saveSet(); });
+$('losamp').addEventListener('change', e => { T.lo.samp = e.target.value; saveSet(); });
+$('loprot').addEventListener('change', e => { T.lo.prot = e.target.checked; saveSet(); });
+$('lopcol').addEventListener('input', e => { const v = e.target.value; T.lo.pcol = [1, 3, 5].map(i => parseInt(v.slice(i, i + 2), 16)); saveSet(); });
 $('stab').addEventListener('input', e => { T.stab = +e.target.value; $('stabv').textContent = e.target.value; saveSet(); });
 $('stab').value = T.stab; $('stabv').textContent = T.stab;
 $('stabm').value = T.stabMode; $('stabm').addEventListener('change', e => { T.stabMode = e.target.value; saveSet(); });
@@ -326,10 +338,11 @@ $('slay').onclick = () => selectLayer(act); $('mark').onclick = markSelection; $
 $('sall').onclick = selectAll; $('snone').onclick = deselect; $('sinv').onclick = invertSel;
 
 const pt = (e, r = cv.getBoundingClientRect()) => toDoc(e.clientX - r.left, e.clientY - r.top);
+const mixP = (a, b, t) => a.length > 2 && b.length > 2 ? [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t] : [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
 function chaikin(p, closed, it = 2) {
   for (let k = 0; k < it; k++) {
     const n = p.length; if (n < 3) return p; const o = []; if (!closed) o.push(p[0]);
-    for (let i = 0; i < (closed ? n : n - 1); i++) { const a = p[i], b = p[(i + 1) % n]; o.push([a[0] * .75 + b[0] * .25, a[1] * .75 + b[1] * .25], [a[0] * .25 + b[0] * .75, a[1] * .25 + b[1] * .75]); }
+    for (let i = 0; i < (closed ? n : n - 1); i++) { const a = p[i], b = p[(i + 1) % n]; o.push(mixP(a, b, .25), mixP(a, b, .75)); }
     if (!closed) o.push(p[n - 1]); p = o;
   }
   return p;
@@ -344,15 +357,27 @@ function oneEuro(minCut, beta) {
 }
 // 0-10 as before; 11-30 is the heavy range (he asked for a line that feels weighted when pulled): longer band, much slower spring
 const bandLen = () => T.stab <= 10 ? T.stab * 7 : 70 + (T.stab - 10) * 12, bandTau = () => T.stab <= 10 ? T.stab * 14 : 140 + (T.stab - 10) * 35; // screen px, ms
+// ---------- pen pressure (brush, eraser, remove leftovers) ----------
+// Each stroke point carries the pen pressure when the pen gives one. A reading of 0 while the pen is down, or no new
+// reading at all (the line still catching up while the pen rests), keeps the last pressure instead; the value is
+// smoothed (about 20 ms) so a sudden drop or jump cannot leave a full-size (or vanishing) dab. Mouse and finger = 1.
+function prOf(ev, last) {
+  if (!ev || ev.pointerType !== 'pen') return 1;
+  const p = ev.pressure; return p > 0 && p <= 1 ? p : (last != null ? last : 0.5);
+}
+function prTick(now) { if (!I || I.prT == null) return; const dt = Math.max(0, now - (I.prt || now)); I.prt = now; I.prS += (I.prT - I.prS) * (1 - Math.exp(-dt / 20)); }
+const ptP = (x, y) => I && I.usePr ? [x, y, Math.round(I.prS * 1000) / 1000] : [x, y];
 function stabStart(e, r) {
   const q = { x: e.clientX - r.left, y: e.clientY - r.top }, mc = Math.max(0.8, 8 - T.stab * 0.7);
   Object.assign(I, { fx: oneEuro(mc, 0.004), fy: oneEuro(mc, 0.004), raw: { ...q }, P: { ...q }, B: { ...q }, last: { ...q }, t: e.timeStamp || performance.now(), tr: [{ ...q, s: 0 }], ts: 0, v: { x: 0, y: 0 } }); I.te = I.t;
+  I.usePr = T.pressure && e.pointerType === 'pen' && ['brush', 'eraser', 'lefto'].includes(I.tool); I.prT = I.prS = prOf(e, null); I.prt = I.t;
+  if (I.usePr && I.pts && I.pts.length === 1) I.pts[0] = [I.pts[0][0], I.pts[0][1], I.prS];
   I.fx(q.x, I.t); I.fy(q.y, I.t);
-  const tick = () => { if (!I || I.kind !== 'stroke' || !I.B) return; const now = performance.now(); if (now - I.te > 16) { I.P = { x: I.fx(I.raw.x, now), y: I.fy(I.raw.y, now) }; } stabStep(now); requestDraw('tool'); requestAnimationFrame(tick); }; // the pen held still keeps feeding its position, so the line arrives there
+  const tick = () => { if (!I || I.kind !== 'stroke' || !I.B) return; const now = performance.now(); if (I.usePr) prTick(now); if (now - I.te > 16) { I.P = { x: I.fx(I.raw.x, now), y: I.fy(I.raw.y, now) }; } stabStep(now); requestDraw('tool'); requestAnimationFrame(tick); }; // the pen held still keeps feeding its position, so the line arrives there
   if (T.stab > 0) requestAnimationFrame(tick);
 }
 function stabInput(ev, r) {
-  const ts = ev.timeStamp || performance.now(); I.te = ts; I.raw = { x: ev.clientX - r.left, y: ev.clientY - r.top };
+  const ts = ev.timeStamp || performance.now(); I.te = ts; if (I.usePr) { I.prT = prOf(ev, I.prT); prTick(ts); } I.raw = { x: ev.clientX - r.left, y: ev.clientY - r.top };
   I.P = T.stab > 0 ? { x: I.fx(I.raw.x, ts), y: I.fy(I.raw.y, ts) } : { ...I.raw }; // shaking filtered first (1€), then the band
   stabStep(ts);
 }
@@ -375,9 +400,9 @@ function trailStep(now, finish) {
   const d = Math.hypot(P.x - l.x, P.y - l.y); if (d >= 0.5) tr.push({ x: P.x, y: P.y, s: l.s + d });
   const end = tr[tr.length - 1].s; let s0 = I.ts || 0, s1;
   if (finish) s1 = end; else { const dt = Math.max(0, now - I.t); I.t = Math.max(I.t, now); s1 = end - Math.max(0, (end - s0) * Math.exp(-dt / Math.max(1, trailTau())) - dt * 0.12); } // plus a slow steady pull (120 px/s) so it really arrives
-  for (let s = s0 + 2; s < s1; s += 2) { const q = toDoc(...Object.values(trailPoint(s))); I.pts.push([q.x, q.y]); } // follow every bend between frames
+  for (let s = s0 + 2; s < s1; s += 2) { const q = toDoc(...Object.values(trailPoint(s))); I.pts.push(ptP(q.x, q.y)); } // follow every bend between frames
   I.ts = s1; const B = trailPoint(s1); I.B.x = B.x; I.B.y = B.y; I.lazy = toDoc(B.x, B.y); I.cur = toDoc(I.raw.x, I.raw.y);
-  if (Math.hypot(B.x - I.last.x, B.y - I.last.y) >= 1.5 || finish) { I.pts.push([I.lazy.x, I.lazy.y]); I.last = { ...B }; }
+  if (Math.hypot(B.x - I.last.x, B.y - I.last.y) >= 1.5 || finish) { I.pts.push(ptP(I.lazy.x, I.lazy.y)); I.last = { ...B }; }
 }
 // Weighted rubber band (default; he described Clip Studio's feel: pulled fast, the line is held back first, then
 // chases along a steady path, ignoring the pen's shaking, and when the pen stops it comes in until it touches it).
@@ -390,8 +415,10 @@ function springStep(now) {
   if (!I.v) I.v = { x: 0, y: 0 }; const v = I.v;
   while (dt > 0) { const h = Math.min(dt, 2) / 1000; dt -= Math.min(dt, 2); // 2 ms steps (semi-implicit Euler, stable here)
     v.x += (om * om * (P.x - B.x) - 2 * om * v.x) * h; v.y += (om * om * (P.y - B.y) - 2 * om * v.y) * h; B.x += v.x * h; B.y += v.y * h; }
+  // pen held still: once the weight is within 0.3 px and nearly at rest it snaps onto the pen, so the line really touches it
+  if (Math.hypot(P.x - B.x, P.y - B.y) < 0.3 && Math.hypot(v.x, v.y) < 2 && Math.hypot(I.raw.x - P.x, I.raw.y - P.y) < 0.3) { B.x = P.x; B.y = P.y; v.x = v.y = 0; }
   I.lazy = toDoc(B.x, B.y); I.cur = toDoc(I.raw.x, I.raw.y);
-  if (Math.hypot(B.x - I.last.x, B.y - I.last.y) >= 1.5) { I.pts.push([I.lazy.x, I.lazy.y]); I.last = { ...B }; }
+  if (Math.hypot(B.x - I.last.x, B.y - I.last.y) >= 1.5 || (!v.x && !v.y && (B.x !== I.last.x || B.y !== I.last.y))) { I.pts.push(ptP(I.lazy.x, I.lazy.y)); I.last = { ...B }; }
 }
 function stabStep(now) {
   const B = I.B, P = I.P;
@@ -404,16 +431,16 @@ function stabStep(now) {
     const R = I.raw, dx = R.x - B.x, dy = R.y - B.y, d = Math.hypot(dx, dy); if (d > L) { const f = (d - L) / d; B.x += dx * f; B.y += dy * f; } // the band never stretches past its length from the pen itself
   }
   I.lazy = toDoc(B.x, B.y); I.cur = toDoc(I.raw.x, I.raw.y);
-  if (Math.hypot(B.x - I.last.x, B.y - I.last.y) >= 1.5) { I.pts.push([I.lazy.x, I.lazy.y]); I.last = { ...B }; }
+  if (Math.hypot(B.x - I.last.x, B.y - I.last.y) >= 1.5) { I.pts.push(ptP(I.lazy.x, I.lazy.y)); I.last = { ...B }; }
 }
 function stabFinish() { // let the band catch up with where the pen was lifted, so the line ends there
   if (T.stab <= 0 || !I.B) return; I.P = { ...I.raw };
-  if (T.stabMode === 'trail') { trailStep(performance.now(), true); const e = toDoc(I.raw.x, I.raw.y); I.pts.push([e.x, e.y]); return; }
+  if (T.stabMode === 'trail') { trailStep(performance.now(), true); const e = toDoc(I.raw.x, I.raw.y); I.pts.push(ptP(e.x, e.y)); return; }
   if (T.stabMode === 'spring') { // keep the weight moving after the lift until it rests on the lift point: the line ends there along its own curve
     for (let i = 0; i < 2000 && (Math.hypot(I.P.x - I.B.x, I.P.y - I.B.y) > 0.5 || Math.hypot(I.v ? I.v.x : 0, I.v ? I.v.y : 0) > 5); i++) springStep(I.t + 8);
-    const e = toDoc(I.raw.x, I.raw.y); I.pts.push([e.x, e.y]); return; }
+    const e = toDoc(I.raw.x, I.raw.y); I.pts.push(ptP(e.x, e.y)); return; }
   for (let i = 0; i < 1000 && Math.hypot(I.P.x - I.B.x, I.P.y - I.B.y) > 0.75; i++) stabStep(I.t + 16);
-  const e = toDoc(I.raw.x, I.raw.y); I.pts.push([e.x, e.y]);
+  const e = toDoc(I.raw.x, I.raw.y); I.pts.push(ptP(e.x, e.y));
 }
 function pickLayerAt(p) { // Ctrl+Shift+click: make the top visible layer that has a pixel here the active layer
   if (!D) return; let hit = null;
@@ -467,8 +494,8 @@ cv.addEventListener('pointerdown', e => {
   if (e.button !== 0) return;
   const mode = e.shiftKey ? 'add' : e.altKey ? 'sub' : T.mode;
   const t = T.tool;
-  if (t === 'brush' || t === 'eraser') { if (!activeLayer(true)) return; }
-  if (t === 'lasso' || t === 'selpen' || t === 'brush' || t === 'eraser') { I = { kind: 'stroke', pid: e.pointerId, ptype: e.pointerType, tool: t, mode, pts: [[p.x, p.y]], lazy: { x: p.x, y: p.y }, cur: p }; stabStart(e, cv.getBoundingClientRect()); }
+  if (t === 'brush' || t === 'eraser' || t === 'lefto') { if (!activeLayer(true)) return; }
+  if (t === 'lasso' || t === 'selpen' || t === 'brush' || t === 'eraser' || t === 'lefto') { I = { kind: 'stroke', pid: e.pointerId, ptype: e.pointerType, tool: t, mode, pts: [[p.x, p.y]], lazy: { x: p.x, y: p.y }, cur: p }; stabStart(e, cv.getBoundingClientRect()); }
   else if (t === 'rect') I = { kind: 'rect', pid: e.pointerId, mode, a: p, b: p };
   else if (t === 'poly') polyClick(p, mode, e);
   requestDraw('tool');
@@ -503,6 +530,7 @@ function finishStroke(it) {
     if (pts.length < 3 || len * view.s < 8) { if (it.mode === 'new') deselect(); return; }
     addSel({ t: 'poly', pts }, it.mode);
   } else if (it.tool === 'selpen') addSel({ t: 'line', pts, r: T.size.selpen / 2 }, it.mode);
+  else if (it.tool === 'lefto') leftoverErase(pts, T.size.lefto);
   else paintStroke(pts, T.size[it.tool], it.tool === 'eraser');
 }
 function polyClick(p, mode, e) {
@@ -528,7 +556,7 @@ function drawTool(s, dpr) {
     else {
       ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]); for (const q of pts) ctx.lineTo(q[0], q[1]); if (pts.length === 1) ctx.lineTo(pts[0][0] + .01, pts[0][1]);
       ctx.lineCap = ctx.lineJoin = 'round'; ctx.lineWidth = T.size[I.tool];
-      ctx.strokeStyle = I.tool === 'brush' ? hex(T.color) : I.tool === 'eraser' ? 'rgba(255,255,255,.85)' : 'rgba(124,182,230,.55)';
+      ctx.strokeStyle = I.tool === 'brush' ? hex(T.color) : I.tool === 'eraser' || I.tool === 'lefto' ? 'rgba(255,255,255,.85)' : 'rgba(124,182,230,.55)';
       if (I.tool === 'selpen' && I.mode === 'sub') ctx.strokeStyle = 'rgba(217,119,159,.5)';
       ctx.stroke();
     }
@@ -562,9 +590,59 @@ function paintStroke(pts, size, erase) {
     grab(pix, L, b);
     const g = g2(L.c); g.save(); g.translate(-L.x, -L.y); g.lineCap = g.lineJoin = 'round'; g.lineWidth = size;
     g.globalCompositeOperation = erase ? 'destination-out' : 'source-over'; g.strokeStyle = g.fillStyle = erase ? '#000' : hex(markLayer(L) ? markColour(L) : T.color);
-    g.beginPath(); g.moveTo(pts[0][0], pts[0][1]); for (const q of pts) g.lineTo(q[0], q[1]); if (pts.length === 1) g.lineTo(pts[0][0] + .01, pts[0][1]);
-    g.stroke(); g.restore(); touchC(L.c);
+    if (pts[0].length > 2) { // pen pressure: round dabs along the stroke, each sized by the (smoothed) pressure at that point
+      for (let i = 0; i < pts.length; i++) { const p1 = pts[i], p0 = pts[Math.max(0, i - 1)], r1 = size / 2 * Math.max(0.05, p1[2]), stp = Math.max(0.5, r1 * 0.2), n = i ? Math.max(1, Math.ceil(Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) / stp)) : 1;
+        for (let j = i ? 1 : 0; j <= n; j++) { const t = i ? j / n : 0, r = size / 2 * Math.max(0.05, p0[2] + (p1[2] - p0[2]) * t); g.beginPath(); g.arc(p0[0] + (p1[0] - p0[0]) * t, p0[1] + (p1[1] - p0[1]) * t, r, 0, Math.PI * 2); g.fill(); } }
+    } else { g.beginPath(); g.moveTo(pts[0][0], pts[0][1]); for (const q of pts) g.lineTo(q[0], q[1]); if (pts.length === 1) g.lineTo(pts[0][0] + .01, pts[0][1]); g.stroke(); }
+    g.restore(); touchC(L.c);
   });
+}
+
+// ---------- remove leftovers (a background eraser) ----------
+// Each brush dab samples a colour (once at the start of the stroke, or under every dab) and erases only pixels of the
+// active layer close to it: within the tolerance (RGB distance, 100% = any colour), fading out by the hardness near
+// the tolerance and near the brush edge. Contiguous: only matching pixels connected to the dab centre (a flood from
+// there). Protect: pixels close to the protected colour are never touched. One stroke = one undo step.
+function leftoverErase(pts, size) {
+  const L = activeLayer(true); if (!L || !L.c || !pts.length) return;
+  const R0 = size / 2; let b = null; for (const q of pts) { const R = R0 * (q[2] != null ? Math.max(0.05, q[2]) : 1); b = union(b, { x: q[0] - R - 2, y: q[1] - R - 2, w: 2 * R + 4, h: 2 * R + 4 }); }
+  b = inter(roundR(b), rectOf(L)); if (!b) return;
+  const o = T.lo, tol = o.tol / 100 * 441.7, hard = Math.min(0.999, o.hard / 100), pc = o.pcol, ptol = Math.max(18, tol * 0.6);
+  let erased = 0;
+  edit('Remove leftovers', pix => {
+    grab(pix, L, b);
+    const g = g2(L.c), lx = b.x - L.x, ly = b.y - L.y, id = g.getImageData(lx, ly, b.w, b.h), d = id.data, w = b.w, h = b.h;
+    const dist = (k, c) => { const dr = d[k * 4] - c[0], dg = d[k * 4 + 1] - c[1], db = d[k * 4 + 2] - c[2]; return Math.sqrt(dr * dr + dg * dg + db * db); };
+    const at = (x, y) => { x = Math.round(x - b.x); y = Math.round(y - b.y); return x >= 0 && y >= 0 && x < w && y < h ? y * w + x : -1; };
+    let samp = null; { const k0 = at(pts[0][0], pts[0][1]); if (k0 >= 0 && d[k0 * 4 + 3]) samp = [d[k0 * 4], d[k0 * 4 + 1], d[k0 * 4 + 2]]; }
+    const seen = new Int32Array(w * h).fill(-1), gone = new Uint8Array(w * h); let dabId = 0;
+    const dab = (cx, cy, R) => {
+      const kc = at(cx, cy); if (kc < 0) return;
+      let s = samp; if (o.samp === 'cont' || !s) { if (!d[kc * 4 + 3]) return; s = [d[kc * 4], d[kc * 4 + 1], d[kc * 4 + 2]]; if (!samp) samp = s; }
+      const x0 = Math.max(0, Math.floor(cx - b.x - R)), x1 = Math.min(w - 1, Math.ceil(cx - b.x + R)), y0 = Math.max(0, Math.floor(cy - b.y - R)), y1 = Math.min(h - 1, Math.ceil(cy - b.y + R));
+      const ccx = cx - b.x, ccy = cy - b.y, id2 = ++dabId;
+      const amount = k => { if (!d[k * 4 + 3]) return 0; if (o.prot && dist(k, pc) <= ptol) return 0; const dc = dist(k, s); if (dc > tol) return 0;
+        const x = k % w, y = (k / w) | 0, rr = Math.hypot(x - ccx, y - ccy); if (rr > R) return 0;
+        const cw = dc <= tol * hard ? 1 : (tol - dc) / (tol * (1 - hard) || 1), rw = rr <= R * hard ? 1 : (R - rr) / (R * (1 - hard) || 1); return Math.max(0, Math.min(1, cw * rw)); };
+      const apply = k => { const a = amount(k); if (a > 0) { const na = Math.round(d[k * 4 + 3] * (1 - a)); if (na !== d[k * 4 + 3]) { d[k * 4 + 3] = na; erased++; gone[k] = 1; } } };
+      if (o.cont) { // flood from the centre through matching pixels inside the brush circle (and through what this stroke already erased)
+        const pass = k => amount(k) > 0 || gone[k];
+        if (!pass(kc)) return; // the centre is on another colour: nothing to flood
+        const st = [kc]; seen[kc] = id2;
+        while (st.length) { const k = st.pop(); if (!pass(k)) continue; const x = k % w, y = (k / w) | 0; if (Math.hypot(x - ccx, y - ccy) > R) continue; apply(k);
+          for (const p of [x > x0 ? k - 1 : -1, x < x1 ? k + 1 : -1, y > y0 ? k - w : -1, y < y1 ? k + w : -1]) if (p >= 0 && seen[p] !== id2) { seen[p] = id2; st.push(p); } }
+      } else for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) apply(y * w + x);
+    };
+    // dabs every quarter of the brush radius along the stroke (the brush size follows pen pressure when there is one)
+    for (let i = 0; i < pts.length; i++) {
+      const p1 = pts[i], p0 = pts[Math.max(0, i - 1)], len = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]);
+      const R1 = R0 * (p1[2] != null ? Math.max(0.05, p1[2]) : 1), stp = Math.max(1, R1 * 0.25), n = i ? Math.max(1, Math.ceil(len / stp)) : 1;
+      for (let j = i ? 1 : 0; j <= n; j++) { const t = i ? j / n : 0, pr0 = p0[2] != null ? p0[2] : 1, pr1 = p1[2] != null ? p1[2] : 1; dab(p0[0] + (p1[0] - p0[0]) * t, p0[1] + (p1[1] - p0[1]) * t, R0 * Math.max(0.05, pr0 + (pr1 - pr0) * t)); }
+    }
+    if (!erased) return false; // nothing matched: no undo step
+    g.putImageData(id, lx, ly); touchC(L.c);
+  });
+  if (!erased) status('Nothing erased: no pixels close to the sampled colour under the brush (raise the tolerance, or start the stroke on the colour to remove).');
 }
 
 // ---------- cut ----------
@@ -737,16 +815,18 @@ async function autoMarks() {
       // sizes scale with the canvas (tuned on his 3800 x 5000 models)
       const big = Math.max(W, H), lineW = Math.max(2, Math.round(big * 0.0016)), reach = Math.max(4, Math.round(big * (T.amReach ?? 0.6) / 100));
       const shrink = Math.max(0, T.amShrink ?? 3), edgePx = Math.max(0, T.amEdgePx ?? 1);
-      // 2. each part's shape, front to back; a pixel of art belongs to the frontmost part whose shape covers it
-      const lab = new Int16Array(N).fill(-1), shapes = [];
+      // 2. each part's shape (in the workers, 2 at a time), then front to back: a pixel of art belongs to the frontmost
+      // part whose shape covers it. Shapes are kept as tile masks (light on memory) until the parts are built.
+      const gap = Math.max(0, Math.min(64, T.amGap || 0)), offset = Math.max(-64, Math.min(64, T.amOffset || 0)), pad = reach + 4 + gap + Math.max(0, offset);
+      const lab = new Int16Array(N).fill(-1), shapes = [], rects = parts.map(L => inter(roundR({ x: L.x - pad, y: L.y - pad, w: L.c.width + 2 * pad, h: L.c.height + 2 * pad }), docR));
+      const shapeJobs = parts.map((L, i) => rects[i] ? Work.run('snap', () => { const r = rects[i], m = maskCrop([L], r), a = exact ? null : cropArt(r), sm = !exact && shadows.length ? maskCrop(shadows, r) : null;
+        return { a: { exact, art: a, m, shade: sm, w: r.w, h: r.h, o: { reach, shrink, edge: edgePx, lineW, gap, offset } }, tr: [m.buffer, a && a.buffer, sm && sm.buffer] }; }) : null);
       for (let i = 0; i < nM; i++) {
-        $('busyt').textContent = `${gname}${exact ? 'Reading' : 'Snapping'} "${parts[i].name}" to the lines (${i + 1}/${nM})…`; bar(P0 + (P1 - P0) * (0.05 + 0.4 * i / nM)); await tick();
-        const r = inter(roundR({ x: parts[i].x - reach - 4, y: parts[i].y - reach - 4, w: parts[i].c.width + 2 * reach + 8, h: parts[i].c.height + 2 * reach + 8 }), docR);
-        if (!r) { shapes[i] = null; continue; }
-        const m = maskCrop([parts[i]], r); let Sh = exact ? AutoMarks.shrinkMark(m, r.w, r.h, shrink) : m;
-        if (!exact) { const a = cropArt(r), sm = shadows.length ? maskCrop(shadows, r) : null; Sh = AutoMarks.snapShape(a, m, AutoMarks.barriers(a, r.w, r.h, lineW, sm), r.w, r.h, { reach, shrink, edge: edgePx, lineW }); }
-        shapes[i] = { r, S: Sh };
+        $('busyt').textContent = `${gname}${exact ? 'Reading' : 'Snapping'} "${parts[i].name}" to the lines (${i + 1}/${nM})…`; bar(P0 + (P1 - P0) * (0.05 + 0.4 * i / nM));
+        if (!shapeJobs[i]) { shapes[i] = null; continue; }
+        const r = rects[i], Sh = (await shapeJobs[i]).S;
         for (let y = 0; y < r.h; y++) for (let x = 0; x < r.w; x++) { if (!Sh[y * r.w + x]) continue; const g = (r.y + y) * W + r.x + x; if (lab[g] < 0 && art[g * 4 + 3] > 20) lab[g] = i; }
+        shapes[i] = { r, T: new AutoMarks.TileMask(W, H).put(r, Sh) };
       }
       // 3. art left between shapes (where a mark was shrunk on both sides) goes to the nearest part; far away it is "unmarked"
       { const REST = nM; let q = [];
@@ -761,14 +841,15 @@ async function autoMarks() {
       // Cast shadows. Each separate blob of the shadow marks lies on ONE part: the one furthest back among the parts
       // that fill a good share of the blob and are clearly darker inside it than around it (the skin a strand casts
       // its shadow on). The strand itself, also under the loosely painted blob, keeps its own shading.
-      const shadowFor = new Map(); // part index -> full-size Uint8 mask of the blobs that lie on it
+      const shadowFor = new Map(); // part index -> tile mask of the blobs that lie on it
       if (shadows.length) {
-        const SM = new Uint8Array(N); { const r0 = docR, m0 = maskCrop(shadows, r0); for (let k = 0; k < N; k++) SM[k] = m0[k]; }
+        const SMt = new AutoMarks.TileMask(W, H); for (const L of shadows) { const r0 = inter(rectOf(L), docR); if (r0) SMt.put(r0, maskCrop([L], r0), 'or'); }
+        const SM = { length: N }; const smAt = g => SMt.get(g % W, (g / W) | 0);
         const Lst = k => { const r = art[k * 4] / 255, g = art[k * 4 + 1] / 255, b = art[k * 4 + 2] / 255; return 116 * Math.cbrt(0.2126 * r * r + 0.7152 * g * g + 0.0722 * b * b) - 16; };
         const seen = new Uint8Array(N), st = [];
-        for (let s0 = 0; s0 < N; s0++) { if (!SM[s0] || seen[s0]) continue; const px = []; let x0 = W, y0 = H, x1 = 0, y1 = 0; seen[s0] = 1; st.push(s0);
+        for (let s0 = 0; s0 < N; s0++) { if (seen[s0] || !smAt(s0)) continue; const px = []; let x0 = W, y0 = H, x1 = 0, y1 = 0; seen[s0] = 1; st.push(s0);
           while (st.length) { const g = st.pop(); px.push(g); const x = g % W, y = (g / W) | 0; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
-            for (const p of [g - W, g + W, x > 0 ? g - 1 : -1, x < W - 1 ? g + 1 : -1]) if (p >= 0 && p < N && SM[p] && !seen[p]) { seen[p] = 1; st.push(p); } }
+            for (const p of [g - W, g + W, x > 0 ? g - 1 : -1, x < W - 1 ? g + 1 : -1]) if (p >= 0 && p < N && !seen[p] && smAt(p)) { seen[p] = 1; st.push(p); } }
           const r = inter({ x: x0 - 32, y: y0 - 32, w: x1 - x0 + 65, h: y1 - y0 + 65 }, docR), bw = r.w, bh = r.h, inB = new Uint8Array(bw * bh);
           for (const g of px) inB[((g / W | 0) - r.y) * bw + (g % W) - r.x] = 1;
           const notB = Uint8Array.from(inB, v => v ? 0 : 1), dB = Core.distIn(notB, bw, bh), ring = new Map(), mine = new Map();
@@ -778,19 +859,22 @@ async function autoMarks() {
           for (const [l, ps] of mine) { const rg = ring.get(l); if (!rg || rg.length < 20 || ps.length < px.length * 0.15) continue; rg.sort((a, b) => a - b); const ref = rg[rg.length >> 1];
             let dk = 0; for (const g of ps) if (Lst(g) < ref - 4) dk++; if (dk >= ps.length * 0.3 && l > target) target = l; }
           if (target < 0) continue;
-          let M2 = shadowFor.get(target); if (!M2) shadowFor.set(target, M2 = new Uint8Array(N)); for (const g of px) M2[g] = 1; } }
-      const shadowCrop = (i, r) => { const M2 = shadowFor.get(i); if (!M2) return null; const o = new Uint8Array(r.w * r.h); let any = false; for (let y = 0; y < r.h; y++) for (let x = 0; x < r.w; x++) { const v = M2[(r.y + y) * W + r.x + x]; o[y * r.w + x] = v; if (v) any = true; } return any ? o : null; };
+          let M2 = shadowFor.get(target); if (!M2) shadowFor.set(target, M2 = new AutoMarks.TileMask(W, H)); const bm = new Uint8Array(r.w * r.h); for (const g of px) bm[((g / W | 0) - r.y) * r.w + (g % W) - r.x] = 1; M2.put(r, bm, 'or'); } }
+      const shadowCrop = (i, r) => { const M2 = shadowFor.get(i); if (!M2 || !M2.any(r)) return null; const o = M2.crop(r); return o.some(v => v) ? o : null; };
       // 4. each part: its own pixels, and its shape where parts in front cover it, patched
       const out = [], bad = [], empty = [], mode = T.fill === 'main' ? null : T.fill; let nShadow = 0;
+      const tight = Math.max(6, Math.round(big * 0.005)), owns = new Int32Array(nM + 1); for (let g = 0; g < N; g++) if (lab[g] >= 0 && lab[g] < nM) owns[lab[g]]++;
+      const buildJobs = shapes.map((sh0, i) => sh0 && owns[i] ? Work.run('build', () => { const r = sh0.r, labC = new Int16Array(r.w * r.h);
+        for (let y = 0; y < r.h; y++) labC.set(lab.subarray((r.y + y) * W + r.x, (r.y + y) * W + r.x + r.w), y * r.w);
+        const artC = cropArt(r), mark = sh0.T.crop(r), shd = shadowCrop(i, r);
+        return { a: { art: artC, lab: labC, mark, w: r.w, h: r.h, i, o: { mode, shadow: shd, rest: REST, tight } }, tr: [artC.buffer, labC.buffer, mark.buffer, shd && shd.buffer] }; }) : null);
       for (let i = 0; i < nM; i++) {
         $('busyt').textContent = `${gname}Cutting and patching "${parts[i].name}" (${i + 1}/${nM})…`; bar(P0 + (P1 - P0) * (0.45 + 0.5 * i / nM)); await tick();
         const sh0 = shapes[i]; if (!sh0) { empty.push(parts[i].name); continue; }
-        const r = sh0.r, labC = new Int16Array(r.w * r.h); let own = 0;
-        for (let y = 0; y < r.h; y++) for (let x = 0; x < r.w; x++) { const l = lab[(r.y + y) * W + r.x + x]; labC[y * r.w + x] = l; if (l === i) own++; }
-        // pixels of this part outside its crop cannot exist: a part only claims inside its own shape
-        if (!own) { empty.push(parts[i].name); }
-        const artC = cropArt(r), shd = shadowCrop(i, r);
-        const res = AutoMarks.buildPart(artC, labC, sh0.S, r.w, r.h, i, { mode, shadow: shd, rest: REST, tight: Math.max(6, Math.round(big * 0.005)) });
+        const r = sh0.r, own = owns[i];
+        if (!own) { empty.push(parts[i].name); continue; } // no visible art for this part
+        const res = await buildJobs[i]; shapes[i] = null; // the tile mask is no longer needed
+        const labC = { length: r.w * r.h };
         if (!res.ok) { const [cr, cg, cb] = T.color; for (let k = 0; k < labC.length; k++) if (res.fill[k]) { res.rgba[k * 4] = cr; res.rgba[k * 4 + 1] = cg; res.rgba[k * 4 + 2] = cb; res.rgba[k * 4 + 3] = 255; } bad.push(parts[i].name); }
         const c = cpu(r.w, r.h), g = g2(c); g.putImageData(new ImageData(res.rgba, r.w, r.h), 0, 0);
         const bb = alphaBox(c); if (!bb) { if (own) empty.push(parts[i].name); continue; }
@@ -831,7 +915,7 @@ async function autoMarks() {
     });
     hideBusy();
     const nShadow = results.reduce((a, r) => a + r.nShadow, 0), bad = results.flatMap(r => r.bad), empty = results.flatMap(r => r.empty);
-    status(`Made ${outAll.length - nShadow} part layers (${exact ? (T.amShrink ? `exactly as marked, ${T.amShrink} px smaller` : 'exactly as marked') : 'edges snapped to the lines'})` + (groups.length ? `, in ${results.length} folders: ${results.map(r => r.name).join(', ')} (each cut from its own layer)` : '') + (restAll.length ? ' plus "Unmarked" (art no mark covered)' : '') + (nShadow ? `, and ${nShadow} hidden shadow layer(s) with the shadows that were patched away` : '') + '.'
+    status(`Made ${outAll.length - nShadow} part layers (${exact ? (T.amShrink ? `exactly as marked, ${T.amShrink} px smaller` : 'exactly as marked') : 'edges snapped to the lines' + (T.amGap ? `, gaps up to ${T.amGap} px closed` : '')}${T.amOffset ? `, offset ${T.amOffset > 0 ? '+' : ''}${T.amOffset} px` : ''})` + (groups.length ? `, in ${results.length} folders: ${results.map(r => r.name).join(', ')} (each cut from its own layer)` : '') + (restAll.length ? ' plus "Unmarked" (art no mark covered)' : '') + (nShadow ? `, and ${nShadow} hidden shadow layer(s) with the shadows that were patched away` : '') + '.'
       + (paper ? ` "${paper.name}" was left out of the art (a flat background).` : '') + ' The originals and marks are in the hidden folder "Before auto cut"; one Ctrl+Z undoes everything.'
       + (bad.length ? ` Could not patch (nothing to take colour from, left in the marker colour): ${bad.join(', ')}.` : '')
       + (empty.length ? ` No visible art under: ${empty.join(', ')}.` : ''));
@@ -1014,14 +1098,22 @@ async function patch() {
   const tx = begin(), ls = layers().filter(l => l.c), bad = []; let found = 0;
   try {
     for (const l of layers()) l.state = null;
-    const [R, G, B] = T.color, t2 = T.tol * T.tol * 3;
+    const [R, G, B] = T.color, t2 = T.tol * T.tol * 3, o = { clean: 2, mode: T.fill === 'main' ? null : T.fill, dots: T.dots };
+    // find the marked pixels of each layer, then fill them in the workers (2 layers at a time when possible)
+    const jobs = ls.map(L => {
+      const w = L.c.width, h = L.c.height, n = w * h, id = g2(L.c).getImageData(0, 0, w, h), d = id.data; let m = 0;
+      for (let k = 0, j = 0; k < n; k++, j += 4) { const a = d[j + 3]; if (!a) continue; const dr = d[j] - R, dg = d[j + 1] - G, db = d[j + 2] - B; if (dr * dr + dg * dg + db * db <= t2) m++; }
+      if (m < 16) return null; // ignore a few stray pixels that happen to match
+      return { L, id, run: Work.run('fill', () => { const fill = new Uint8Array(n), src = new Uint8Array(n), cp = new Uint8ClampedArray(d);
+        for (let k = 0, j = 0; k < n; k++, j += 4) { const a = d[j + 3]; if (!a) continue; const dr = d[j] - R, dg = d[j + 1] - G, db = d[j + 2] - B; if (dr * dr + dg * dg + db * db <= t2) fill[k] = 1; else if (a > 127) src[k] = 1; }
+        return { a: { rgba: cp, src, fill, w, h, o }, tr: [cp.buffer, src.buffer, fill.buffer] }; }) };
+    });
     for (let i = 0; i < ls.length; i++) {
-      const L = ls[i], w = L.c.width, h = L.c.height, n = w * h, id = g2(L.c).getImageData(0, 0, w, h), d = id.data, fill = new Uint8Array(n), src = new Uint8Array(n); let m = 0;
-      for (let k = 0, j = 0; k < n; k++, j += 4) { const a = d[j + 3]; if (!a) continue; const dr = d[j] - R, dg = d[j + 1] - G, db = d[j + 2] - B; if (dr * dr + dg * dg + db * db <= t2) { fill[k] = 1; m++; } else if (a > 127) src[k] = 1; }
-      if (m >= 16) { // ignore a few stray pixels that happen to match
-        found++; $('busyt').textContent = 'Patching "' + L.name + '"…'; await tick();
-        const r = C.autofill(d, src, fill, w, h, { clean: 2, mode: T.fill === 'main' ? null : T.fill, dots: T.dots });
-        if (r.ok) { tx.pix.push({ c: L.c, x: 0, y: 0, before: id }); g2(L.c).putImageData(new ImageData(new Uint8ClampedArray(r.rgba.buffer, r.rgba.byteOffset, n * 4), w, h), 0, 0); touchC(L.c); L.state = 'ok'; }
+      const J = jobs[i];
+      if (J) { const L = J.L, w = L.c.width, h = L.c.height, n = w * h;
+        found++; $('busyt').textContent = 'Patching "' + L.name + '"…';
+        const r = await J.run;
+        if (r.ok) { tx.pix.push({ c: L.c, x: 0, y: 0, before: J.id }); g2(L.c).putImageData(new ImageData(new Uint8ClampedArray(r.rgba.buffer, r.rgba.byteOffset, n * 4), w, h), 0, 0); touchC(L.c); L.state = 'ok'; }
         else { L.state = 'bad'; bad.push(L.name); }
       }
       bar((i + 1) / ls.length); if (i % 4 === 3) await tick();
@@ -1052,6 +1144,36 @@ $('dsize').addEventListener('close', () => {
   edit('Canvas size', () => { walk(n => { if (!n.kids) { n.x += dx; n.y += dy; } }); D.w = nw; D.h = nh; D.sel = []; });
   fit(); status(`Canvas is now ${nw} × ${nh} px.`);
 });
+
+// ---------- heavy jobs in Web Workers ----------
+// Snapping a part to the lines, cutting + patching a part and filling a marked area run in background workers (made
+// from the page's own source, so offline works too), up to 2 at once; pixel buffers are transferred, not copied. If
+// workers are not available, the same code runs in the page. makeArgs() is called only when a worker is free, so big
+// crops are not all made at once (memory on iPad).
+const Work = (() => {
+  const want = Math.max(1, Math.min(2, (navigator.hardwareConcurrency || 2) - 1));
+  let ws = null, off = false; const queue = [];
+  const uniq = a => [...new Set((a || []).filter(Boolean))];
+  function make() {
+    if (ws || off) return ws;
+    try {
+      const src = $('wsrc') && $('wsrc').textContent; if (!src || src.indexOf('AutoMarks') < 0 || typeof Worker === 'undefined') throw new Error('no worker source');
+      const url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
+      ws = Array.from({ length: want }, () => { const w = new Worker(url); w.job = null;
+        w.onmessage = e => { const it = w.job; w.job = null; if (it) e.data.err ? it.rej(new Error(e.data.err)) : it.res(e.data.res); pump(); };
+        w.onerror = ev => { ev.preventDefault && ev.preventDefault(); const it = w.job; w.job = null; off = true; if (it) it.rej(new Error('worker failed: ' + (ev.message || ''))); };
+        return w; });
+    } catch (e) { console.warn('Web Workers not used:', e.message); off = true; ws = null; }
+    return ws;
+  }
+  function pump() { if (!ws) return; for (const w of ws) { if (w.job || !queue.length) continue; const it = queue.shift(); w.job = it;
+    try { const { a, tr } = it.makeArgs(); w.postMessage({ op: it.op, a }, uniq(tr)); } catch (e) { w.job = null; it.rej(e); } } }
+  function run(op, makeArgs) {
+    if (!make() || off) return new Promise((res, rej) => setTimeout(() => { try { res(AutoMarks.job(op, makeArgs().a).res); } catch (e) { rej(e); } }, 0));
+    return new Promise((res, rej) => { queue.push({ op, makeArgs, res, rej }); pump(); });
+  }
+  return { run, get usable() { return !!make() && !off; }, get count() { return ws ? ws.length : 0; } };
+})();
 
 // ---------- keep the work in this browser (he asked: stop suddenly, continue later, also offline) ----------
 // After every change (5 s after the last one) and when the page is hidden (switching app on the iPad), the document is
@@ -1193,7 +1315,7 @@ $('undo').onclick = undo; $('redo').onclick = redo; $('cut').onclick = cut;
 $('zin').onclick = () => { const [x, y] = centre(); zoomAt(view.s * 1.25, x, y); };
 $('zout').onclick = () => { const [x, y] = centre(); zoomAt(view.s / 1.25, x, y); };
 $('zfit').onclick = fit; $('zrot').onclick = resetRot; $('z100').onclick = () => { const [x, y] = centre(); zoomAt(1, x, y); };
-const KEYS = { h: 'hand', l: 'lasso', p: 'poly', m: 'rect', s: 'selpen', b: 'brush', e: 'eraser' };
+const KEYS = { h: 'hand', l: 'lasso', p: 'poly', m: 'rect', s: 'selpen', b: 'brush', e: 'eraser', r: 'lefto' };
 // Alt is a tool modifier here (subtract, zoom out). On Windows, pressing and releasing Alt alone makes the browser
 // jump to its own menu, so the next keys go there. Swallow the bare Alt key on this page.
 ['keydown', 'keyup'].forEach(type => window.addEventListener(type, e => { if (e.key === 'Alt' || e.key === 'AltGraph') e.preventDefault(); }, true));
@@ -1231,5 +1353,5 @@ $('theme').onclick = () => setTheme(document.documentElement.dataset.theme === '
 try { if (localStorage.getItem('pc-patch-open') === '0') $('patchbox').open = false; } catch (e) {}
 $('patchbox').addEventListener('toggle', () => { try { localStorage.setItem('pc-patch-open', $('patchbox').open ? '1' : '0'); } catch (e) {} });
 setTool('lasso'); ui();
-window.__PC = { get I() { return I; }, get D() { return D; }, get act() { return act; }, set act(n) { act = n; picked = new Set([n]); list(); ui(); }, picked: () => picked, T, H, open, cut, patch, mergeNodes, undo, redo, addSel, buildPSD, layers, setTool, get view() { return view; }, renderNodes, newFolder, moveNodes, where, setPicked: ns => { picked = new Set(ns); act = ns[0]; list(); ui(); } };
+window.__PC = { Work, leftoverErase, get I() { return I; }, get D() { return D; }, get act() { return act; }, set act(n) { act = n; picked = new Set([n]); list(); ui(); }, picked: () => picked, T, H, open, cut, patch, mergeNodes, undo, redo, addSel, buildPSD, layers, setTool, get view() { return view; }, renderNodes, newFolder, moveNodes, where, setPicked: ns => { picked = new Set(ns); act = ns[0]; list(); ui(); } };
 }

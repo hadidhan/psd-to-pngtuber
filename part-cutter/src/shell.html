@@ -89,6 +89,7 @@ input[type=text]:focus,input[type=number]:focus,select:focus{outline:2px solid v
 .wide{width:100%;justify-content:center;margin-top:8px;min-height:40px}
 .hint{color:var(--mut);font-size:12.5px;margin:8px 0 0}
 .hint.unit{margin:0 8px 0 6px}
+.lopts{display:inline-flex;align-items:center;gap:10px;flex-wrap:wrap}.lopts label{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}.lopts input[type=range]{width:80px}.lopts input[type=color]{width:28px;height:24px;padding:0;border:none;background:none}
 #resume{background:var(--pk);border:1px solid var(--lavd);border-radius:12px;padding:10px 12px;margin:0 0 14px}#resume .brow{display:flex;gap:6px;margin-top:8px}
 #saved{color:var(--mut);font-size:12px;margin-left:auto;margin-right:12px;white-space:nowrap}
 /* long help texts are folded into a small "?" (he asked): hover, tap or focus shows the text in a bubble */
@@ -160,12 +161,20 @@ dialog h3{margin:0 0 12px;font-size:16px}
     <span id="optt">Lasso</span>
     <div class="seg" id="mode"><button data-m="new" class="on ib" title="New: start a new selection" aria-label="New selection"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="1.5"/></svg></button><button data-m="add" class="ib" title="Add to the selection (or hold Shift)" aria-label="Add"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="11" height="11" rx="1.5"/><rect x="9.5" y="9.5" width="11" height="11" rx="1.5"/><path d="M15 6v4m-2-2h4" /></svg></button><button data-m="sub" class="ib" title="Subtract: take away from the selection (or hold Alt)" aria-label="Subtract"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="11" height="11" rx="1.5"/><path d="M9.5 20.5h9.5a1.5 1.5 0 0 0 1.5-1.5V9.5" stroke-dasharray="2.5 2"/><path d="M6 9h6"/></svg></button></div>
     <label id="o-size">Size <input id="size" type="range" min="1" max="400" value="40"><output id="sizev">40</output></label>
+    <span id="o-lo" class="lopts" hidden>
+      <label title="Colour tolerance: how different from the sampled colour a pixel may be and still be erased">Tol <input id="lotol" type="range" min="0" max="100" value="25"><output id="lotolv">25</output></label>
+      <label title="Hardness: 100 = erase fully up to the tolerance and the brush edge; lower = fade out near them">Hard <input id="lohard" type="range" min="0" max="100" value="70"><output id="lohardv">70</output></label>
+      <label class="chk" title="Contiguous: only erase the matching pixels connected to the brush centre (flood from where you touch)"><input id="locont" type="checkbox" checked> Contiguous</label>
+      <select id="losamp" title="Sample the colour once (where the stroke starts) or all along the stroke"><option value="once">Sample once</option><option value="cont">Sample always</option></select>
+      <label class="chk" title="Protect this colour: pixels close to it are never erased (your line or fill colour)"><input id="loprot" type="checkbox"> Protect</label><input id="lopcol" type="color" value="#1e1e28" title="Colour to protect">
+    </span>
     <button id="more" title="More options: stabilizer, select all, pencil only…" aria-expanded="false">⋯</button>
     <div id="morepop" hidden>
       <div id="o-stab" class="frow"><label for="stab" title="0 = off. Higher = heavier: the line is held back longer and catches up more slowly">Stabilizer</label><input id="stab" type="range" min="0" max="30" value="4" title="0 = off, higher = heavier"><output id="stabv">4</output></div>
       <div class="frow"><label for="stabm" title="Weighted rubber band: the line is held back when you pull fast, then chases smoothly and comes in to the pen when you stop; higher = heavier. Light band: the older, lighter band. Follow the path: the line runs behind the pen along the exact path.">Style</label><select id="stabm" class="full"><option value="spring">Weighted rubber band</option><option value="band">Light band (old)</option><option value="trail">Follow the path</option></select></div>
       <div id="o-sel" class="brow"><button id="slay" title="Select the pixels of the active layer (or Ctrl+click its thumbnail)">From layer</button><button id="sall" title="Ctrl+A">Select all</button><button id="snone" title="Ctrl+D">Deselect</button><button id="sinv" title="Ctrl+Shift+I">Invert</button></div>
-      <label class="chk" style="margin-top:12px"><input id="penonly" type="checkbox"> Draw with Apple Pencil only</label>
+      <label class="chk" style="margin-top:12px" title="Pen pressure changes the size of the brush, eraser and remove-leftovers brush (Apple Pencil, pen tablets)"><input id="pressure" type="checkbox" checked> Pen pressure changes brush size</label>
+      <label class="chk" style="margin-top:6px"><input id="penonly" type="checkbox"> Draw with Apple Pencil only</label>
       <p class="hint" style="margin:4px 0 0 24px">Fingers then only move, zoom and rotate the view, and a resting palm does not draw. Leave off for a mouse, or a tablet without a pen.</p>
       <p class="hint" id="thint"></p>
     </div>
@@ -185,6 +194,7 @@ dialog h3{margin:0 0 12px;font-size:16px}
     <button data-t="selpen" title="Selection pen: paint a selection (S)"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" stroke-dasharray="3 2.4"/><circle cx="12" cy="12" r="3" fill="currentColor"/></svg></button>
     <hr>
     <button data-t="brush" title="Marker brush: paint the marker colour on the active layer (B)"><svg viewBox="0 0 24 24"><path d="M15 4.5 19.5 9 10 18.5H5.5V14z"/><path d="m12.5 7 4.5 4.5"/></svg><i class="dot"></i></button>
+    <button data-t="lefto" title="Remove leftovers (R): like a background eraser, erases only the colour under the brush centre (set tolerance, hardness, contiguous, protect colour in the top bar)"><svg viewBox="0 0 24 24"><path d="M4.5 15.5 13 7l6 6-6.5 6.5H8.5z"/><path d="m9 11 6 6"/><circle cx="19" cy="4.5" r="1.1" fill="currentColor"/><circle cx="21" cy="8" r=".8" fill="currentColor"/><circle cx="16.5" cy="3" r=".7" fill="currentColor"/></svg></button>
     <button data-t="eraser" title="Eraser: erase on the active layer (E)"><svg viewBox="0 0 24 24"><path d="M4.5 15.5 13 7l6 6-6.5 6.5H8.5z"/><path d="m9 11 6 6M12.5 19.5H20"/></svg></button>
       <hr>
     <span class="mlab" title="Marker colour: used by Cut, the marker brush and Patch">Marker</span>
@@ -235,6 +245,8 @@ dialog h3{margin:0 0 12px;font-size:16px}
         <p class="hint">On a mark layer, <b>Lasso / Polygon / Rectangle</b> paint the mark (Subtract or Alt erases); the brush works too. Cover the <b>whole</b> part, also what is hidden; keep the edge close where the part is visible. Order = Layers order (top = front).</p>
         <div class="frow"><label for="amedge" title="Snap to lines: near the edge of each mark the cut moves to the nearest contrast line and keeps it as the outline; where there is no line the mark is only shrunk a little. Exactly my marks: cut and patch with the marks as they are.">Edges</label><select id="amedge" class="full"><option value="snap">Snap to lines</option><option value="exact">Exactly my marks</option></select></div>
         <div class="frow" id="amsnapopts"><label for="amshrink" title="Snap to lines: where no line is found, the mark is made this many px smaller. Exactly my marks: the whole mark is made this many px smaller, following its outline (curves stay curved, sharp tips stay sharp)">Shrink</label><input id="amshrink" type="number" min="0" max="30" step="1" value="3" style="width:56px"><span class="hint unit">px</span><span id="amlinepx"><label for="amedgepx" title="Px kept past the outer edge of the line (its soft rim)">Past line</label><input id="amedgepx" type="number" min="0" max="5" step="1" value="1" style="width:48px"><span class="hint unit">px</span></span></div>
+        <div class="frow" id="amgaprow"><label for="amgap" title="Close gap: breaks in the lineart up to this many px stop the cut from leaking through, like Close gap in Clip Studio (Snap to lines only)">Close gap</label><input id="amgap" type="range" min="0" max="64" step="1" value="0" class="full"><output id="amgapv">0</output></div>
+        <div class="frow"><label for="amoff" title="Offset after the cut: + grows each part (so it reaches under the lineart next to it), - shrinks it with its shape kept">Offset</label><input id="amoff" type="range" min="-64" max="64" step="1" value="0" class="full"><output id="amoffv">0</output></div>
         <button id="automk" class="b-pink wide" disabled title="Cuts every part from the marks in the MARKS folder and patches what each part hides">✂ Auto cut from MARKS</button>
         <p class="hint">Marks made in your art app work too: a folder named <b>MARKS</b>, one layer per part, layer name = part name. A folder named <b>SHADOW</b> holds cast shadows to patch away. A flat background layer is ignored.</p>
       </div>
@@ -280,5 +292,6 @@ dialog h3{margin:0 0 12px;font-size:16px}
 </form></dialog>
 <script>/*CORE*/</script>
 <script>/*APP*/</script>
+<script id="wsrc" type="text/plain">/*WORKER*/</script>
 </body>
 </html>

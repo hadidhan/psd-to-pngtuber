@@ -29,7 +29,7 @@ Layout: top bar has file, undo, canvas size and the active tool's options (⋯ h
 ## Development
 Edit `src/shell.html` (markup, CSS), `src/app.js` (UI) and `src/automarks.js` (auto cut from marks), then run `python3 part-cutter/build.py` to rebuild `index.html`. The PSD reader/writer and the fill come from `magenta-patch/src/core.js`, so rebuild this page after changing that file too.
 
-Test in headless Chromium (Playwright): `node part-cutter/tests/cut_test.js` (also `keys_test.js`, `autocut_test.js`, `automarks_test.js`).
+Test in headless Chromium (Playwright): `node part-cutter/tests/cut_test.js` (also `keys_test.js`, `autocut_test.js`, `automarks_test.js`, `leftover_test.js`); `node part-cutter/tests/gap_test.js` runs without a browser.
 
 **Stabilizer** (in ⋯ / tool options): 0 is off, 1–10 smooths the line, 11–30 is heavy: the line trails further behind the pen and is pulled in slowly, like dragging a weight on a rubber band.
 
@@ -41,3 +41,8 @@ Test in headless Chromium (Playwright): `node part-cutter/tests/cut_test.js` (al
 - **iPad**: tap with two fingers to undo, three fingers to redo.
 - **Offline and kept work**: after one visit online the page also opens offline (and can be added to the home screen). Your work is kept in this browser while you work; next time the start screen offers **Continue**.
 
+- **Close gap** (From marks, Snap to lines): lineart breaks up to this many px are treated as closed, so a cut does not leak through a small opening, like "Close gap" in CSP.
+- **Expand / shrink** (From marks, -64..64 px): makes every cut part a little bigger (to sit under the lineart) or smaller, after the snap.
+- **Remove leftovers** (R): a background-eraser brush for stray bits on a part. Tolerance and hardness; **Contiguous** only erases what is connected to the brush centre (it never jumps across a line); sample the colour once or under every dab; **Protect** keeps one colour (e.g. the lineart).
+- **Pen pressure changes brush size** (⋯ menu, on by default): brush, eraser and remove-leftovers follow pen pressure. A dropped reading keeps the last pressure and changes are smoothed, so there is no sudden full-size dab. Held still, the stabilized line comes in until it touches the pen.
+- **Speed**: snapping, building parts and patching run in background workers (the page stays responsive); part masks are kept in 256 px tiles, so full or empty areas cost almost no memory (helps on iPad).
