@@ -126,6 +126,21 @@ function renderNodes(g, nodes, R, d = 0) {
   }
 }
 const visN = n => !n.hidden;
+// "Only this" (display only, the eye toggles are not changed): show just the active layer, or everything inside the
+// active folder; the folders around it stay open so it is drawn where it is. A clipped layer keeps its base, since
+// it is only drawn inside it. Used for the picture on screen only, never for cutting, merging or saving.
+let viewOnly = false, soloSig = '', soloShow = null, soloIn = null;
+function soloSets() {
+  const sig = viewOnly && act ? (act.id ?? act.name) + ':' + D.ver + ':' + layers().indexOf(act) : '';
+  if (sig === soloSig) return false; soloSig = sig; soloShow = soloIn = null; if (!sig) return true;
+  soloShow = new Set([act]); for (let p = folderOf(act); p; p = folderOf(p)) soloShow.add(p);
+  if (act.clip && !act.kids) { const b = baseOf(act); if (b) soloShow.add(b); }
+  soloIn = new Set(); const rec = n => { if (n.kids) for (const k of n.kids) { soloIn.add(k); rec(k); } }; rec(act);
+  return true;
+}
+const viewVis = n => !soloShow ? !n.hidden : soloShow.has(n) ? true : soloIn.has(n) ? !n.hidden : false;
+function setViewOnly(on) { viewOnly = on; $('lsolo').classList.toggle('on', on); $('lsolo').setAttribute('aria-pressed', on); soloSets(); compDirty = true; requestDraw();
+  status(on ? 'Showing only "' + (act ? act.name : '') + '"' + (act && act.kids ? ' and what is inside it' : '') + '. The other layers are hidden from view only; click the button again to show everything.' : 'Showing all layers again.'); }
 
 // ---------- view: three stacked canvases (art, selection, tool line) so a stroke only redraws the light top one ----------
 const cvb = $('cvb'), cvs = $('cvs'), cv = $('cv'), bctx = g2(cvb), sctx = g2(cvs), ctx = g2(cv);
@@ -139,7 +154,7 @@ function setO(d, sx, sy) { const c = Math.cos(view.r), si = Math.sin(view.r), x 
 function rebuildComp() {
   TS = tsOf(); const w = Math.ceil(D.w * TS), h = Math.ceil(D.h * TS);
   if (!compT || compT.width !== w || compT.height !== h) compT = mkc(w, h);
-  const g = g2(compT); g.clearRect(0, 0, w, h); renderNodes(g, D.root, { s: TS, ox: 0, oy: 0, mode: 'thumb', vis: visN }); compDirty = false;
+  const g = g2(compT); g.clearRect(0, 0, w, h); renderNodes(g, D.root, { s: TS, ox: 0, oy: 0, mode: 'thumb', vis: viewVis }); compDirty = false;
 }
 function draw() {
   raf = 0; const r = $('stage').getBoundingClientRect(), dpr = devicePixelRatio || 1, W = Math.round(r.width * dpr), Hh = Math.round(r.height * dpr);
@@ -151,10 +166,11 @@ function draw() {
 }
 function drawBase(W, Hh) {
   const g = bctx, s = view.s * DPR; g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, W, Hh);
+  if (soloSets()) { compDirty = true; detKey = ''; }
   if (compDirty) rebuildComp();
   g.save(); g.setTransform(...mat(s)); g.beginPath(); g.rect(0, 0, D.w, D.h); g.setTransform(1, 0, 0, 1, 0, 0); g.clip();
   g.fillStyle = checker; g.fillRect(0, 0, W, Hh);
-  const key = [view.s, view.ox, view.oy, view.r, W, Hh, D.ver].join(), needDet = s > TS * 1.3;
+  const key = [view.s, view.ox, view.oy, view.r, W, Hh, D.ver, soloSig].join(), needDet = s > TS * 1.3;
   if (needDet && det && detKey === key) { g.setTransform(...mat(1)); g.drawImage(det, detBox.x * s, detBox.y * s); }
   else { const k = s / TS; g.imageSmoothingEnabled = k < 3 || view.r !== 0; g.setTransform(...mat(k)); g.drawImage(compT, 0, 0); if (needDet) schedDet(key, W, Hh, s); }
   g.restore();
@@ -170,7 +186,7 @@ function schedDet(key, W, Hh, s) { // sharp render of the visible area from the 
     const w = Math.ceil(b.w * s), h = Math.ceil(b.h * s); if (w > 8192 || h > 8192) return;
     if (!det || det.width !== w || det.height !== h) det = cpu(w, h);
     const g = g2(det); g.clearRect(0, 0, w, h); g.imageSmoothingEnabled = s < 2.5;
-    renderNodes(g, D.root, { s, ox: b.x * s, oy: b.y * s, mode: 'full', vis: visN }); detBox = b; detKey = key; requestDraw('base');
+    renderNodes(g, D.root, { s, ox: b.x * s, oy: b.y * s, mode: 'full', vis: viewVis }); detBox = b; detKey = key; requestDraw('base');
   }, 140);
 }
 function fit() { if (!D) return; const r = $('stage').getBoundingClientRect(); const s = Math.min(r.width / D.w, r.height / D.h) * 0.92; view = { s, ox: (r.width - D.w * s) / 2, oy: (r.height - D.h * s) / 2, r: 0 }; zl(); requestDraw(); }
@@ -330,6 +346,7 @@ $('amedgepx').addEventListener('change', e => { T.amEdgePx = Math.max(0, Math.mi
   addEventListener('click', e => { if (swallow) { e.preventDefault(); e.stopPropagation(); } }, true);
   addEventListener('scroll', hide, true); addEventListener('keydown', e => { if (e.key === 'Escape') hide(); });
 })();
+$('lsolo').addEventListener('click', () => D && setViewOnly(!viewOnly));
 $('markedge').checked = T.markEdge; $('markedge').addEventListener('change', e => { T.markEdge = e.target.checked; saveSet(); selCache = null; requestDraw('sel'); });
 $('pressure').checked = T.pressure; $('pressure').addEventListener('change', e => { T.pressure = e.target.checked; saveSet(); });
 $('lotol').value = $('lotolv').textContent = T.lo.tol; $('lohard').value = $('lohardv').textContent = T.lo.hard; $('locont').checked = T.lo.cont; $('losamp').value = T.lo.samp; $('loprot').checked = T.lo.prot; $('lopcol').value = hex(T.lo.pcol);
@@ -1304,7 +1321,7 @@ $('dl').onclick = async () => {
 window.addEventListener('beforeunload', e => { if (D && H.list.length && H.saved !== H.i) { e.preventDefault(); e.returnValue = ''; } });
 
 // ---------- buttons, keys ----------
-function ui() { if (D && !D.sel.length) requestDraw('sel'); // the active mark's outline
+function ui() { if (D && !D.sel.length) requestDraw('sel'); if (D && viewOnly) requestDraw('base'); // the active mark's outline
   const has = !!D;
   $('undo').disabled = !has || !H.i; $('redo').disabled = !has || H.i >= H.list.length;
   $('undo').title = 'Undo' + (has && H.i ? ': ' + H.list[H.i - 1].label : '') + ' (Ctrl+Z)'; $('redo').title = 'Redo' + (has && H.i < H.list.length ? ': ' + H.list[H.i].label : '') + ' (Ctrl+Shift+Z)';
@@ -1362,5 +1379,5 @@ $('theme').onclick = () => setTheme(document.documentElement.dataset.theme === '
 try { if (localStorage.getItem('pc-patch-open') === '0') $('patchbox').open = false; } catch (e) {}
 $('patchbox').addEventListener('toggle', () => { try { localStorage.setItem('pc-patch-open', $('patchbox').open ? '1' : '0'); } catch (e) {} });
 setTool('lasso'); ui();
-window.__PC = { Work, leftoverErase, get I() { return I; }, get D() { return D; }, get act() { return act; }, set act(n) { act = n; picked = new Set([n]); list(); ui(); }, picked: () => picked, T, H, open, cut, patch, mergeNodes, undo, redo, addSel, buildPSD, layers, setTool, get view() { return view; }, renderNodes, newFolder, moveNodes, where, setPicked: ns => { picked = new Set(ns); act = ns[0]; list(); ui(); } };
+window.__PC = { Work, leftoverErase, ui, list, get I() { return I; }, get D() { return D; }, get act() { return act; }, set act(n) { act = n; picked = new Set([n]); list(); ui(); }, picked: () => picked, T, H, open, cut, patch, mergeNodes, undo, redo, addSel, buildPSD, layers, setTool, get view() { return view; }, renderNodes, newFolder, moveNodes, where, setPicked: ns => { picked = new Set(ns); act = ns[0]; list(); ui(); } };
 }
