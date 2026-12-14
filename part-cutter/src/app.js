@@ -18,10 +18,10 @@ let dlNs = null;
 (async () => { if (window.claude && claude.use) { try { dlNs = await claude.use('downloads'); } catch (e) { dlNs = null; } } })();
 
 // ---------- settings (remembered) ----------
-const T = { tool: 'lasso', mode: 'new', stab: 8, stabMode: 'spring', amEdge: 'snap', amShrink: 3, amEdgePx: 1, amGap: 0, amOffset: 0, pressure: true, penOnly: false, size: { selpen: 40, brush: 24, eraser: 40, lefto: 60 }, lo: { tol: 25, hard: 70, cont: true, samp: 'once', prot: false, pcol: [30, 30, 40] }, color: [255, 0, 255], tol: 40, fill: 'stretch', dots: false, autoPatch: false };
-try { const s = JSON.parse(localStorage.getItem('pc-set') || 'null'); if (s) { if (s.stab >= 0) T.stab = s.stab; if (s.size) Object.assign(T.size, s.size); if (s.fill) T.fill = s.fill === 'blend' && !s.fillV ? 'stretch' : s.fill; T.penOnly = !!s.penOnly; T.autoPatch = !!s.autoPatch; if (s.stabMode && s.stabV === 2) T.stabMode = s.stabMode; if (s.amEdge) T.amEdge = s.amEdge; if (s.lo) Object.assign(T.lo, s.lo); if (s.amShrink >= 0) T.amShrink = s.amShrink; if (s.amEdgePx >= 0) T.amEdgePx = s.amEdgePx; if (s.amGap >= 0) T.amGap = s.amGap; if (typeof s.pressure === 'boolean') T.pressure = s.pressure; if (typeof s.amOffset === 'number') T.amOffset = s.amOffset; /* stabV 2: the weighted band became the default */ } } catch (e) {}
+const T = { tool: 'lasso', mode: 'new', stab: 8, stabMode: 'spring', amEdge: 'snap', amShrink: 3, amEdgePx: 1, amGap: 0, amOffset: 0, pressure: true, markEdge: true, penOnly: false, size: { selpen: 40, brush: 24, eraser: 40, lefto: 60 }, lo: { tol: 25, hard: 70, cont: true, samp: 'once', prot: false, pcol: [30, 30, 40] }, color: [255, 0, 255], tol: 40, fill: 'stretch', dots: false, autoPatch: false };
+try { const s = JSON.parse(localStorage.getItem('pc-set') || 'null'); if (s) { if (s.stab >= 0) T.stab = s.stab; if (s.size) Object.assign(T.size, s.size); if (s.fill) T.fill = s.fill === 'blend' && !s.fillV ? 'stretch' : s.fill; T.penOnly = !!s.penOnly; T.autoPatch = !!s.autoPatch; if (s.stabMode && s.stabV === 2) T.stabMode = s.stabMode; if (s.amEdge) T.amEdge = s.amEdge; if (s.lo) Object.assign(T.lo, s.lo); if (s.amShrink >= 0) T.amShrink = s.amShrink; if (s.amEdgePx >= 0) T.amEdgePx = s.amEdgePx; if (s.amGap >= 0) T.amGap = s.amGap; if (typeof s.pressure === 'boolean') T.pressure = s.pressure; if (typeof s.markEdge === 'boolean') T.markEdge = s.markEdge; if (typeof s.amOffset === 'number') T.amOffset = s.amOffset; /* stabV 2: the weighted band became the default */ } } catch (e) {}
 try { const s = JSON.parse(localStorage.getItem('mp-colour') || 'null'); if (s && s.c && s.c.length === 3) { T.color = s.c; T.tol = s.t || 40; } } catch (e) {}
-const saveSet = () => { try { localStorage.setItem('pc-set', JSON.stringify({ pressure: T.pressure, lo: T.lo, amEdge: T.amEdge, amShrink: T.amShrink, amEdgePx: T.amEdgePx, amGap: T.amGap, amOffset: T.amOffset, stab: T.stab, size: T.size, fill: T.fill, fillV: 2, penOnly: T.penOnly, autoPatch: T.autoPatch, stabMode: T.stabMode, stabV: 2 })); localStorage.setItem('mp-colour', JSON.stringify({ c: T.color, t: T.tol })); } catch (e) {} };
+const saveSet = () => { try { localStorage.setItem('pc-set', JSON.stringify({ pressure: T.pressure, markEdge: T.markEdge, lo: T.lo, amEdge: T.amEdge, amShrink: T.amShrink, amEdgePx: T.amEdgePx, amGap: T.amGap, amOffset: T.amOffset, stab: T.stab, size: T.size, fill: T.fill, fillV: 2, penOnly: T.penOnly, autoPatch: T.autoPatch, stabMode: T.stabMode, stabV: 2 })); localStorage.setItem('mp-colour', JSON.stringify({ c: T.color, t: T.tol })); } catch (e) {} };
 
 // ---------- document: a tree of layers and folders, top -> bottom ----------
 let D = null, act = null, picked = new Set(), nid = 0;
@@ -146,6 +146,7 @@ function draw() {
   for (const c of [cvb, cvs, cv]) if (c.width !== W || c.height !== Hh) { c.width = W; c.height = Hh; dirty.b = dirty.s = dirty.t = 1; toolBox = null; }
   DPR = dpr; const d = dirty; dirty = { b: 0, s: 0, t: 0 };
   if (!D) { for (const g of [bctx, sctx, ctx]) { g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, W, Hh); } return; }
+  if (d.b && !D?.sel?.length) d.s = 1; // the active mark's outline follows painting and layer changes
   if (d.b) drawBase(W, Hh); if (d.s) drawSel(W, Hh); if (d.t) { ctx.setTransform(1, 0, 0, 1, 0, 0); if (toolBox) ctx.clearRect(toolBox.x, toolBox.y, toolBox.w, toolBox.h); toolBox = null; drawTool(view.s * DPR, DPR); }
 }
 function drawBase(W, Hh) {
@@ -224,24 +225,30 @@ let selC = null, insC = null, edgC = null, selCache = null, selTimer = 0;
 const fitC = (c, W, Hh) => c && c.width === W && c.height === Hh ? c : mkc(W, Hh);
 function drawSel(W, Hh) { // tint + outline; built only when the selection changes, moved as a picture while the view moves
   const g = sctx; g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, W, Hh);
-  if (!D.sel.length) { selCache = null; return; }
+  // With no selection, the active mark's whole outline is shown, also where other marks above it hide it
+  // (the MARKS folder is shown at 50% as one picture, so a mark under another one cannot be seen otherwise)
+  const mk = !D.sel.length && T.markEdge && markLayer(act) && act.c ? act : null;
+  if (!D.sel.length && !mk) { selCache = null; return; }
+  const key = mk ? mk.c._v + ':' + mk.x + ':' + mk.y + ':' + mk.c.width + ':' + mk.c.height : D.sel, ops = mk ? [{ t: 'img', m: 'add', c: mk.c, x: mk.x, y: mk.y }] : D.sel;
   const s = view.s * DPR, M = new DOMMatrix(mat(s));
-  if (selCache && selCache.sel === D.sel && selCache.W === W && selCache.Hh === Hh) {
+  if (selCache && selCache.sel === key && selCache.mk === mk && selCache.W === W && selCache.Hh === Hh) {
     const m = selCache.m; if (m.a === M.a && m.b === M.b && m.c === M.c && m.d === M.d && m.e === M.e && m.f === M.f) { g.drawImage(selCache.c, 0, 0); return; }
     g.setTransform(M.multiply(m.inverse())); g.drawImage(selCache.c, 0, 0); g.setTransform(1, 0, 0, 1, 0, 0);
     clearTimeout(selTimer); selTimer = setTimeout(() => { selCache = null; requestDraw('sel'); }, 160); return;
   }
   selC = fitC(selC, W, Hh); insC = fitC(insC, W, Hh); edgC = fitC(edgC, W, Hh);
   const a = g2(selC), b = g2(insC), e = g2(edgC);
-  a.setTransform(1, 0, 0, 1, 0, 0); a.clearRect(0, 0, W, Hh); a.setTransform(M); paintSel(a); a.setTransform(1, 0, 0, 1, 0, 0);
+  a.setTransform(1, 0, 0, 1, 0, 0); a.clearRect(0, 0, W, Hh); a.setTransform(M); paintSel(a, ops); a.setTransform(1, 0, 0, 1, 0, 0); a.globalCompositeOperation = 'source-over';
   b.globalCompositeOperation = 'source-over'; b.clearRect(0, 0, W, Hh); b.drawImage(selC, 0, 0);
   b.globalCompositeOperation = 'destination-in'; for (const [dx, dy] of [[2, 0], [-2, 0], [0, 2], [0, -2]]) b.drawImage(selC, dx, dy);
   e.globalCompositeOperation = 'source-over'; e.clearRect(0, 0, W, Hh); e.drawImage(selC, 0, 0); e.globalCompositeOperation = 'destination-out'; e.drawImage(insC, 0, 0);
   e.globalCompositeOperation = 'source-in'; e.fillStyle = '#6a4fb0'; e.fillRect(0, 0, W, Hh);
   b.globalCompositeOperation = 'source-over'; b.clearRect(0, 0, W, Hh); b.drawImage(selC, 0, 0); b.globalCompositeOperation = 'source-in'; b.fillStyle = '#7cb6e6'; b.fillRect(0, 0, W, Hh);
   const out = selCache && selCache.c.width === W && selCache.c.height === Hh ? selCache.c : mkc(W, Hh), o = g2(out);
-  o.clearRect(0, 0, W, Hh); o.globalAlpha = 0.28; o.drawImage(insC, 0, 0); o.globalAlpha = 1; o.drawImage(edgC, 0, 0);
-  selCache = { c: out, sel: D.sel, m: M, W, Hh }; g.drawImage(out, 0, 0);
+  o.clearRect(0, 0, W, Hh);
+  if (mk) { e.globalCompositeOperation = 'source-in'; e.fillStyle = '#ffffff'; e.fillRect(0, 0, W, Hh); o.shadowColor = '#140f22'; o.shadowBlur = 2 * DPR; o.drawImage(edgC, 0, 0); o.drawImage(edgC, 0, 0); o.shadowBlur = 0; o.shadowColor = 'transparent'; }
+  else { o.globalAlpha = 0.28; o.drawImage(insC, 0, 0); o.globalAlpha = 1; o.drawImage(edgC, 0, 0); }
+  selCache = { c: out, sel: key, mk, m: M, W, Hh }; g.drawImage(out, 0, 0);
 }
 
 // ---------- tools ----------
@@ -323,6 +330,7 @@ $('amedgepx').addEventListener('change', e => { T.amEdgePx = Math.max(0, Math.mi
   addEventListener('click', e => { if (swallow) { e.preventDefault(); e.stopPropagation(); } }, true);
   addEventListener('scroll', hide, true); addEventListener('keydown', e => { if (e.key === 'Escape') hide(); });
 })();
+$('markedge').checked = T.markEdge; $('markedge').addEventListener('change', e => { T.markEdge = e.target.checked; saveSet(); selCache = null; requestDraw('sel'); });
 $('pressure').checked = T.pressure; $('pressure').addEventListener('change', e => { T.pressure = e.target.checked; saveSet(); });
 $('lotol').value = $('lotolv').textContent = T.lo.tol; $('lohard').value = $('lohardv').textContent = T.lo.hard; $('locont').checked = T.lo.cont; $('losamp').value = T.lo.samp; $('loprot').checked = T.lo.prot; $('lopcol').value = hex(T.lo.pcol);
 $('lotol').addEventListener('input', e => { T.lo.tol = +e.target.value; $('lotolv').textContent = T.lo.tol; saveSet(); });
@@ -828,10 +836,11 @@ async function autoMarks() {
         for (let y = 0; y < r.h; y++) for (let x = 0; x < r.w; x++) { if (!Sh[y * r.w + x]) continue; const g = (r.y + y) * W + r.x + x; if (lab[g] < 0 && art[g * 4 + 3] > 20) lab[g] = i; }
         shapes[i] = { r, T: new AutoMarks.TileMask(W, H).put(r, Sh) };
       }
-      // 3. art left between shapes (where a mark was shrunk on both sides) goes to the nearest part; far away it is "unmarked"
+      // 3. art left between shapes (where a mark was shrunk on both sides) goes to the nearest part; far away it is "unmarked".
+      // In Exactly my marks this reaches only a couple of px past the marks (he draws them tight; more grew parts past them)
       { const REST = nM; let q = [];
         for (let g = 0; g < N; g++) if (lab[g] < 0 && art[g * 4 + 3] > 20) { const x = g % W; if ((x > 0 && lab[g - 1] >= 0) || (x < W - 1 && lab[g + 1] >= 0) || (g >= W && lab[g - W] >= 0) || (g < N - W && lab[g + W] >= 0)) q.push(g); }
-        for (let step = 0; step < shrink * 2 + lineW + 2 && q.length; step++) { const upd = [];
+        for (let step = 0; step < (exact ? shrink * 2 + 2 : shrink * 2 + lineW + 2) && q.length; step++) { const upd = []; // Exactly my marks: only the antialiased rim of a mark, not a line width more
           for (const g of q) { if (lab[g] >= 0) continue; const x = g % W; let best = -1; for (const p of [g - W, g + W, x > 0 ? g - 1 : -1, x < W - 1 ? g + 1 : -1]) if (p >= 0 && p < N && lab[p] >= 0 && lab[p] < REST && (best < 0 || lab[p] > best)) best = lab[p]; if (best >= 0) upd.push(g, best); }
           const nxt = []; for (let j = 0; j < upd.length; j += 2) { const g = upd[j]; if (lab[g] >= 0) continue; lab[g] = upd[j + 1]; const x = g % W; for (const p of [g - W, g + W, x > 0 ? g - 1 : -1, x < W - 1 ? g + 1 : -1]) if (p >= 0 && p < N && lab[p] < 0 && art[p * 4 + 3] > 20) nxt.push(p); }
           q = nxt; }
@@ -1295,7 +1304,7 @@ $('dl').onclick = async () => {
 window.addEventListener('beforeunload', e => { if (D && H.list.length && H.saved !== H.i) { e.preventDefault(); e.returnValue = ''; } });
 
 // ---------- buttons, keys ----------
-function ui() {
+function ui() { if (D && !D.sel.length) requestDraw('sel'); // the active mark's outline
   const has = !!D;
   $('undo').disabled = !has || !H.i; $('redo').disabled = !has || H.i >= H.list.length;
   $('undo').title = 'Undo' + (has && H.i ? ': ' + H.list[H.i - 1].label : '') + ' (Ctrl+Z)'; $('redo').title = 'Redo' + (has && H.i < H.list.length ? ': ' + H.list[H.i].label : '') + ' (Ctrl+Shift+Z)';
