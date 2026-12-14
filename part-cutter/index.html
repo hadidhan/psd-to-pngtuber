@@ -1514,18 +1514,25 @@ const visN = n => !n.hidden;
 // "Only this" (display only, the eye toggles are not changed): show just the active layer, or everything inside the
 // active folder; the folders around it stay open so it is drawn where it is. A clipped layer keeps its base, since
 // it is only drawn inside it. Used for the picture on screen only, never for cutting, merging or saving.
-let viewOnly = false, soloSig = '', soloShow = null, soloIn = null;
+let viewOnly = false, soloSig = '', soloShow = null, soloIn = null, soloArea = null;
+// Several layers picked (Select several): all of them are shown. When every shown layer is a mark, only the other
+// marks are hidden: the art stays, so he can mark one part at a time and bring all marks back with one click.
 function soloSets() {
-  const sig = viewOnly && act ? (act.id ?? act.name) + ':' + D.ver + ':' + layers().indexOf(act) : '';
-  if (sig === soloSig) return false; soloSig = sig; soloShow = soloIn = null; if (!sig) return true;
-  soloShow = new Set([act]); for (let p = folderOf(act); p; p = folderOf(p)) soloShow.add(p);
-  if (act.clip && !act.kids) { const b = baseOf(act); if (b) soloShow.add(b); }
-  soloIn = new Set(); const rec = n => { if (n.kids) for (const k of n.kids) { soloIn.add(k); rec(k); } }; rec(act);
+  const tg = viewOnly && act ? (picked.has(act) && picked.size > 1 ? [...picked] : [act]) : [];
+  const sig = tg.length ? tg.map(n => n.id ?? n.name).join('.') + ':' + D.ver + ':' + layers().indexOf(act) : '';
+  if (sig === soloSig) return false; soloSig = sig; soloShow = soloIn = soloArea = null; if (!sig) return true;
+  soloShow = new Set(tg); soloIn = new Set();
+  for (const t of tg) { for (let p = folderOf(t); p; p = folderOf(p)) soloShow.add(p);
+    if (t.clip && !t.kids) { const b = baseOf(t); if (b) soloShow.add(b); }
+    const rec = n => { if (n.kids) for (const k of n.kids) { soloIn.add(k); rec(k); } }; rec(t); }
+  if (tg.every(t => markLayer(t) || (t.kids && (insideF(t, isMarks) || insideF(t, isShadow))))) { // marks only: hide just the other marks
+    soloArea = new Set(); const rec = n => { for (const k of n.kids) { soloArea.add(k); if (k.kids) rec(k); } };
+    walk(n => { if (n.kids && (isMarks(n) || isShadow(n))) rec(n); }); }
   return true;
 }
-const viewVis = n => !soloShow ? !n.hidden : soloShow.has(n) ? true : soloIn.has(n) ? !n.hidden : false;
+const viewVis = n => !soloShow ? !n.hidden : soloShow.has(n) ? true : soloIn.has(n) ? !n.hidden : soloArea ? (soloArea.has(n) ? false : !n.hidden) : false;
 function setViewOnly(on) { viewOnly = on; $('lsolo').classList.toggle('on', on); $('lsolo').setAttribute('aria-pressed', on); soloSets(); compDirty = true; requestDraw();
-  status(on ? 'Showing only "' + (act ? act.name : '') + '"' + (act && act.kids ? ' and what is inside it' : '') + '. The other layers are hidden from view only; click the button again to show everything.' : 'Showing all layers again.'); }
+  status(on ? (soloArea ? 'Showing the art with only ' + (soloShow.size && picked.size > 1 && picked.has(act) ? 'the picked marks' : 'the mark "' + act.name + '"') + '; the other marks are hidden from view' : 'Showing only ' + (picked.size > 1 && picked.has(act) ? 'the picked layers' : '"' + (act ? act.name : '') + '"' + (act && act.kids ? ' and what is inside it' : ''))) + '. Pick another layer and the view follows; click the button again to show everything.' : 'Showing all layers again.'); }
 
 // ---------- view: three stacked canvases (art, selection, tool line) so a stroke only redraws the light top one ----------
 const cvb = $('cvb'), cvs = $('cvs'), cv = $('cv'), bctx = g2(cvb), sctx = g2(cvs), ctx = g2(cv);
