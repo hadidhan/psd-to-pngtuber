@@ -68,8 +68,15 @@ Folders that contain an eye folder are always opened so the eye parts stay separ
 ## Output size
 Use **Output size** to export smaller PNGs (75%, 50%, 37.5%, 25% of the canvas) when the files are too heavy. Downscaling is done in steps for clean edges, and the total PNG size is shown next to the part count.
 
+## Big files
+- The PSD is read in a background worker, piece by piece: the layer list first, then only the pixels of the visible layers (the merged preview image and the thumbnail inside the PSD are never read). The page stays responsive while it reads.
+- Each layer is kept only inside its own box of non-transparent pixels, cut to the canvas; each part is drawn on a canvas the size of its own box, not the whole canvas.
+- PNGs are encoded in parallel by several background workers (one per CPU core, minus one) with the browser's own PNG encoder; without `OffscreenCanvas` the workers fall back to their own encoder (pako deflate). The pixels are the same either way.
+- Before decoding, the page estimates the memory the file needs. A canvas larger than browsers allow (16384 × 16384 px in area, 32767 px per side) or a file needing more than about 4 GB (or half the device's memory) stops with a message saying what to change, instead of crashing the tab.
+
 ## Develop
 Source lives in `src/`. After editing, run `python3 build.py` to regenerate `index.html`.
+`src/worker_parse.js` (with `src/parser.js`) and `src/worker_png.js` (with `src/vendor/pako_deflate.min.js`, MIT/zlib licence in `src/vendor/PAKO_LICENSE.txt`) are embedded in the page as text and started as Web Workers, so the page stays one file that also works offline.
 Test: `python3 tests/make_test_psd.py test.psd && node tests/parse_test.js test.psd`
 
 ## Also in this repo

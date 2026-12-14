@@ -3,21 +3,41 @@ const BLEND={'norm':'source-over','pass':'source-over','mul ':'multiply','scrn':
 const warned=new Set();
 function op(b){if(!BLEND[b]&&!warned.has(b)){warned.add(b);note('Blending mode "'+b.trim()+'" is not supported and was treated as Normal. Check the parts that use it.')}return BLEND[b]||'source-over'}
 let W=0,H=0;
-function mk(){const c=document.createElement('canvas');c.width=W;c.height=H;return c}
+// Parts are drawn on a canvas the size of their own box (BW x BH at OX,OY in the document), not the whole canvas.
+let OX=0,OY=0,BW=1,BH=1;
+function cnv(w,h){const c=document.createElement('canvas');c.width=w;c.height=h;
+  if(!c.getContext('2d'))throw new Error('The browser ran out of memory for a '+w+' × '+h+' px picture. Close other tabs, or hide layers you do not need, then try again.');return c}
+function mk(){return cnv(BW,BH)}
 function free(c){c.width=0;c.height=0}
+// box of the pixels a node draws (hidden children skipped, like drawList)
+function pxBox(n){if(n.type==='layer')return n.px?[n.px.x,n.px.y,n.px.x+n.px.w,n.px.y+n.px.h]:null;
+  let b=null;for(const c of n.children){if(c.hidden)continue;const x=pxBox(c);if(!x)continue;b=b?[Math.min(b[0],x[0]),Math.min(b[1],x[1]),Math.max(b[2],x[2]),Math.max(b[3],x[3])]:x}return b}
+// working area for drawing these nodes: the union of their pixel boxes, inside the document
+function setArea(nodes){let b=null;for(const n of nodes){const x=pxBox(n);if(!x)continue;b=b?[Math.min(b[0],x[0]),Math.min(b[1],x[1]),Math.max(b[2],x[2]),Math.max(b[3],x[3])]:x}
+  if(b){b=[Math.max(0,b[0]),Math.max(0,b[1]),Math.min(W,b[2]),Math.min(H,b[3])]}
+  if(!b||b[2]<=b[0]||b[3]<=b[1])b=[0,0,1,1];[OX,OY,BW,BH]=[b[0],b[1],b[2]-b[0],b[3]-b[1]]}
+// one full-size canvas, reused: the anchor grid (partGeo) is read from the part placed on the whole canvas, as before
+let FULL=null,fullDirty=null;
+function onFull(cv,ox,oy){if(!FULL)FULL=cnv(W,H);const x=FULL.getContext('2d');
+  if(fullDirty)x.clearRect(...fullDirty);x.drawImage(cv,ox,oy);fullDirty=[ox,oy,cv.width,cv.height];return FULL}
+function freeFull(){if(FULL)free(FULL);FULL=null;fullDirty=null}
 // high-quality downscale: halve step by step, then draw to the exact size
 function shrink(src,tw,th){let c=src,w=src.width,h=src.height;
   while(w/2>=tw&&h/2>=th){const n=document.createElement('canvas');n.width=Math.round(w/2);n.height=Math.round(h/2);
     const x=n.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(c,0,0,n.width,n.height);if(c!==src)free(c);c=n;w=n.width;h=n.height}
   const o=document.createElement('canvas');o.width=tw;o.height=th;const x=o.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(c,0,0,tw,th);if(c!==src)free(c);return o}
+// layer pixels (decoded and trimmed in the worker) stay as plain RGBA; a canvas is made only while the part
+// that uses the layer is drawn (dropLayerCanvases), so each layer is held once in memory, not twice
+const madeCv=[];
 function layerCanvas(L){
-  if(!L._cv){const px=layerRGBA(L);if(!px)return null;const c=document.createElement('canvas');c.width=L.w;c.height=L.h;
-    c.getContext('2d').putImageData(new ImageData(px,L.w,L.h),0,0);L._cv=c;delete L.data}
+  if(!L._cv){const P=L.px;if(!P||!P.buf)return null;const c=cnv(P.w,P.h);
+    c.getContext('2d').putImageData(new ImageData(P.buf,P.w,P.h),0,0);L._cv=c;madeCv.push(L)}
   return L._cv;
 }
+function dropLayerCanvases(){for(const L of madeCv)if(L._cv){free(L._cv);L._cv=null}madeCv.length=0}
 // draw node content (ignoring its own opacity/blend) onto ctx at full canvas
 function drawContent(n,ctx){
-  if(n.type==='layer'){const c=layerCanvas(n);if(c)ctx.drawImage(c,n.left,n.top)}
+  if(n.type==='layer'){const c=layerCanvas(n);if(c)ctx.drawImage(c,n.px.x-OX,n.px.y-OY)}
   else drawList(n.children,ctx);
 }
 function drawList(list,ctx,forceFirst){
@@ -31,20 +51,32 @@ function drawList(list,ctx,forceFirst){
 function drawNode(n,clips,ctx){
   if(n.type==='layer'&&!clips.length){
     const c=layerCanvas(n);if(!c)return;
-    ctx.save();ctx.globalAlpha=n.opacity;ctx.globalCompositeOperation=op(n.blend);ctx.drawImage(c,n.left,n.top);ctx.restore();return;
+    ctx.save();ctx.globalAlpha=n.opacity;ctx.globalCompositeOperation=op(n.blend);ctx.drawImage(c,n.px.x-OX,n.px.y-OY);ctx.restore();return;
   }
+  // work only on the node's own pixel box (inside the current area): every blend mode used here leaves the
+  // canvas unchanged where the source is transparent, so the result is the same as on the whole area
+  const nb=clipTo(pxBox(n));if(!nb)return;
+  const S=[OX,OY,BW,BH];[OX,OY,BW,BH]=nb;
   const T=mk(),t=T.getContext('2d');drawContent(n,t);
   if(clips.length){
     const base=mk();base.getContext('2d').drawImage(T,0,0);
     for(const c of clips){
+      // each clipping layer only on its own pixel box (inside the base's area)
+      const cb=clipTo(pxBox(c));if(!cb)continue;
+      const S2=[OX,OY,BW,BH];[OX,OY,BW,BH]=cb;
       const C=mk(),cx=C.getContext('2d');drawContent(c,cx);
-      cx.globalCompositeOperation='destination-in';cx.drawImage(base,0,0);
-      t.save();t.globalAlpha=c.opacity;const o=op(c.blend);t.globalCompositeOperation=o==='source-over'?'source-atop':o;t.drawImage(C,0,0);t.restore();free(C);
+      cx.globalCompositeOperation='destination-in';cx.drawImage(base,S2[0]-cb[0],S2[1]-cb[1]);
+      [OX,OY,BW,BH]=S2;
+      t.save();t.globalAlpha=c.opacity;const o=op(c.blend);t.globalCompositeOperation=o==='source-over'?'source-atop':o;t.drawImage(C,cb[0]-OX,cb[1]-OY);t.restore();free(C);
     }
     free(base);
   }
-  ctx.save();ctx.globalAlpha=n.opacity;ctx.globalCompositeOperation=op(n.blend);ctx.drawImage(T,0,0);ctx.restore();free(T);
+  [OX,OY,BW,BH]=S;
+  ctx.save();ctx.globalAlpha=n.opacity;ctx.globalCompositeOperation=op(n.blend);ctx.drawImage(T,nb[0]-OX,nb[1]-OY);ctx.restore();free(T);
 }
+// box b ([x0,y0,x1,y1]) cut to the current area -> [x,y,w,h], or null when nothing is left
+function clipTo(b){if(!b)return null;const x0=Math.max(b[0],OX),y0=Math.max(b[1],OY),x1=Math.min(b[2],OX+BW),y1=Math.min(b[3],OY+BH);
+  return x1>x0&&y1>y0?[x0,y0,x1-x0,y1-y0]:null}
 // ===== Parts =====
 function hasGroup(g){return g.children.some(c=>c.type==='group')}
 // base layer of a folder: "base", the folder's own name, or "<folder> base" / "base <folder>" (also after translation: "Kepala base" in "Head")
@@ -229,8 +261,9 @@ async function load(file){
   if(busy)return;busy=true;lock(true);$('#notes').innerHTML='';$('#notes').hidden=true;warned.clear();
   try{
     status('Reading '+file.name+' …');
-    const buf=await file.arrayBuffer();
-    doc=await parsePSD(buf);W=doc.W;H=doc.H;
+    freeLayers();doc=null;rows=[];render();
+    doc=await readPSD(file);W=doc.W;H=doc.H;
+    if(doc.memWarn)note('This is a big file (about '+doc.memWarn+' of memory while it is open). If the page gets slow, close other tabs or hide layers you do not need.');
     $('#model').value=safe(file.name.replace(/\.(psd|psb)$/i,''));
     rows=[];sizeOptions();
     $('#meta').textContent=doc.W+' × '+doc.H+' px · '+doc.layerCount+(doc.layerCount===1?' layer used':' layers used')+(doc.skipped?' · '+doc.skipped+(doc.skipped===1?' hidden layer/folder skipped':' hidden layers/folders skipped'):'');
@@ -238,21 +271,68 @@ async function load(file){
   }catch(e){console.error(e);status('Failed: '+e.message);}
   busy=false;lock(false);
 }
+// workers are made from the scripts embedded in this page (it stays one file that also works offline)
+const wURL={};function workerURL(id){return wURL[id]||(wURL[id]=URL.createObjectURL(new Blob([document.getElementById(id).textContent],{type:'text/javascript'})))}
+// read the PSD in a Web Worker; layer pixels come back moved (transferred), not copied
+function readPSD(file){
+  let w;try{w=new Worker(workerURL('w-parse'))}catch(e){return parsePSD(file,(i,n)=>status('Reading layer '+i+' of '+n+' …'))}
+  return new Promise((res,rej)=>{
+    const fail=m=>{w.terminate();rej(new Error(m))};
+    w.onmessage=e=>{const m=e.data;
+      if(m.type==='progress')status('Reading layer '+m.i+' of '+m.n+' …');
+      else if(m.type==='done'){w.terminate();res(m.doc)}
+      else fail(m.memory||/allocation failed|out of memory/i.test(m.message)?'Not enough memory to read this file. Close other tabs, or hide or merge layers you do not need, then try again.':m.message)};
+    w.onerror=e=>{e.preventDefault();fail('The file could not be read'+(e.message?' ('+e.message+')':'')+'. It may be too big for the memory left in this tab: close other tabs and try again.')};
+    w.postMessage({file})})}
+// drop the canvases of the previous file
+function freeLayers(){if(!doc)return;dropLayerCanvases();const walk=g=>{for(const c of g.children){if(c.type==='group')walk(c);else if(c.px)c.px.buf=null}};walk(doc.root);
+  for(const r of rows){if(r.img)free(r.img);if(r.frames)r.frames.forEach(f=>free(f.cv));if(r.thumb)URL.revokeObjectURL(r.thumb)}}
+// PNG encoder workers (one per CPU core, minus one; at least two): PNGs are made in parallel and off the main thread
+const Pool={ws:[],q:[],id:0};
+function poolStart(){if(Pool.ws.length)return;const n=Math.max(2,Math.min(8,(navigator.hardwareConcurrency||4)-1));
+  for(let i=0;i<n;i++)Pool.ws.push(newPngWorker())}
+function newPngWorker(){const w=new Worker(workerURL('w-png'));w.job=null;
+  w.onmessage=e=>{const j=w.job;w.job=null;pump();if(e.data.error)j.rej(new Error(e.data.error));else j.res(new Uint8Array(e.data.png))};
+  w.onerror=e=>{e.preventDefault();const j=w.job;Pool.ws.splice(Pool.ws.indexOf(w),1,newPngWorker());w.terminate();
+    if(j)j.rej(new Error('Making a PNG failed'+(e.message?' ('+e.message+')':'')+'. The browser may be out of memory: close other tabs, or pick a smaller Output size.'));pump()};
+  return w}
+// a worker making a full-canvas PNG holds a W*H canvas: run fewer at once for big canvases (about 1 GB in total)
+function pump(){
+  for(const w of Pool.ws){if(w.job||!Pool.q.length)continue;
+    const used=Pool.ws.reduce((a,x)=>a+(x.job?x.job.cost:0),0),j=Pool.q[0];
+    if(used&&used+j.cost>2**30)break;
+    Pool.q.shift();w.job=j;w.postMessage(j.msg,[j.msg.bmp||j.msg.buf])}}
+function job(op,W0,H0,px,x,y,w,h){poolStart();const msg={id:++Pool.id,op,W:W0,H:H0,x,y,w,h};if(op==='bitmap')msg.bmp=px;else msg.buf=px.buffer;
+  return new Promise((res,rej)=>{Pool.q.push({msg,cost:op==='bitmap'?W0*H0*4:0,res,rej});pump()})}
+// the browser's own PNG encoder, inside the workers (falls back to the pako encoder without OffscreenCanvas)
+const NATIVE=typeof OffscreenCanvas!=='undefined'&&typeof createImageBitmap!=='undefined'&&!!OffscreenCanvas.prototype.convertToBlob;
+// PNG of area sx,sy,sw,sh of canvas c, placed at x,y on a transparent W0*H0 image.
+// Resolves once the area is copied (the canvas may then be changed or freed) to {p}: p = promise of the PNG bytes.
+async function encodeArea(c,sx,sy,sw,sh,W0,H0,x,y){
+  if(NATIVE)return {p:job('bitmap',W0,H0,await createImageBitmap(c,sx,sy,sw,sh),x,y,sw,sh)};
+  return {p:job('png',W0,H0,c.getContext('2d').getImageData(sx,sy,sw,sh).data,x,y,sw,sh)}}
+// PNG of a whole canvas
+function pngOf(c){const w=c.width,h=c.height;return encodeArea(c,0,0,w,h,w,h,0,0)}
+// layer-panel thumbnail (made in a worker) -> object URL
+function thumbOf(px,x,y,w,h){return job('thumb',W,H,px||new Uint8ClampedArray(0),x,y,px?w:0,px?h:0).then(png=>URL.createObjectURL(new Blob([png],{type:'image/png'})))}
 async function build(){
   const parts=collect(doc.root,$('#mode').value);
   status('Building '+parts.length+' parts …');
-  const prev=new Map(rows.map(r=>[r.key,r]));rows=[];
+  const prev=new Map(rows.map(r=>[r.key,r]));
+  for(const r of prev.values()){if(r.img)free(r.img);if(r.frames)r.frames.forEach(f=>free(f.cv));if(r.thumb)URL.revokeObjectURL(r.thumb)}
+  rows=[];const thumbs=[];
   const list=$('#list');list.innerHTML='';
   const total=parts.length;
   for(let i=0;i<total;i++){
     const p=parts[i];
-    if(p.anim){rows.push(await buildMouth(p,i));status('Building part '+(i+1)+' of '+total+' …');continue}
-    const cv=mk(),ctx=cv.getContext('2d');drawNode(p.node,p.clips.filter(c=>!c.hidden),ctx);
+    if(p.anim){const r=await buildMouth(p,i);thumbs.push(r.thumb.then(u=>r.thumb=u));rows.push(r);status('Building part '+(i+1)+' of '+total+' …');continue}
+    // drawn on a canvas the size of the part's own box only
+    const vis=p.clips.filter(c=>!c.hidden);setArea([p.node,...vis]);
+    const cv=mk(),ctx=cv.getContext('2d');drawNode(p.node,vis,ctx);
     // only the part's own pixels are kept (full size); PNGs are made when you download, at the chosen size and format
-    const geo=partGeo(cv);const crop=trimBox(cv,geo);
-    const img=document.createElement('canvas');img.width=crop.w;img.height=crop.h;img.getContext('2d').drawImage(cv,-crop.x,-crop.y);
-    const th=document.createElement('canvas');const s=Math.min(1,96/Math.max(W,H));th.width=Math.round(W*s);th.height=Math.round(H*s);
-    th.getContext('2d').drawImage(cv,0,0,th.width,th.height);free(cv);
+    const geo=partGeo(onFull(cv,OX,OY));const tr=trimArea(cv,geo),crop=tr.box;
+    const img=cnv(crop.w,crop.h);img.getContext('2d').drawImage(cv,OX-crop.x,OY-crop.y);free(cv);dropLayerCanvases();
+    const thumb=thumbOf(tr.px,tr.x,tr.y,tr.w,tr.h);
     const md=$('#mode').value,parentName=p.path[p.path.length-1];
     // "Left"/"Kiri"/"1" alone says nothing: add the folder name ("Ears" + "Kiri" -> "Ears Kiri" -> "Ears Left")
     const bare=/^\s*((left|right|kiri|kanan|l|r|\d+|front|back|depan|belakang)|(layer|lapisan|レイヤー)\s*\d*)\s*$/i.test(p.name);
@@ -260,12 +340,14 @@ async function build(){
     const g=guess(p.path.concat(p.name).join(' ')+' '+translateName(p.path.concat(p.name).join(' ')));
     const paper=/^(paper|kertas|用紙)$/i.test(p.name.trim());
     const key=p.path.concat(p.name).join('\u0001')+'\u0001'+i;
-    const row={key,geo,crop,img,nclip:p.nclip||0,clipOf:p.clipOf||null,partRef:p,eyeFolder:p.eyeFolder||null,eyeRole:p.eyeRole||null,joints:p.joints,isBase:p.isBase,orig:base,name:nameFor(base),path:p.path,thumb:th.toDataURL(),talk:g.talk,blink:g.blink,isMouth:g.isMouth,isEye:g.isEye,on:!paper,hidden:p.node.hidden};
+    const row={key,geo,crop,img,nclip:p.nclip||0,clipOf:p.clipOf||null,partRef:p,eyeFolder:p.eyeFolder||null,eyeRole:p.eyeRole||null,joints:p.joints,isBase:p.isBase,orig:base,name:nameFor(base),path:p.path,thumb:'',talk:g.talk,blink:g.blink,isMouth:g.isMouth,isEye:g.isEye,on:!paper,hidden:p.node.hidden};
     const old=prev.get(key);if(old&&old.orig===base)Object.assign(row,{name:old.name,edited:old.edited,talk:old.talk,blink:old.blink,on:old.on,kept:true,oldParent:old.parentKey,oldMotion:old.motion});
-    rows.push(row);
+    rows.push(row);thumbs.push(thumb.then(u=>row.thumb=u));
     status('Building part '+(i+1)+' of '+total+' …');
     await new Promise(r=>setTimeout(r,0));
   }
+  freeFull();
+  await Promise.all(thumbs);
   // eye folders: open-eye parts. Remix makes the folder blink; PNGTuber+ has no folders, so each part hides on blink.
   for(const r of rows)if(r.eyeFolder)r.blink=0;
   // link clipping parts to the row of the layer they clip
@@ -279,33 +361,36 @@ async function build(){
   render();
   status(rows.length+' parts ready. Review the table, then download (PNGs are made at download, at the chosen size).');
 }
-// exact opaque bounds of a canvas (for Remix, which stores trimmed images)
-function trimBox(c,geo){let bx=0,by=0,bw=c.width,bh=c.height;
+// exact opaque bounds (document px) of a part drawn on canvas c that sits at OX,OY.
+// Also returns the pixels it looked at (px, at x,y w*h), used for the thumbnail.
+function trimArea(c,geo){let bx=OX,by=OY,bw=c.width,bh=c.height;
   // look only around the part (rough box from the shape grid, widened), not the whole canvas
-  if(geo&&geo.n){const pad=geo.k*3;bx=Math.max(0,geo.box[0]-pad);by=Math.max(0,geo.box[1]-pad);bw=Math.min(c.width,geo.box[2]+pad)-bx;bh=Math.min(c.height,geo.box[3]+pad)-by}
-  const d=c.getContext('2d',{willReadFrequently:true}).getImageData(bx,by,bw,bh).data;
+  if(geo&&geo.n){const pad=geo.k*3;const a=Math.max(0,geo.box[0]-pad),b=Math.max(0,geo.box[1]-pad),e=Math.min(W,geo.box[2]+pad),f=Math.min(H,geo.box[3]+pad);
+    bx=Math.max(a,OX);by=Math.max(b,OY);bw=Math.min(e,OX+c.width)-bx;bh=Math.min(f,OY+c.height)-by}
+  const none={box:{x:0,y:0,w:1,h:1},px:null};if(bw<=0||bh<=0)return none;
+  const d=c.getContext('2d',{willReadFrequently:true}).getImageData(bx-OX,by-OY,bw,bh).data;
   let x0=bw,y0=bh,x1=-1,y1=-1;
   for(let y=0;y<bh;y++){const o=y*bw*4;for(let x=0;x<bw;x++)if(d[o+x*4+3]){if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y}}
-  if(x1<0)return {x:0,y:0,w:1,h:1};return {x:bx+x0,y:by+y0,w:x1-x0+1,h:y1-y0+1}}
+  if(x1<0)return none;return {box:{x:bx+x0,y:by+y0,w:x1-x0+1,h:y1-y0+1},px:d,x:bx,y:by,w:bw,h:bh}}
 // ---- animated mouth (same rules as the PSD to Mouth Strip page) ----
 const MOUTH_DEFAULT=[2,1,3,1,4,1,5,2,5,5,3,1,4,4];
 async function buildMouth(p,i){
   // shapes top to bottom as in the layer panel; if every name starts with a different number, that number orders them
-  let shapes=p.anim.map(u=>{const cv=mk(),x=cv.getContext('2d');drawNode(u[0],u.slice(1).filter(c=>!c.hidden),x);return {name:u[0].name,cv}});
+  let shapes=p.anim.map(u=>{const vis=u.slice(1).filter(c=>!c.hidden);setArea([u[0],...vis]);
+    const cv=mk(),x=cv.getContext('2d');drawNode(u[0],vis,x);return {name:u[0].name,cv,ox:OX,oy:OY,b:trimArea(cv,null).box}});
   const nums=shapes.map(s=>{const m=/^\s*(\d+)/.exec(s.name);return m?+m[1]:NaN});
   if(!nums.some(isNaN)&&new Set(nums).size===nums.length)shapes=shapes.map((s,k)=>[s,nums[k]]).sort((a,b)=>a[1]-b[1]).map(x=>x[0]);
-  const boxes=shapes.map(s=>trimBox(s.cv));let x0=W,y0=H,x1=0,y1=0;
+  const boxes=shapes.map(s=>s.b);let x0=W,y0=H,x1=0,y1=0;
   shapes.forEach((s,k)=>{const b=boxes[k];if(b.w<=1&&b.h<=1)return;x0=Math.min(x0,b.x);y0=Math.min(y0,b.y);x1=Math.max(x1,b.x+b.w);y1=Math.max(y1,b.y+b.h)});
   if(x1<=x0){x0=0;y0=0;x1=W;y1=H}
   const pad=Math.max(0,+$('#mpad').value||0);x0=Math.max(0,x0-pad);y0=Math.max(0,y0-pad);x1=Math.min(W,x1+pad);y1=Math.min(H,y1+pad);
   const box={x:x0,y:y0,w:x1-x0,h:y1-y0};
-  const geo=partGeo(shapes[0].cv);
-  const frames=shapes.map(s=>{const c=document.createElement('canvas');c.width=box.w;c.height=box.h;c.getContext('2d').drawImage(s.cv,-box.x,-box.y);free(s.cv);return {name:s.name,cv:c}});
-  const th=document.createElement('canvas');const sc=Math.min(1,96/Math.max(W,H));th.width=Math.round(W*sc);th.height=Math.round(H*sc);
-  th.getContext('2d').drawImage(frames[0].cv,box.x*sc,box.y*sc,box.w*sc,box.h*sc);
+  dropLayerCanvases();const geo=partGeo(onFull(shapes[0].cv,shapes[0].ox,shapes[0].oy));freeFull();
+  const frames=shapes.map(s=>{const c=cnv(box.w,box.h);c.getContext('2d').drawImage(s.cv,s.ox-box.x,s.oy-box.y);free(s.cv);return {name:s.name,cv:c}});
+  const thumb=thumbOf(frames[0].cv.getContext('2d').getImageData(0,0,box.w,box.h).data,box.x,box.y,box.w,box.h);
   const key=p.path.concat(p.name).join('\u0001')+'\u0001'+i,orig='Animated Mouth';
   return {key,geo,crop:box,img:frames[0].cv,frames,nclip:0,partRef:p,eyeFolder:null,eyeRole:null,joints:p.joints,isBase:false,orig,name:orig,path:p.path,
-    thumb:th.toDataURL(),talk:2,blink:0,isMouth:true,isEye:false,on:true,hidden:false,anim:true,pivotFix:[box.x+box.w/2,box.y+box.h/2]};
+    thumb,talk:2,blink:0,isMouth:true,isEye:false,on:true,hidden:false,anim:true,pivotFix:[box.x+box.w/2,box.y+box.h/2]};
 }
 function mouthOrder(n){const v=$('#morder').value.split(/[^0-9]+/).filter(Boolean).map(Number).filter(k=>k>=1&&k<=n);
   return v.length?v:(n>=5?MOUTH_DEFAULT:[...Array(n)].map((_,k)=>k+1))}
@@ -319,12 +404,21 @@ function mouthStrip(r,sc){const n=r.frames.length,seq=mouthOrder(n),fw=Math.max(
   return {cv:o,n:seq.length,fw,fh}}
 // ---- PNGs at download time ----
 const sizeNow=()=>{const sc=+$('#size').value||1;return {sc,OW:Math.max(1,Math.round(W*sc)),OH:Math.max(1,Math.round(H*sc))}};
-const toPng=c=>new Promise(r=>c.toBlob(b=>b.arrayBuffer().then(a=>r(new Uint8Array(a))),'image/png'));
 // part scaled to the output size, still trimmed: {cv, x, y} with x/y = top-left in output pixels (may be fractional)
 function scaledPart(r,sc){const c=r.crop;if(sc>=1)return {cv:r.img,x:c.x,y:c.y};
   const w=Math.max(1,Math.round(c.w*sc)),h=Math.max(1,Math.round(c.h*sc));return {cv:shrink(r.img,w,h),x:c.x*sc,y:c.y*sc}}
-async function fullPng(r){const {sc,OW,OH}=sizeNow(),p=scaledPart(r,sc);const o=document.createElement('canvas');o.width=OW;o.height=OH;
-  const x=o.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(p.cv,p.x,p.y);if(p.cv!==r.img)free(p.cv);const png=await toPng(o);free(o);return png}
+// PNGTuber+ wants full-canvas images. The part is placed on one reused full-size canvas exactly as before,
+// only the area around it is read back, and a worker writes the PNG (the rest of the canvas is transparent).
+let OUT=null;
+function outCanvas(OW,OH){if(!OUT||OUT.width!==OW||OUT.height!==OH){freeOut();OUT=cnv(OW,OH);OUT.getContext('2d').imageSmoothingQuality='high'}return OUT}
+function freeOut(){if(OUT)free(OUT);OUT=null}
+async function fullPng(r){const {sc,OW,OH}=sizeNow(),p=scaledPart(r,sc),pw=p.cv.width,ph=p.cv.height;const o=outCanvas(OW,OH),x=o.getContext('2d');
+  x.drawImage(p.cv,p.x,p.y);if(p.cv!==r.img)free(p.cv);
+  // the drawn picture can touch one pixel past its box when its position is fractional (smaller output sizes)
+  const x0=Math.max(0,Math.floor(p.x)-1),y0=Math.max(0,Math.floor(p.y)-1),x1=Math.min(OW,Math.ceil(p.x+pw)+1),y1=Math.min(OH,Math.ceil(p.y+ph)+1);
+  if(x1<=x0||y1<=y0)return {p:job('png',OW,OH,new Uint8ClampedArray(0),0,0,0,0)};
+  // the area is copied (ImageBitmap or pixels) first, then the canvas is cleared for the next part
+  const e=await encodeArea(o,x0,y0,x1-x0,y1-y0,OW,OH,x0,y0);x.clearRect(x0,y0,x1-x0,y1-y0);return e}
 // unclipped iris/pupil: hang it on the sclera / eye white it overlaps most
 function findPupils(rows){
   const scl=rows.filter(r=>r.eyeRole==='sclera'||(!r.eyeRole&&eyeRole(r.orig)==='sclera'));
@@ -349,8 +443,8 @@ async function remixFile(sel){
   for(const r of sel){
     status('Making image '+(++n0)+' of '+sel.length+' …');
     let png,center,anim=null;
-    if(r.anim){anim=mouthStrip(r,sc);png=await toPng(anim.cv);free(anim.cv);center=[(r.crop.x+r.crop.w/2)*sc-OW/2,(r.crop.y+r.crop.h/2)*sc-OH/2]}
-    else{const p=scaledPart(r,sc),cw=p.cv.width,ch=p.cv.height;png=await toPng(p.cv);if(p.cv!==r.img)free(p.cv);center=[p.x+cw/2-OW/2,p.y+ch/2-OH/2]}
+    if(r.anim){anim=mouthStrip(r,sc);png=(await pngOf(anim.cv)).p;free(anim.cv);center=[(r.crop.x+r.crop.w/2)*sc-OW/2,(r.crop.y+r.crop.h/2)*sc-OH/2]}
+    else{const p=scaledPart(r,sc),cw=p.cv.width,ch=p.cv.height;png=(await pngOf(p.cv)).p;if(p.cv!==r.img)free(p.cv);center=[p.x+cw/2-OW/2,p.y+ch/2-OH/2]}
     let pk=r.eyeFolder?resolve(r.parentKey):(rigOn?resolve(r.parentKey):null);
     if(r.clipOfKey&&on.has(r.clipOfKey))pk=r.clipOfKey;
     if(tree)pk=tree.parentOfRow.get(r.key)||null;
@@ -380,6 +474,8 @@ async function remixFile(sel){
     const sclera=kids.find(n=>all.get(n.key).eyeRole==='sclera')||kids[0];
     nodes.push({key:'@'+id,name:nameFor(Fd.name),parentKey:rigOn?resolve(Fd.parentKey):null,anchor:sclera.center,center:sclera.center,
       state:Object.assign({folder:true,should_blink:true},head&&Fd.parentKey===head.key?{follow_type:I(0),pos_x_min:F(-Math.max(1,Math.round(hw*.02))),pos_x_max:F(Math.max(1,Math.round(hw*.02))),pos_y_min:F(-Math.max(1,Math.round(hh*.014))),pos_y_max:F(Math.max(1,Math.round(hh*.014)))}:{}),ord:Math.min(...kids.map(n=>n.ord))-.5})}
+  // the PNGs are made in parallel by the workers; wait for all of them
+  status('Making images …');for(const n of nodes)if(n.png)n.png=await n.png;
   nodes.sort((a,b)=>a.ord-b.ord).forEach((n,i)=>n.abs=i);
   return makeRemix(nodes);
 }
@@ -401,7 +497,7 @@ function folderTree(sel){
   for(const n of nodes.values()){n.pivot=[(n.box[0]+n.box[2])/2,(n.box[1]+n.box[3])/2];n.ord=n.first-.5+n.depth*.001}
   return {nodes,parentOfRow};
 }
-let blankPng=null;async function blank(){if(!blankPng){const c=document.createElement('canvas');c.width=c.height=1;blankPng=await toPng(c)}return blankPng}
+let blankPng=null;async function blank(){if(!blankPng)blankPng=await job('png',1,1,new Uint8ClampedArray(4),0,0,1,1);return blankPng}
 function mouthFps(){return Math.min(60,Math.max(1,+$('#mfps').value||8))}
 function countText(){const on=rows.filter(r=>r.on),{OW,OH}=sizeNow();return on.length+' of '+rows.length+' parts selected · '+OW+' × '+OH+' px'}
 function render(){
@@ -462,15 +558,19 @@ function sizeOptions(){const sel=$('#size'),cur=sel.value||'1';
   sel.innerHTML=[1,.75,.5,.375,.25].map(f=>`<option value="${f}">${+(f*100).toFixed(1)}% · ${Math.round(W*f)} × ${Math.round(H*f)} px</option>`).join('');
   sel.value=cur;if(!sel.value)sel.value='1'}
 async function finalRows(){
-  const sel=rows.filter(r=>r.on);const out=[];const names=new Set();
+  const sel=rows.filter(r=>r.on);const out=[];const names=new Set();let done=0;
+  const prog=p=>p.then(v=>{status('Making PNGs … '+(++done)+' of '+sel.length+' done');return v});
+  try{
   for(let i=0;i<sel.length;i++){const r=sel[i];
     let f=String(i+1).padStart(2,'0')+'_'+safe(r.name)+'.png';while(names.has(f))f=f.replace(/\.png$/,'_.png');names.add(f);
-    status('Making PNG '+(i+1)+' of '+sel.length+' …');
     // PNGTuber+ has no folders: parts of an eye folder hide while blinking
     if(r.anim){const {sc,OW,OH}=sizeNow(),st=mouthStrip(r,sc);
-      out.push({file:f,png:await toPng(st.cv),talk:r.talk,blink:r.blink,z:i,row:r,frames:st.n,
+      out.push({file:f,png:prog((await pngOf(st.cv)).p),talk:r.talk,blink:r.blink,z:i,row:r,frames:st.n,
         center:[(r.crop.x+r.crop.w/2)*sc-OW/2,(r.crop.y+r.crop.h/2)*sc-OH/2]});free(st.cv);continue}
-    out.push({file:f,png:await fullPng(r),talk:r.talk,blink:r.eyeFolder&&!r.blink?1:r.blink,z:i,row:r});}
+    out.push({file:f,png:prog((await fullPng(r)).p),talk:r.talk,blink:r.eyeFolder&&!r.blink?1:r.blink,z:i,row:r});}
+  }finally{freeOut()}
+  // PNGs are encoded in parallel by the workers
+  for(const o of out)o.png=await o.png;
   return out;
 }
 function dl(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.append(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000)}

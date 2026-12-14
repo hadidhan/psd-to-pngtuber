@@ -1,5 +1,11 @@
 # Rebuild index.html from src/ (run: python3 build.py)
 s = open('src/shell.html', encoding='utf-8').read()
+rd = lambda f: open(f, encoding='utf-8').read()
+# Web Workers: PSD reading (parser + worker), PNG encoding (pako deflate + worker); kept as text in the page
+for part in [rd('src/parser.js'), rd('src/worker_parse.js'), rd('src/vendor/pako_deflate.min.js'), rd('src/worker_png.js')]:
+    assert '</script' not in part.lower()
+s = s.replace('/*WPARSE*/', rd('src/parser.js') + rd('src/worker_parse.js'))
+s = s.replace('/*WPNG*/', rd('src/vendor/pako_deflate.min.js') + '\n' + rd('src/worker_png.js'))
 s = s.replace('/*PARSER*/', open('src/parser.js', encoding='utf-8').read())
 s = s.replace('/*TRANSLATE*/', open('src/translate.js', encoding='utf-8').read())
 s = s.replace('/*RIG*/', open('src/rig.js', encoding='utf-8').read())

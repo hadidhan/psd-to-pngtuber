@@ -99,10 +99,10 @@ async function mergeRemix(sel){
     const pl=placeNew(r,rowsAll,made);
     // picture, scaled like the parts already in the file
     let png,hf=0;
-    if(r.anim){const st=mouthStrip(r,RXF.s);png=await toPng(st.cv);free(st.cv);hf=st.n}
+    if(r.anim){const st=mouthStrip(r,RXF.s);png=await (await pngOf(st.cv)).p;free(st.cv);hf=st.n}
     else{const p=scaledPart(r,Math.min(1,RXF.s));let cv=p.cv;
       if(RXF.s>1){const c=document.createElement('canvas');c.width=Math.round(r.crop.w*RXF.s);c.height=Math.round(r.crop.h*RXF.s);c.getContext('2d').drawImage(r.img,0,0,c.width,c.height);cv=c}
-      png=await toPng(cv);if(cv!==r.img)free(cv)}
+      png=await (await pngOf(cv)).p;if(cv!==r.img)free(cv)}
     const C=mapPt(center(r)),A=mapPt(r.pivot||center(r));
     const P=pl.parent,Rp=P?(P._r||P.r):[0,0];
     if(P&&P._tilt)warn.push(r.name);
