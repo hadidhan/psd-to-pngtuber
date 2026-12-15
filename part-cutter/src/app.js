@@ -861,13 +861,26 @@ async function autoMarks() {
         shapes[i] = { r, T: new AutoMarks.TileMask(W, H).put(r, Sh) };
       }
       // 3. art left between shapes (where a mark was shrunk on both sides) goes to the nearest part; far away it is "unmarked".
-      // In Exactly my marks this reaches only a couple of px past the marks (he draws them tight; more grew parts past them)
       { const REST = nM; let q = [];
         for (let g = 0; g < N; g++) if (lab[g] < 0 && art[g * 4 + 3] > 20) { const x = g % W; if ((x > 0 && lab[g - 1] >= 0) || (x < W - 1 && lab[g + 1] >= 0) || (g >= W && lab[g - W] >= 0) || (g < N - W && lab[g + W] >= 0)) q.push(g); }
-        for (let step = 0; step < (exact ? shrink * 2 + 2 : shrink * 2 + lineW + 2) && q.length; step++) { const upd = []; // Exactly my marks: only the antialiased rim of a mark, not a line width more
+        const near = shrink * 2 + 2, spread = exact ? [] : null; // exact: remember what the spread gave (pixel, step) to check it below
+        for (let step = 0; step < shrink * 2 + lineW + 2 && q.length; step++) { const upd = [];
           for (const g of q) { if (lab[g] >= 0) continue; const x = g % W; let best = -1; for (const p of [g - W, g + W, x > 0 ? g - 1 : -1, x < W - 1 ? g + 1 : -1]) if (p >= 0 && p < N && lab[p] >= 0 && lab[p] < REST && (best < 0 || lab[p] > best)) best = lab[p]; if (best >= 0) upd.push(g, best); }
-          const nxt = []; for (let j = 0; j < upd.length; j += 2) { const g = upd[j]; if (lab[g] >= 0) continue; lab[g] = upd[j + 1]; const x = g % W; for (const p of [g - W, g + W, x > 0 ? g - 1 : -1, x < W - 1 ? g + 1 : -1]) if (p >= 0 && p < N && lab[p] < 0 && art[p * 4 + 3] > 20) nxt.push(p); }
+          const nxt = []; for (let j = 0; j < upd.length; j += 2) { const g = upd[j]; if (lab[g] >= 0) continue; lab[g] = upd[j + 1]; if (spread && step >= near) spread.push(g); const x = g % W; for (const p of [g - W, g + W, x > 0 ? g - 1 : -1, x < W - 1 ? g + 1 : -1]) if (p >= 0 && p < N && lab[p] < 0 && art[p * 4 + 3] > 20) nxt.push(p); }
           q = nxt; }
+        // Exactly my marks: the lineart between two tight marks must still go to a part (else outlines break up and bits are
+        // left over), but a flat area nobody marked (skin under the shirt, next to an arm) must not grow into the part.
+        // So a pixel the spread reached past the mark's rim is taken back when it is connected to art that stayed unmarked,
+        // unless it is a line (clearly darker than the part it went to).
+        if (spread && spread.length) {
+          const lum = g => 0.3 * art[g * 4] + 0.59 * art[g * 4 + 1] + 0.11 * art[g * 4 + 2], sum = new Float64Array(nM), cnt = new Float64Array(nM);
+          const inSp = new Uint8Array(N); for (const g of spread) inSp[g] = 1;
+          for (let g = 0; g < N; g += 3) { const l = lab[g]; if (l >= 0 && !inSp[g] && art[g * 4 + 3] > 200) { sum[l] += lum(g); cnt[l]++; } }
+          const back = new Uint8Array(N), st = [];
+          for (const g of spread) { const x = g % W; for (const p of [g - W, g + W, x > 0 ? g - 1 : -1, x < W - 1 ? g + 1 : -1]) if (p >= 0 && p < N && lab[p] < 0 && art[p * 4 + 3] > 20) { back[g] = 1; st.push(g); break; } }
+          while (st.length) { const g = st.pop(), x = g % W; for (const p of [g - W, g + W, x > 0 ? g - 1 : -1, x < W - 1 ? g + 1 : -1]) if (p >= 0 && p < N && inSp[p] && !back[p]) { back[p] = 1; st.push(p); } }
+          for (const g of spread) if (back[g]) { const l = lab[g], m = cnt[l] ? sum[l] / cnt[l] : 255; if (!(lum(g) < Math.min(110, m * 0.7))) lab[g] = -1; }
+        }
         for (let g = 0; g < N; g++) if (lab[g] < 0 && art[g * 4 + 3] > 20) lab[g] = REST; }
       const REST = nM;
       if (window.__AMDBG) window.__AMDBG = { lab, w: W, h: H, s: 1, names: parts.map(p => p.name) }; // for tests
