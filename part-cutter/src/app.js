@@ -831,6 +831,10 @@ async function autoMarks() {
   const groups = [], targeted = new Set();
   for (const sub of M.kids) { if (!sub.kids || sub.hidden) continue; const t = byName.get(key(sub.name)); if (!t) continue; const ps = leavesOf(sub); if (!ps.length) continue; groups.push({ name: t[0].name, targets: t, parts: ps }); t.forEach(x => targeted.add(x)); }
   const inSet = (n, set) => { for (let p = n; p; p = folderOf(p)) if (set.has(p)) return true; return false; };
+  // Shadows work the same way: a folder inside SHADOW named like a layer holds the shadows for that layer's group.
+  const groupShadows = new Map(), takenSh = new Set();
+  if (S) for (const sub of S.kids) { if (!sub.kids || sub.hidden) continue; const g = groups.find(g => key(g.name) === key(sub.name)); if (!g) continue; const ls = leavesOf(sub); groupShadows.set(g, [...(groupShadows.get(g) || []), ...ls]); ls.forEach(l => takenSh.add(l)); }
+  const mainShadows = shadows.filter(l => !takenSh.has(l));
   const grouped = new Set(groups.flatMap(g => g.parts)), restParts = allParts.filter(p => !grouped.has(p));
   const total = allParts.length;
   showBusy('Reading the art and ' + total + ' marks…'); await tick();
@@ -939,13 +943,13 @@ async function autoMarks() {
     const results = []; let done = 0;
     const firstLeafPos = test => { let best = Infinity; const r2 = arr => { for (const n of arr) { if (n === M || n === S || n === paper || n.hidden) continue; if (n.kids) r2(n.kids); else if (test(n)) best = Math.min(best, order.get(n)); } }; r2(D.root); return best; };
     if (restParts.length) {
-      const res = await cutGroup(restParts, n => base(n) && !targeted.has(n), shadows, groups.length ? 'Main art: ' : '', 0, restParts.length / total);
+      const res = await cutGroup(restParts, n => base(n) && !targeted.has(n), mainShadows, groups.length ? 'Main art: ' : '', 0, restParts.length / total);
       done += restParts.length; if (res) results.push({ name: 'Parts', pos: firstLeafPos(n => !inSet(n, targeted)), ...res });
     }
     for (const g of groups) {
       const anc = new Set(); for (const t of g.targets) for (let p = folderOf(t); p; p = folderOf(p)) anc.add(p);
       const tset = new Set(g.targets);
-      const res = await cutGroup(g.parts, n => base(n) && (anc.has(n) || inSet(n, tset)), [], g.name + ': ', done / total, (done + g.parts.length) / total);
+      const res = await cutGroup(g.parts, n => base(n) && (anc.has(n) || inSet(n, tset)), groupShadows.get(g) || [], g.name + ': ', done / total, (done + g.parts.length) / total);
       done += g.parts.length; if (res) results.push({ name: g.name, pos: Math.min(...g.targets.map(t => order.get(t))), ...res });
     }
     if (!results.length) { hideBusy(); return status('There is no visible art outside the MARKS folder to cut.'); }
