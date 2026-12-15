@@ -888,9 +888,7 @@ async function autoMarks() {
         for (let g = 0; g < N; g++) if (lab[g] < 0 && art[g * 4 + 3] > 20) lab[g] = REST; }
       const REST = nM;
       if (window.__AMDBG) window.__AMDBG = { lab, w: W, h: H, s: 1, names: parts.map(p => p.name) }; // for tests
-      // Cast shadows. Each separate blob of the shadow marks lies on ONE part: the one furthest back among the parts
-      // that fill a good share of the blob and are clearly darker inside it than around it (the skin a strand casts
-      // its shadow on). The strand itself, also under the loosely painted blob, keeps its own shading.
+      // Cast shadows: each separate blob of the shadow marks is checked on its own (who casts it, who it falls on; below).
       const shadowFor = new Map(); // part index -> tile mask of the blobs that lie on it
       if (shadows.length) {
         const SMt = new AutoMarks.TileMask(W, H); for (const L of shadows) { const r0 = inter(rectOf(L), docR); if (r0) SMt.put(r0, maskCrop([L], r0), 'or'); }
@@ -905,11 +903,23 @@ async function autoMarks() {
           const notB = Uint8Array.from(inB, v => v ? 0 : 1), dB = Core.distIn(notB, bw, bh), ring = new Map(), mine = new Map();
           for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) { const q = y * bw + x, g = (r.y + y) * W + r.x + x, l = lab[g]; if (l < 0 || l >= nM || art[g * 4 + 3] < 128) continue;
             if (inB[q]) { (mine.get(l) || mine.set(l, []).get(l)).push(g); } else if (dB[q] >= 6 && dB[q] <= 30) { (ring.get(l) || ring.set(l, []).get(l)).push(Lst(g)); } }
-          let target = -1;
-          for (const [l, ps] of mine) { const rg = ring.get(l); if (!rg || rg.length < 20 || ps.length < px.length * 0.15) continue; rg.sort((a, b) => a - b); const ref = rg[rg.length >> 1];
-            let dk = 0; for (const g of ps) if (Lst(g) < ref - 4) dk++; if (dk >= ps.length * 0.3 && l > target) target = l; }
-          if (target < 0) continue;
-          let M2 = shadowFor.get(target); if (!M2) shadowFor.set(target, M2 = new AutoMarks.TileMask(W, H)); const bm = new Uint8Array(r.w * r.h); for (const g of px) bm[((g / W | 0) - r.y) * r.w + (g % W) - r.x] = 1; M2.put(r, bm, 'or'); } }
+          // A shadow is cast by a part in front onto parts behind it. The blob is usually painted over both: the strand
+          // casting it and the skin (or hair) it falls on. So the frontmost part that fills a good share of the blob
+          // (>= 10%) is taken as the caster and keeps its pixels; every part behind it that has a real share here
+          // (>= 3%) and is clearly darker inside than around (>= 30% of its pixels) loses the shadow. If only one part
+          // fills the blob (painted on the shadow alone), that part is the one it falls on.
+          // (Before Dec 15 only ONE part, the backmost with >= 15%, got each blob: a shadow over two skin parts, or a
+          // skin part at 14.8%, was left in place.)
+          const cand = [];
+          for (const [l, ps] of mine) { const rg = ring.get(l); if (!rg || rg.length < 20) continue; rg.sort((a, b) => a - b); const ref = rg[Math.floor(rg.length * 0.7)]; // same test as the removal in buildPart
+            let dk = 0; for (const g of ps) { const v = Lst(g); if (v < ref - 4 && v > Math.max(ref - 45, ref * 0.55)) dk++; }
+            if (window.__shadowStats) window.__shadowStats.push({ blob: px.length, at: [x0, y0], part: parts[l].name, l, ps: ps.length, dk, ring: rg.length, ref: Math.round(ref) });
+            cand.push({ l, share: ps.length / px.length, dark: dk / ps.length }); }
+          const big = cand.filter(c => c.share >= 0.1).sort((a, b) => a.l - b.l), caster = big.length > 1 ? big[0].l : -1;
+          const recv = cand.filter(c => c.l !== caster && c.l > caster && c.share >= 0.03 && c.dark >= 0.3).map(c => c.l);
+          if (!recv.length) continue;
+          const bm = new Uint8Array(r.w * r.h); for (const g of px) bm[((g / W | 0) - r.y) * r.w + (g % W) - r.x] = 1;
+          for (const target of recv) { let M2 = shadowFor.get(target); if (!M2) shadowFor.set(target, M2 = new AutoMarks.TileMask(W, H)); M2.put(r, bm, 'or'); } } }
       const shadowCrop = (i, r) => { const M2 = shadowFor.get(i); if (!M2 || !M2.any(r)) return null; const o = M2.crop(r); return o.some(v => v) ? o : null; };
       // 4. each part: its own pixels, and its shape where parts in front cover it, patched
       const out = [], bad = [], empty = [], mode = T.fill === 'main' ? null : T.fill; let nShadow = 0;

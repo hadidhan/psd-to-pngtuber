@@ -471,9 +471,16 @@ const AutoMarks = (() => {
           if (dOut[k] <= 14) blobs[comp[q]].px.push(k); // the soft edge of the shadow often goes past the painted mark: checked too
           if (dOut[k] > 14) { blobs[comp[q]].ring.push(L(k)); nr++; } }
         sh = new Uint8ClampedArray(n * 4); let ns = 0;
-        for (const B of blobs) { if (B.ring.length < 20) continue; B.ring.sort((a, b) => a - b); const ref = B.ring[B.ring.length >> 1];
+        // Each pixel is compared with the nearest pixel of this part outside the shadow and its soft edge (same spot on
+        // the picture, so an eye or a line next to skin is compared with eye or line, not with the skin). A shadow only
+        // darkens what is under it, so a pixel far darker than that (lineart, pupils next to skin) is never taken.
+        const refM = new Uint8Array(n); for (let k = 0; k < n; k++) if (!shadow[k] && lab[k] === i && src[k] && dOut[k] > 14) refM[k] = 1;
+        const nearR = Core.nearestIndex(refM, w, h);
+        const refL = k => { const q = nearR[k]; if (q < 0) return -1; let s = 0, c = 0; const qx = q % w, qy = (q / w) | 0; // a small average there, so one stray pixel does not decide
+          for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const x = qx + dx, y = qy + dy; if (x < 0 || y < 0 || x >= w || y >= h) continue; const p = y * w + x; if (refM[p]) { s += L(p); c++; } } return c ? s / c : -1; };
+        for (const B of blobs) { if (B.ring.length < 20) continue;
           const mine = B.px.filter(k => lab[k] === i && src[k]); if (!mine.length) continue;
-          const dark = mine.filter(k => L(k) < ref - 4);
+          const dark = mine.filter(k => { const ref = refL(k); if (ref < 0) return false; const v = L(k); return v < ref - 4 && v > Math.max(ref - 45, ref * 0.55); }); // a shadow darkens by a share of the colour, not to black
           for (const k of dark) { for (let ch = 0; ch < 4; ch++) sh[k * 4 + ch] = rgba[k * 4 + ch]; src[k] = 0; fill[k] = 1; hid++; ns++; } }
         { if (globalThis.__shadowStats) globalThis.__shadowStats.push({ i, under: inS.length, dark: ns, ring: nr });
           if (!ns) sh = null; } } }
