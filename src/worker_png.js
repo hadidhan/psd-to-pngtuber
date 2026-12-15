@@ -64,13 +64,14 @@ function thumbPNG(W,H,px,x0,y0,w,h){
     out[i*4]=acc[i*4]/a;out[i*4+1]=acc[i*4+1]/a;out[i*4+2]=acc[i*4+2]/a;out[i*4+3]=a*k}
   return encodePNG(tw,th,out,0,0,tw,th);
 }
-self.onmessage=async e=>{const m=e.data;
-  try{
-    let png;
-    if(m.op==='bitmap'){
-      const c=new OffscreenCanvas(m.W,m.H);c.getContext('2d').drawImage(m.bmp,m.x,m.y);m.bmp.close();
-      png=new Uint8Array(await (await c.convertToBlob({type:'image/png'})).arrayBuffer());c.width=c.height=0;
-    }else{const px=new Uint8ClampedArray(m.buf);png=m.op==='thumb'?thumbPNG(m.W,m.H,px,m.x,m.y,m.w,m.h):encodePNG(m.W,m.H,px,m.x,m.y,m.w,m.h)}
-    self.postMessage({id:m.id,png:png.buffer},[png.buffer]);
-  }catch(err){if(m.bmp)m.bmp.close();self.postMessage({id:m.id,error:err&&err.message||String(err)})}
+// one task -> PNG bytes (also used on the page itself when workers are not allowed)
+async function pngTask(m){
+  if(m.op==='bitmap'){
+    const c=new OffscreenCanvas(m.W,m.H);c.getContext('2d').drawImage(m.bmp,m.x,m.y);m.bmp.close();
+    const png=new Uint8Array(await (await c.convertToBlob({type:'image/png'})).arrayBuffer());c.width=c.height=0;return png}
+  const px=new Uint8ClampedArray(m.buf);return m.op==='thumb'?thumbPNG(m.W,m.H,px,m.x,m.y,m.w,m.h):encodePNG(m.W,m.H,px,m.x,m.y,m.w,m.h);
+}
+if(typeof WorkerGlobalScope!=='undefined'&&self instanceof WorkerGlobalScope)self.onmessage=async e=>{const m=e.data;
+  try{const png=await pngTask(m);self.postMessage({id:m.id,png:png.buffer},[png.buffer])}
+  catch(err){if(m.bmp)m.bmp.close();self.postMessage({id:m.id,error:err&&err.message||String(err)})}
 };

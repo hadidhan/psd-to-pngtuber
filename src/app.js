@@ -278,22 +278,34 @@ function readPSD(file){
   let w;try{w=new Worker(workerURL('w-parse'))}catch(e){return parsePSD(file,(i,n)=>status('Reading layer '+i+' of '+n+' …'))}
   return new Promise((res,rej)=>{
     const fail=m=>{w.terminate();rej(new Error(m))};
-    w.onmessage=e=>{const m=e.data;
+    let got=false;
+    w.onmessage=e=>{const m=e.data;got=true;
       if(m.type==='progress')status('Reading layer '+m.i+' of '+m.n+' …');
       else if(m.type==='done'){w.terminate();res(m.doc)}
       else fail(m.memory||/allocation failed|out of memory/i.test(m.message)?'Not enough memory to read this file. Close other tabs, or hide or merge layers you do not need, then try again.':m.message)};
-    w.onerror=e=>{e.preventDefault();fail('The file could not be read'+(e.message?' ('+e.message+')':'')+'. It may be too big for the memory left in this tab: close other tabs and try again.')};
+    w.onerror=e=>{e.preventDefault();
+      // the worker was not allowed to start here: read the file on the page instead
+      if(!got){w.terminate();res(parsePSD(file,(i,n)=>status('Reading layer '+i+' of '+n+' …')));return}
+      fail('The file could not be read'+(e.message?' ('+e.message+')':'')+'. It may be too big for the memory left in this tab: close other tabs and try again.')};
     w.postMessage({file})})}
 // drop the canvases of the previous file
 function freeLayers(){if(!doc)return;dropLayerCanvases();const walk=g=>{for(const c of g.children){if(c.type==='group')walk(c);else if(c.px)c.px.buf=null}};walk(doc.root);
   for(const r of rows){if(r.img)free(r.img);if(r.frames)r.frames.forEach(f=>free(f.cv));if(r.thumb)URL.revokeObjectURL(r.thumb)}}
 // PNG encoder workers (one per CPU core, minus one; at least two): PNGs are made in parallel and off the main thread
-const Pool={ws:[],q:[],id:0};
-function poolStart(){if(Pool.ws.length)return;const n=Math.max(2,Math.min(8,(navigator.hardwareConcurrency||4)-1));
-  for(let i=0;i<n;i++)Pool.ws.push(newPngWorker())}
+// Some places do not allow workers (for example a page shown inside another site's preview); then the same
+// encoder runs on the page itself (Pool.here), slower but the result is the same.
+const Pool={ws:[],q:[],id:0,here:false};
+function poolStart(){if(Pool.ws.length||Pool.here)return;const n=Math.max(2,Math.min(8,(navigator.hardwareConcurrency||4)-1));
+  try{for(let i=0;i<n;i++)Pool.ws.push(newPngWorker())}catch(e){console.warn('PNG workers not allowed here, encoding on the page:',e);poolHere()}}
+// stop the workers and run every waiting (and running) job on the page
+function poolHere(){Pool.here=true;const js=Pool.ws.map(w=>w.job).filter(Boolean).concat(Pool.q.splice(0));
+  for(const w of Pool.ws)w.terminate();Pool.ws=[];for(const j of js)pngTask(j.msg).then(j.res,j.rej)}
 function newPngWorker(){const w=new Worker(workerURL('w-png'));w.job=null;
-  w.onmessage=e=>{const j=w.job;w.job=null;pump();if(e.data.error)j.rej(new Error(e.data.error));else j.res(new Uint8Array(e.data.png))};
-  w.onerror=e=>{e.preventDefault();const j=w.job;Pool.ws.splice(Pool.ws.indexOf(w),1,newPngWorker());w.terminate();
+  w.onmessage=e=>{w.ok=Pool.ok=true;const j=w.job;w.job=null;if(j.copy&&j.msg.bmp)j.msg.bmp.close();pump();if(e.data.error)j.rej(new Error(e.data.error));else j.res(new Uint8Array(e.data.png))};
+  w.onerror=e=>{e.preventDefault();
+    // the worker never started (blocked script): fall back to the page
+    if(!w.ok){poolHere();return}
+    const j=w.job;Pool.ws.splice(Pool.ws.indexOf(w),1,newPngWorker());w.terminate();
     if(j)j.rej(new Error('Making a PNG failed'+(e.message?' ('+e.message+')':'')+'. The browser may be out of memory: close other tabs, or pick a smaller Output size.'));pump()};
   return w}
 // a worker making a full-canvas PNG holds a W*H canvas: run fewer at once for big canvases (about 1 GB in total)
@@ -301,8 +313,10 @@ function pump(){
   for(const w of Pool.ws){if(w.job||!Pool.q.length)continue;
     const used=Pool.ws.reduce((a,x)=>a+(x.job?x.job.cost:0),0),j=Pool.q[0];
     if(used&&used+j.cost>2**30)break;
-    Pool.q.shift();w.job=j;w.postMessage(j.msg,[j.msg.bmp||j.msg.buf])}}
+    // until a worker has answered once, send copies (not moved), so a blocked worker cannot lose the pixels
+    Pool.q.shift();w.job=j;j.copy=!Pool.ok;w.postMessage(j.msg,Pool.ok?[j.msg.bmp||j.msg.buf]:[])}}
 function job(op,W0,H0,px,x,y,w,h){poolStart();const msg={id:++Pool.id,op,W:W0,H:H0,x,y,w,h};if(op==='bitmap')msg.bmp=px;else msg.buf=px.buffer;
+  if(Pool.here)return pngTask(msg);
   return new Promise((res,rej)=>{Pool.q.push({msg,cost:op==='bitmap'?W0*H0*4:0,res,rej});pump()})}
 // the browser's own PNG encoder, inside the workers (falls back to the pako encoder without OffscreenCanvas)
 const NATIVE=typeof OffscreenCanvas!=='undefined'&&typeof createImageBitmap!=='undefined'&&!!OffscreenCanvas.prototype.convertToBlob;
@@ -336,17 +350,20 @@ async function build(){
     const md=$('#mode').value,parentName=p.path[p.path.length-1];
     // "Left"/"Kiri"/"1" alone says nothing: add the folder name ("Ears" + "Kiri" -> "Ears Kiri" -> "Ears Left")
     const bare=/^\s*((left|right|kiri|kanan|l|r|\d+|front|back|depan|belakang)|(layer|lapisan|レイヤー)\s*\d*)\s*$/i.test(p.name);
-    const base=(p.isBase&&p.name.trim().toLowerCase()==='base')?parentName:(md==='layer'&&p.path.length)?parentName+' - '+p.name:(bare&&parentName)?parentName+' '+p.name:p.name;
+    let base=(p.isBase&&p.name.trim().toLowerCase()==='base')?parentName:(md==='layer'&&p.path.length)?parentName+' - '+p.name:(bare&&parentName)?parentName+' '+p.name:p.name;
     const g=guess(p.path.concat(p.name).join(' ')+' '+translateName(p.path.concat(p.name).join(' ')));
     const paper=/^(paper|kertas|用紙)$/i.test(p.name.trim());
     const key=p.path.concat(p.name).join('\u0001')+'\u0001'+i;
-    const row={key,geo,crop,img,nclip:p.nclip||0,clipOf:p.clipOf||null,partRef:p,eyeFolder:p.eyeFolder||null,eyeRole:p.eyeRole||null,joints:p.joints,isBase:p.isBase,orig:base,name:nameFor(base),path:p.path,thumb:'',talk:g.talk,blink:g.blink,isMouth:g.isMouth,isEye:g.isEye,on:!paper,hidden:p.node.hidden};
+    // "Tail (Appendage)": becomes a wiggling appendage in Remix; the tag is not part of the name
+    const isApp=APPEND.test(base);if(isApp)base=base.replace(APPEND,' ').replace(/\s+/g,' ').trim()||'Appendage';
+    const row={key,geo,crop,img,append:isApp,nclip:p.nclip||0,clipOf:p.clipOf||null,partRef:p,eyeFolder:p.eyeFolder||null,eyeRole:p.eyeRole||null,joints:p.joints,isBase:p.isBase,orig:base,name:nameFor(base),path:p.path,thumb:'',talk:g.talk,blink:g.blink,isMouth:g.isMouth,isEye:g.isEye,on:!paper,hidden:p.node.hidden};
     const old=prev.get(key);if(old&&old.orig===base)Object.assign(row,{name:old.name,edited:old.edited,talk:old.talk,blink:old.blink,on:old.on,kept:true,oldParent:old.parentKey,oldMotion:old.motion});
     rows.push(row);thumbs.push(thumb.then(u=>row.thumb=u));
     status('Building part '+(i+1)+' of '+total+' …');
     await new Promise(r=>setTimeout(r,0));
   }
   freeFull();
+  for(const r of rows)if(r.append)r.app=appGeo(r,rows);
   await Promise.all(thumbs);
   // eye folders: open-eye parts. Remix makes the folder blink; PNGTuber+ has no folders, so each part hides on blink.
   for(const r of rows)if(r.eyeFolder)r.blink=0;
@@ -442,8 +459,9 @@ async function remixFile(sel){
   let n0=0;
   for(const r of sel){
     status('Making image '+(++n0)+' of '+sel.length+' …');
-    let png,center,anim=null;
+    let png,center,anim=null,aw=0,ah=0;
     if(r.anim){anim=mouthStrip(r,sc);png=(await pngOf(anim.cv)).p;free(anim.cv);center=[(r.crop.x+r.crop.w/2)*sc-OW/2,(r.crop.y+r.crop.h/2)*sc-OH/2]}
+    else if(r.append&&r.app){const c=appImage(r,sc);aw=c.width;ah=c.height;png=(await pngOf(c)).p;free(c);center=world(r.app.origin)}
     else{const p=scaledPart(r,sc),cw=p.cv.width,ch=p.cv.height;png=(await pngOf(p.cv)).p;if(p.cv!==r.img)free(p.cv);center=[p.x+cw/2-OW/2,p.y+ch/2-OH/2]}
     let pk=r.eyeFolder?resolve(r.parentKey):(rigOn?resolve(r.parentKey):null);
     if(r.clipOfKey&&on.has(r.clipOfKey))pk=r.clipOfKey;
@@ -466,6 +484,8 @@ async function remixFile(sel){
       // the iris can move about 6% of the sclera's width and 9% of its height each way
       const mx=Math.max(2,Math.round(s2.crop.w*sc*.06)),my=Math.max(2,Math.round(s2.crop.h*sc*.09));
       Object.assign(st,{follow_type:I(0),pos_x_min:F(-mx),pos_x_max:F(mx),pos_y_min:F(-my),pos_y_max:F(my)})}
+    // appendage: its origin is the root of the tail and the strip starts there (offset 0)
+    if(r.append&&r.app){nodes.push({key:r.key,name:r.name,parentKey:pk,anchor:center,center,png,state:st,extra:appState(r,sc,aw,ah),type:'WiggleApp',ord:idx.get(r.key)});continue}
     nodes.push({key:r.key,name:r.name,parentKey:pk,anchor:world(pivotOf(r,all)),center,png,state:st,ord:idx.get(r.key)});
   }
   if(tree)for(const n of tree.nodes.values()){const c=world(n.pivot);
@@ -500,6 +520,60 @@ function folderTree(sel){
 let blankPng=null;async function blank(){if(!blankPng)blankPng=await job('png',1,1,new Uint8ClampedArray(4),0,0,1,1);return blankPng}
 function mouthFps(){return Math.min(60,Math.max(1,+$('#mfps').value||8))}
 function countText(){const on=rows.filter(r=>r.on),{OW,OH}=sizeNow();return on.length+' of '+rows.length+' parts selected · '+OW+' × '+OH+' px'}
+// ===== Appendages (Remix wiggle tails) =====
+// A part whose name has "(Appendage)" becomes a PNGTube Remix appendage (sprite type WiggleApp, the
+// Wiggly Appendage addon): a strip drawn along a chain of segments that swings with the model's movement.
+// Remix wants the picture lying flat, base on the left and tip on the right, so the tail is turned:
+// its base is the end nearer the rest of the character, its tip the pixel farthest from the base.
+const APPEND=/\s*[(\[]\s*(appendage|append|wiggle)\s*[)\]]\s*/i;
+function appGeo(r,all){
+  const w=r.crop.w,h=r.crop.h,d=r.img.getContext('2d').getImageData(0,0,w,h).data;
+  const step=Math.max(1,Math.ceil(Math.sqrt(w*h/250000)));  // at most ~250k sample pixels
+  const xs=[],ys=[];
+  for(let y=0;y<h;y+=step)for(let x=0;x<w;x+=step)if(d[(y*w+x)*4+3]>40){xs.push(x+r.crop.x+.5);ys.push(y+r.crop.y+.5)}
+  if(xs.length<3)return null;
+  const n=xs.length;let mx=0,my=0;for(let i=0;i<n;i++){mx+=xs[i];my+=ys[i]}mx/=n;my/=n;
+  // main direction of the shape (principal axis)
+  let sxx=0,syy=0,sxy=0;for(let i=0;i<n;i++){const a=xs[i]-mx,b=ys[i]-my;sxx+=a*a;syy+=b*b;sxy+=a*b}
+  const ang=.5*Math.atan2(2*sxy,sxx-syy),ux=Math.cos(ang),uy=Math.sin(ang);
+  const pr=xs.map((x,i)=>(x-mx)*ux+(ys[i]-my)*uy),sorted=pr.slice().sort((a,b)=>a-b);
+  const lo=sorted[Math.floor(n*.06)],hi=sorted[Math.floor(n*.94)];
+  const endPt=sel=>{let ex=0,ey=0,c=0;for(let i=0;i<n;i++)if(sel(pr[i])){ex+=xs[i];ey+=ys[i];c++}return [ex/c,ey/c]};
+  const A=endPt(v=>v<=lo),B=endPt(v=>v>=hi);
+  // the rest of the character (other parts in use, weighted by size)
+  let cx=0,cy=0,cw=0;for(const o of all){if(o===r||!o.on||o.append)continue;const a=o.crop.w*o.crop.h;cx+=(o.crop.x+o.crop.w/2)*a;cy+=(o.crop.y+o.crop.h/2)*a;cw+=a}
+  const C=cw?[cx/cw,cy/cw]:[W/2,H/2],dd=(p,q)=>Math.hypot(p[0]-q[0],p[1]-q[1]);
+  const base=dd(A,C)<=dd(B,C)?A:B;
+  // tip: the farthest pixels from the base (mean of the farthest 2%)
+  const dist=xs.map((x,i)=>Math.hypot(x-base[0],ys[i]-base[1])),ds=dist.slice().sort((a,b)=>a-b),cut=ds[Math.floor(n*.98)];
+  let tx=0,ty=0,c=0;for(let i=0;i<n;i++)if(dist[i]>=cut){tx+=xs[i];ty+=ys[i];c++}
+  const tip=[tx/c,ty/c],th=Math.atan2(tip[1]-base[1],tip[0]-base[0]),cs=Math.cos(th),sn=Math.sin(th);
+  // extent along the base->tip line (s) and across it (t), from every opaque pixel corner
+  let s0=Infinity,s1=-Infinity,t1=0;
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++)if(d[(y*w+x)*4+3]){
+    for(const [qx,qy] of [[x,y],[x+1,y],[x,y+1],[x+1,y+1]]){const ax=qx+r.crop.x-base[0],ay=qy+r.crop.y-base[1];
+      const s=ax*cs+ay*sn,t=-ax*sn+ay*cs;if(s<s0)s0=s;if(s>s1)s1=s;if(Math.abs(t)>t1)t1=Math.abs(t)}}
+  const L=s1-s0,Wd=2*t1+2,origin=[base[0]+cs*s0,base[1]+sn*s0];
+  return {theta:th,origin,L,Wd,base,tip};
+}
+// how the appendage moves, from its length: short = quick and springy, long = slow and graceful.
+// t: 0 for a tail ~10% of the canvas height or less, 1 for ~45% or more
+function appFeel(r){const t=Math.max(0,Math.min(1,(r.app.L/H-.1)/.35)),lerp=(a,b)=>a+(b-a)*t;
+  return {t,segments:Math.round(lerp(4,8)),stiffness:+lerp(28,10).toFixed(1),momentum:+lerp(20,9).toFixed(1),damping:+lerp(4,6).toFixed(1),
+    comeback:+lerp(.6,.3).toFixed(2),maxAngle:+lerp(.5,.32).toFixed(2),word:t<.34?'short: quick, springy':t<.67?'medium: relaxed swing':'long: slow, graceful'}}
+// the appendage picture: turned so the tail lies flat (base left, tip right), centred on its line, at output scale sc
+function appImage(r,sc){const a=r.app,cs=Math.cos(a.theta),sn=Math.sin(a.theta);
+  const w=Math.max(1,Math.ceil(a.L*sc)),h=Math.max(2,Math.ceil(a.Wd*sc)),c=cnv(w,h),x=c.getContext('2d');x.imageSmoothingQuality='high';
+  const dx=r.crop.x-a.origin[0],dy=r.crop.y-a.origin[1];
+  x.setTransform(sc*cs,-sc*sn,sc*sn,sc*cs,sc*(cs*dx+sn*dy),sc*(-sn*dx+cs*dy)+h/2);x.drawImage(r.img,0,0);return c}
+// Remix appendage settings (state keys of Remix 1.4.5 append_object.gd), at output scale sc
+function appState(r,sc,imgW,imgH){const f=appFeel(r);
+  return {wiggle_segm:I(f.segments),wiggle_curve:F(0),wiggle_stiff:F(f.stiffness),wiggle_max_angle:F(f.maxAngle),wiggle_physics_stiffness:F(2.5),
+    wiggle_gravity:V2(0,0),wiggle_closed_loop:false,width:F(imgH),segm_length:F(+(imgW/f.segments).toFixed(2)),subdivision:I(5),
+    auto_wag:false,wag_mini:F(-180),wag_max:F(180),wag_speed:F(.5),wag_freq:F(.02),
+    max_angular_momentum:F(f.momentum),damping:F(f.damping),comeback_speed:F(f.comeback),flip_h:false,flip_v:false,
+    tile:I(2),anchor_id:null,keep_length_anchor:false,appendage_angle:F(+(r.app.theta*180/Math.PI).toFixed(2)),max_anchor_stretch:F(999999),
+    mirror_anchor_movement_h:false,mirror_anchor_movement_v:false,sync_appendage:null}}
 function render(){
   $('#mouthOpts').style.display=rows.some(r=>r.anim)?'contents':'none';
   // show top layer first, like the CSP layer palette
@@ -508,7 +582,7 @@ function render(){
   <td><input type="checkbox" data-i="${i}" data-k="on" ${r.on?'checked':''} aria-label="Include ${esc(r.name)}"></td>
   <td><img src="${r.thumb}" alt=""></td>
   <td><input type="text" data-i="${i}" data-k="name" value="${esc(r.name)}" aria-label="Part name">
-    <small>${r.name!==r.orig?'From: '+esc(r.orig)+(r.path.length?' · ':''):''}${esc(r.path.join(' › '))}${r.nclip?` · <b>includes ${r.nclip} clipped layer${r.nclip>1?'s':''}</b>`:''}${r.clipOfKey?' · clipped to the layer below':''}${RXF?(r.rx?' · already in the .pngRemix':' · <b>new: will be added</b>'):''}${r.anim?' · <b>'+r.frames.length+' mouth shapes → strip of '+mouthOrder(r.frames.length).length+' frames</b>':''}</small></td>
+    <small>${r.name!==r.orig?'From: '+esc(r.orig)+(r.path.length?' · ':''):''}${esc(r.path.join(' › '))}${r.nclip?` · <b>includes ${r.nclip} clipped layer${r.nclip>1?'s':''}</b>`:''}${r.clipOfKey?' · clipped to the layer below':''}${RXF?(r.rx?' · already in the .pngRemix':' · <b>new: will be added</b>'):''}${r.anim?' · <b>'+r.frames.length+' mouth shapes → strip of '+mouthOrder(r.frames.length).length+' frames</b>':''}${r.append?(r.app?' · <b class="app">〰 Appendage, '+Math.round(r.app.L)+' px long ('+appFeel(r).word+')'+($('#target').value==='pt'?'; wiggles in Remix only, a normal part in PNGTuber+':'')+'</b>':' · <b>Appendage: no pixels found</b>'):''}</small></td>
   <td><select data-i="${i}" data-k="talk" aria-label="Mouth"><option value="0">Always</option><option value="1">When silent</option><option value="2">When talking</option></select></td>
   <td><select data-i="${i}" data-k="blink" aria-label="Eyes"><option value="0">Always</option><option value="1">When eyes open</option><option value="2">When blinking</option></select></td>
   ${r.eyeFolder?`<td><small class="fixed">${r.eyeRole==='pupil'?'Sclera · follows mouse':'Eye folder “'+esc(r.eyeFolder.name)+'”'+(r.eyeRole==='sclera'?' · clips pupil':'')}</small></td>`:`<td><select data-i="${i}" data-k="parentKey" aria-label="Parent"><option value="">None</option>${order.filter(j=>j!==i).map(j=>`<option value="${esc(rows[j].key)}">${esc(rows[j].name)}</option>`).join('')}</select></td>`}
@@ -610,3 +684,5 @@ $('#file').addEventListener('change',e=>{if(e.target.files[0])load(e.target.file
 ['dragenter','dragover'].forEach(t=>drop.addEventListener(t,e=>{e.preventDefault();drop.classList.add('hot')}));
 ['dragleave','drop'].forEach(t=>drop.addEventListener(t,e=>{e.preventDefault();drop.classList.remove('hot')}));
 drop.addEventListener('drop',e=>{const f=e.dataTransfer.files[0];if(f)load(f)});
+// "How to use" steps: folded by default so the drop box is near the top; open/closed is remembered
+for(const [id,k] of [['#how','p2p_how'],['#appguide','p2p_appguide']])try{const how=$(id);how.open=localStorage.getItem(k)==='1';how.addEventListener('toggle',()=>{try{localStorage.setItem(k,how.open?'1':'0')}catch(e){}})}catch(e){}

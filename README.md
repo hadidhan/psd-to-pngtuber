@@ -68,6 +68,12 @@ Folders that contain an eye folder are always opened so the eye parts stay separ
 ## Output size
 Use **Output size** to export smaller PNGs (75%, 50%, 37.5%, 25% of the canvas) when the files are too heavy. Downscaling is done in steps for clean edges, and the total PNG size is shown next to the part count.
 
+## Wiggly tails and hair (Remix appendages)
+Add `(Appendage)` to a layer name in Clip Studio Paint (`Tail (Appendage)`, `Hair strand (Appendage)`). In the PNGTube Remix export that part becomes an appendage (Remix's Wiggle Appendage), which swings with the model's movement:
+- The base is the end nearest the rest of the character, the tip the point farthest from the base. The picture is turned so it lies flat (base left, tip right, as Remix needs) and **Angle** is set so it points the way it was drawn. Width and Length come from the picture.
+- The movement comes from the length: a short appendage (about 10% of the canvas height) is quick and springy (4 segments, Stiffness 28, Momentum 20), a long one (45% or more) slow and graceful (8 segments, Stiffness 10, Momentum 9), blended in between.
+- PNGTuber+ has no appendages, so there it stays a normal part. The page has a guide to every Wiggle setting for fine-tuning in Remix.
+
 ## Big files
 - The PSD is read in a background worker, piece by piece: the layer list first, then only the pixels of the visible layers (the merged preview image and the thumbnail inside the PSD are never read). The page stays responsive while it reads.
 - Each layer is kept only inside its own box of non-transparent pixels, cut to the canvas; each part is drawn on a canvas the size of its own box, not the whole canvas.

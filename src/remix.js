@@ -84,6 +84,9 @@ function makeRemix(nodes){
     const C=n.center,A=n.anchor,PC=n.p?n.p.center:[0,0];
     const ov=Object.assign({position:V2(A[0]-PC[0],A[1]-PC[1]),offset:V2(C[0]-A[0],C[1]-A[1]),z_index:I(0)},n.state||{});  // z order is left to the artist; the tree keeps the PSD order
     for(const [k,v] of Object.entries(ov))dset(st,k,v);
+    // keys the template does not have (appendage settings) are added
+    if(n.extra)for(const [k,v] of Object.entries(n.extra)){const e=st[1].find(([kk])=>kk[1]===k);if(e)e[1]=v;else st[1].push([['sn',k],v])}
+    if(n.type)dset(s,'sprite_type',['s',n.type]);
     dset(s,'sprite_name',['s',n.name]);dset(s,'sprite_id',F(n.sid));dset(s,'parent_id',F(n.p?n.p.sid:0));
     dset(s,'image_id',I(n.png?n.iid:0));
     sprites.push(s);

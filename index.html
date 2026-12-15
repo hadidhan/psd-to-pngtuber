@@ -6,50 +6,138 @@
 <title>PSD to PNGTuber+ / Remix</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 64 64%22%3E%3Cdefs%3E%3ClinearGradient id=%22g%22 x1=%220%22 y1=%220%22 x2=%221%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%237c6cff%22/%3E%3Cstop offset=%221%22 stop-color=%22%233fb8ff%22/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width=%2264%22 height=%2264%22 rx=%2216%22 fill=%22url(%23g)%22/%3E%3Cpath d=%22M32 12 52 23 32 34 12 23z%22 fill=%22%23fff%22/%3E%3Cpath d=%22m12 32 20 11 20-11M12 41l20 11 20-11%22 stroke=%22%23fff%22 stroke-width=%225%22 fill=%22none%22 stroke-linejoin=%22round%22 stroke-linecap=%22round%22/%3E%3C/svg%3E">
 <style>
-:root{color-scheme:light dark;--bg:light-dark(#fbf8ef,#17150f);--card:light-dark(#fff,#221f17);--ink:light-dark(#1f1c14,#f3eedf);--mute:light-dark(#6c6656,#a9a28f);--line:light-dark(#e6dfcb,#3a352a);--acc:#f2c230;--acc2:light-dark(#2d5b3a,#9fd4ad)}
+/* Soft pastel theme: lavender, pink, mint, peach, sky. Light by default, a soft dark version follows the system. */
+:root{color-scheme:light dark;
+  --bg:light-dark(#fbf7ff,#1b1726);--card:light-dark(#ffffffd9,#26203599);--solid:light-dark(#fff,#262035);
+  --ink:light-dark(#3d3552,#f1ecff);--mute:light-dark(#857b9c,#b5abcc);--line:light-dark(#ebe3f7,#3b3350);
+  --lav:light-dark(#cdb9ff,#8f7ad6);--pink:light-dark(#ffc4dc,#c77fa3);--mint:light-dark(#bfeedd,#6fb59c);
+  --peach:light-dark(#ffd9c2,#c79377);--sky:light-dark(#c4e3ff,#7aa6d1);--lemon:light-dark(#fff1b8,#bfae66);
+  --acc:light-dark(#9b7cf2,#c4b2ff);--accInk:light-dark(#fff,#241d36);
+  --shadow:0 10px 30px light-dark(#b9a3e633,#0006),0 2px 6px light-dark(#b9a3e622,#0004);
+  --r:22px}
 *{box-sizing:border-box;min-width:0}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,"Segoe UI",sans-serif}
-main{max-width:1240px;margin:0 auto;padding:32px 18px 60px}
-h1{font-size:34px;line-height:1.1;margin:0 0 6px}
-p.lead{color:var(--mute);margin:0 0 22px;max-width:62ch}
-ol.how{margin:0 0 22px;padding-left:20px;color:var(--mute)}ol.how b{color:var(--ink)}
-#drop{display:block;border:2px dashed var(--line);border-radius:16px;background:var(--card);padding:34px 20px;text-align:center;cursor:pointer;transition:border-color .15s,background .15s}
-#drop.hot,#drop:hover{border-color:var(--acc);background:light-dark(#fff8dc,#2b2614)}
-#drop strong{display:block;font-size:20px;margin-bottom:4px}#drop span{color:var(--mute)}
+body{margin:0;color:var(--ink);font:16px/1.6 ui-rounded,"Nunito","Quicksand","Varela Round","Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;
+  background:var(--bg);
+  background-image:radial-gradient(40vw 40vw at 8% 4%,light-dark(#ffd9ec,#3a2440) 0,transparent 70%),
+    radial-gradient(38vw 38vw at 96% 10%,light-dark(#d8ecff,#1f2c44) 0,transparent 70%),
+    radial-gradient(45vw 45vw at 80% 95%,light-dark(#dff7ec,#1f3530) 0,transparent 70%),
+    radial-gradient(35vw 35vw at 5% 90%,light-dark(#fff0d6,#3a2f22) 0,transparent 70%);
+  background-attachment:fixed;min-height:100vh}
+main{max-width:1240px;margin:0 auto;padding:26px 18px 70px}
+a{color:var(--acc)}
+/* header */
+.hero{position:relative;background:var(--card);backdrop-filter:blur(10px);border:2px solid var(--solid);border-radius:32px;padding:30px 32px 26px;box-shadow:var(--shadow);margin-bottom:22px;overflow:hidden}
+.hero::before,.hero::after{content:"";position:absolute;border-radius:50%;pointer-events:none;z-index:0}
+.hero::before{width:220px;height:220px;right:-60px;top:-70px;background:radial-gradient(circle,var(--pink),transparent 70%);opacity:.7}
+.hero::after{width:180px;height:180px;right:140px;bottom:-110px;background:radial-gradient(circle,var(--mint),transparent 70%);opacity:.7}
+.hero>*{position:relative;z-index:1}
+.badge{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:800;letter-spacing:.02em;padding:4px 12px;border-radius:999px;background:var(--lemon);color:light-dark(#6b5a1e,#2b2410);margin-bottom:10px}
+h1{font-size:clamp(28px,4.2vw,42px);line-height:1.12;margin:0 0 10px;font-weight:900;letter-spacing:-.01em}
+h1 .grad{background:linear-gradient(90deg,#b38cff,#ff8fc2 50%,#7cc8ff);-webkit-background-clip:text;background-clip:text;color:transparent}
+.spark{display:inline-block;animation:twinkle 2.6s ease-in-out infinite}
+.spark:nth-of-type(2){animation-delay:1.3s}
+@keyframes twinkle{0%,100%{transform:scale(1) rotate(0)}50%{transform:scale(1.25) rotate(18deg)}}
+p.lead{color:var(--mute);margin:0;max-width:66ch;font-size:16.5px}
+nav.tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 16px;font-size:14px;color:var(--mute)}
+nav.tools a{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:4px 14px;border:2px solid var(--solid);border-radius:999px;color:var(--ink);text-decoration:none;background:var(--card);box-shadow:0 2px 8px light-dark(#b9a3e622,#0003);font-weight:700;transition:transform .15s}
+nav.tools a:hover{transform:translateY(-2px) rotate(-1deg)}
+nav.tools a:nth-of-type(1)::before{content:"";width:10px;height:10px;border-radius:50%;background:var(--pink)}
+nav.tools a:nth-of-type(2)::before{content:"";width:10px;height:10px;border-radius:50%;background:var(--mint)}
+/* steps as little cards */
+.howbox{margin:0 0 16px}
+.howbox summary{list-style:none;cursor:pointer;display:inline-flex;align-items:center;gap:10px;padding:9px 18px 9px 14px;border-radius:999px;background:var(--card);border:2px solid var(--solid);box-shadow:0 3px 10px light-dark(#b9a3e622,#0003);font-weight:800;user-select:none;transition:transform .15s}
+.howbox summary::-webkit-details-marker{display:none}
+.howbox summary::before{content:"";width:22px;height:22px;border-radius:8px;background:var(--lav) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%234a3d66' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m9 6 6 6-6 6'/%3E%3C/svg%3E") center/14px no-repeat;transition:transform .2s}
+.howbox[open] summary::before{transform:rotate(90deg)}
+.howbox summary:hover{transform:translateY(-1px)}
+.howbox summary:focus-visible{outline:3px solid var(--pink);outline-offset:2px}
+.sum-n{font-size:12px;font-weight:800;padding:2px 9px;border-radius:999px;background:var(--mint);color:light-dark(#24503f,#13261f)}
+.sum-hint::after{content:"Show";font-size:13px;font-weight:700;color:var(--mute)}
+.howbox[open] .sum-hint::after{content:"Hide"}
+.howbox[open] ol.how{margin-top:14px}
+.howbox+.howbox{margin-top:-6px}
+.sum-n.app{background:var(--pink);color:light-dark(#6b2a4a,#2a1220)}
+.guide{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr);gap:12px;margin-top:14px}
+.gcard{background:var(--card);border:2px solid var(--solid);border-radius:var(--r);padding:16px 18px;box-shadow:0 4px 14px light-dark(#b9a3e61f,#0003);font-size:14.5px;color:var(--mute)}
+.gcard h3{margin:0 0 6px;font-size:16px;color:var(--ink);font-weight:900}.gcard h3:not(:first-child){margin-top:14px}
+.gcard p{margin:0 0 8px}.gcard ul{margin:0 0 8px;padding-left:18px}.gcard b{color:var(--ink)}.gcard .small{font-size:13px}
+.feel{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 10px}.feel span{padding:4px 12px;border-radius:999px;font-size:13px;background:var(--mint);color:light-dark(#24503f,#13261f)}
+.feel span:nth-child(2){background:var(--sky);color:light-dark(#1f4466,#10202f)}.feel span:nth-child(3){background:var(--lav);color:light-dark(#4a3d66,#1b1726)}.feel b{color:inherit}
+table.gt{width:100%;border:0;box-shadow:none;background:transparent;backdrop-filter:none;border-radius:0;font-size:13.5px}
+table.gt th{background:transparent;padding:6px 8px}table.gt td{padding:7px 8px;font-size:13.5px;vertical-align:top}
+table.gt td:first-child{font-weight:800;color:var(--ink);white-space:nowrap}
+table.gt tr:hover{background:transparent}
+td small b.app{color:light-dark(#2f7a5e,#9fe0c4)}
+@media(max-width:820px){.guide{grid-template-columns:1fr}table.gt td:first-child{white-space:normal}}
+ol.how{list-style:none;counter-reset:s;margin:0 0 6px;padding:0;columns:3 300px;column-gap:12px}
+ol.how li{break-inside:avoid;margin:0 0 12px;counter-increment:s;position:relative;background:var(--card);border:2px solid var(--solid);border-radius:var(--r);padding:14px 16px 14px 58px;color:var(--mute);font-size:14.5px;box-shadow:0 4px 14px light-dark(#b9a3e61f,#0003)}
+ol.how li::before{content:counter(s);position:absolute;left:14px;top:13px;width:32px;height:32px;border-radius:12px;display:grid;place-items:center;font-weight:900;color:light-dark(#4a3d66,#1b1726);background:var(--lav)}
+ol.how li:nth-child(6n+2)::before{background:var(--pink)}ol.how li:nth-child(6n+3)::before{background:var(--mint)}
+ol.how li:nth-child(6n+4)::before{background:var(--peach)}ol.how li:nth-child(6n+5)::before{background:var(--sky)}ol.how li:nth-child(6n+6)::before{background:var(--lemon)}
+ol.how b{color:var(--ink)}
+/* drop zone */
+#drop{display:block;position:relative;color:var(--ink);border:3px dashed var(--lav);border-radius:30px;background:var(--card);backdrop-filter:blur(8px);padding:38px 20px 34px;text-align:center;cursor:pointer;box-shadow:var(--shadow);transition:border-color .2s,background .2s,transform .2s}
+#drop:hover,#drop.hot{border-color:var(--pink);background:light-dark(#fff3f9e6,#2f2340);transform:translateY(-2px)}
+#drop.hot{transform:scale(1.01)}
+#drop .bubble{width:74px;height:74px;margin:0 auto 12px;border-radius:26px;display:grid;place-items:center;background:linear-gradient(135deg,var(--lav),var(--pink));box-shadow:0 8px 20px light-dark(#c9a8ff55,#0005);animation:bob 3s ease-in-out infinite}
+#drop .bubble svg{width:38px;height:38px}
+@keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}
+#drop strong{display:block;font-size:22px;font-weight:900;margin-bottom:2px}#drop span{color:var(--mute)}
 #file{position:absolute;opacity:0;width:1px;height:1px}
-p.rxadd{margin:12px 0 0;font-size:14px}p.rxadd small{color:var(--mute)}
-#status{margin:14px 0 4px;font-weight:600}#meta{color:var(--mute);font-size:14px}
-#notes{background:light-dark(#fff4d1,#33290f);border-radius:10px;padding:10px 14px 10px 30px;font-size:14px}
-.bar{display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin:20px 0 12px}
-label{font-size:13px;color:var(--mute);display:grid;gap:4px}
-input[type=text],input[type=number],select{font:inherit;font-size:16px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);min-height:40px}
-button{font:inherit;font-weight:700;border:0;border-radius:10px;padding:11px 18px;min-height:44px;cursor:pointer;background:var(--acc);color:#1f1c14}
-button.ghost{background:transparent;border:1px solid var(--line);color:var(--ink)}
-button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--acc2);outline-offset:2px}
-table{width:100%;border-collapse:collapse;background:var(--card);border-radius:12px;overflow:hidden}
-td,th{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle;font-size:14px}
-th{font-size:13px;color:var(--mute);font-weight:600}
-td img{width:64px;height:64px;object-fit:contain;display:block;border-radius:6px;background:repeating-conic-gradient(light-dark(#e9e4d6,#3a352a) 0 25%,transparent 0 50%) 0 0/12px 12px}
-td input[type=text]{width:100%;min-width:150px}td small.fixed{color:var(--ink)}td small{display:block;color:var(--mute);margin-top:2px}
+p.rxadd{margin:14px 0 0;font-size:14px;background:var(--card);border:2px solid var(--solid);border-radius:var(--r);padding:12px 16px}p.rxadd small{color:var(--mute)}
+input[type=file]{font:inherit;font-size:14px;color:var(--mute)}
+input[type=file]::file-selector-button{font:inherit;font-weight:800;border:0;border-radius:999px;padding:7px 14px;margin-right:10px;background:var(--mint);color:light-dark(#24503f,#13261f);cursor:pointer}
+/* status */
+#status{margin:18px 0 4px;font-weight:800;display:inline-block}
+#status:not(:empty){padding:8px 16px;border-radius:999px;background:var(--card);border:2px solid var(--solid);box-shadow:0 3px 10px light-dark(#b9a3e622,#0003)}
+#status:not(:empty)::before{content:"✿ ";color:var(--pink)}
+#meta{color:var(--mute);font-size:14px;margin-left:6px}
+#notes{background:light-dark(#fff6dbe6,#3a3020);border:2px solid light-dark(#ffe9a8,#5a4a26);border-radius:18px;padding:10px 16px 10px 34px;font-size:14px}
+/* toolbar */
+.bar{display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin:22px 0 14px;background:var(--card);backdrop-filter:blur(8px);border:2px solid var(--solid);border-radius:26px;padding:16px 18px;box-shadow:var(--shadow)}
+label{font-size:13px;color:var(--mute);display:grid;gap:4px;font-weight:700}
+input[type=text],input[type=number],select{font:inherit;font-size:15px;font-weight:600;padding:8px 12px;border:2px solid var(--line);border-radius:14px;background:var(--solid);color:var(--ink);min-height:42px;transition:border-color .15s}
+input[type=text]:hover,input[type=number]:hover,select:hover{border-color:var(--lav)}
+button{font:inherit;font-weight:900;border:0;border-radius:999px;padding:11px 22px;min-height:46px;cursor:pointer;color:var(--accInk);
+  background:linear-gradient(135deg,#a98bff,#ff9ccb);box-shadow:0 6px 16px light-dark(#c59cff66,#0006);transition:transform .15s,box-shadow .15s,filter .15s}
+button:hover:not(:disabled){transform:translateY(-2px);box-shadow:0 10px 22px light-dark(#c59cff88,#0007)}
+button:active:not(:disabled){transform:translateY(0) scale(.98)}
+button:disabled{filter:grayscale(.6) opacity(.6);cursor:progress}
+button.ghost{background:var(--solid);border:2px solid var(--line);color:var(--ink);box-shadow:none}
+button.ghost:hover:not(:disabled){border-color:var(--mint);box-shadow:0 6px 14px light-dark(#8fd8bd44,#0005)}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--pink);outline-offset:2px}
+/* parts table */
+table{width:100%;border-collapse:separate;border-spacing:0;background:var(--card);backdrop-filter:blur(8px);border:2px solid var(--solid);border-radius:26px;overflow:hidden;box-shadow:var(--shadow)}
+td,th{padding:9px 12px;border-bottom:1.5px solid var(--line);text-align:left;vertical-align:middle;font-size:14px}
+tr:last-child td{border-bottom:0}
+th{font-size:12.5px;color:var(--mute);font-weight:800;text-transform:uppercase;letter-spacing:.05em;background:light-dark(#f6f0ffcc,#2c2540)}
+tbody tr{transition:background .15s}tbody tr:hover{background:light-dark(#fbf6ff,#2c2540)}
+td img{width:66px;height:66px;object-fit:contain;display:block;border-radius:16px;border:2px solid var(--solid);box-shadow:0 2px 8px light-dark(#b9a3e622,#0003);
+  background:repeating-conic-gradient(light-dark(#f1e9ff,#332b47) 0 25%,light-dark(#fff,#262035) 0 50%) 0 0/14px 14px}
+td input[type=text]{width:100%;min-width:150px}td small.fixed{color:var(--ink)}td small{display:block;color:var(--mute);margin-top:3px}
+td small b{color:light-dark(#b0569a,#ffb3d6)}
 tr.off td:not(:first-child){opacity:.4}
 #tbl.norig td:nth-child(6),#tbl.norig td:nth-child(7),#tbl.norig th:nth-child(6),#tbl.norig th:nth-child(7){display:none}
 label.chk{display:flex;align-items:center;gap:8px;min-height:44px;color:var(--ink);font-size:14px}
-input[type=checkbox]{width:22px;height:22px;accent-color:var(--acc2)}
-#count{color:var(--mute);font-size:14px}
-.after{margin-top:26px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 20px}
-.after h2{font-size:18px;margin:0 0 6px}.after ol{margin:0;padding-left:20px}
-code{background:light-dark(#f1ecdd,#2d2920);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
-nav.tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 14px;font-size:14px;color:var(--mute)}
-nav.tools a{display:inline-flex;align-items:center;min-height:36px;padding:4px 12px;border:1px solid var(--line);border-radius:999px;color:var(--ink);text-decoration:none;background:var(--card)}
-nav.tools a:hover{border-color:var(--acc2)}
-@media(max-width:640px){td:nth-child(2){display:none}h1{font-size:28px}}
+input[type=checkbox]{width:22px;height:22px;accent-color:var(--acc);cursor:pointer}
+#count{color:var(--mute);font-size:14px;font-weight:700}
+.after{margin-top:24px;background:var(--card);backdrop-filter:blur(8px);border:2px solid var(--solid);border-radius:26px;padding:18px 22px;box-shadow:var(--shadow)}
+.after h2{font-size:19px;margin:0 0 6px;font-weight:900}.after h2::before{content:"🎀 "}.after ol{margin:0;padding-left:20px}
+code{background:light-dark(#f3edff,#332b47);color:light-dark(#6a4fc2,#d9ccff);padding:1px 7px;border-radius:8px;overflow-wrap:anywhere;font-size:.92em}
+footer{text-align:center;color:var(--mute);font-size:13px;margin-top:34px}
+@media(max-width:640px){#tbl td:nth-child(2){display:none}.hero{padding:22px 20px;border-radius:26px}ol.how li{padding-left:54px}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
 <main>
 <nav class="tools" aria-label="Other tools"><span>More tools:</span><a href="magenta-patch/">Magenta Patch</a><a href="part-cutter/">Part Cutter</a></nav>
-<h1>PSD → PNGTuber+ and PNGTube Remix avatars</h1>
+<header class="hero">
+<span class="badge">✦ PNGTuber helper</span>
+<h1><span class="grad">PSD → PNGTuber+</span> and <span class="grad">PNGTube Remix</span> avatars <span class="spark" aria-hidden="true">✨</span></h1>
 <p class="lead">Turn a layered PSD into a ready-to-load, pre-rigged avatar: a PNGTuber+ <code>.save</code> (full-canvas PNGs) or a PNGTube Remix <code>.pngRemix</code> (trimmed images, eye folders with clipped pupils that follow the mouse). Everything runs on this computer; nothing is uploaded.</p>
+</header>
+<details class="howbox" id="how"><summary><span class="sum-t">How to use</span> <span class="sum-n">6 steps</span><span class="sum-hint"></span></summary>
 <ol class="how">
 <li>In Clip Studio Paint, <b>make every layer you want to use visible</b>, including closed eyes and open mouth. Hidden layers and folders are skipped.</li>
 <li>Save with <b>File › Save duplicate › .psd</b>. Do not use Export (Single Layer), which flattens the image.</li>
@@ -58,7 +146,47 @@ nav.tools a:hover{border-color:var(--acc2)}
 <li>Parents are found automatically (<b>Auto parents, no merge</b>, the default). Nothing is merged: every visible layer is its own part, so merge in CSP what should be one part. Clipping layers stay inside the layer they clip unless you tick <b>Keep clipping layers separate</b>. Parents, strongest first: a layer named <code>base</code> (or named like its folder) is the parent of everything in that folder; then the layer name (eyes, hair, hand…); then the folder names (a layer inside a <i>Head</i> folder is a head part); then the part that covers it most.</li>
 <li>Review the parts. Names are translated to English automatically and can be edited; correct any mouth or eye settings the auto-detection got wrong, then download the ZIP.</li>
 </ol>
-<label id="drop" for="file"><strong>Drop your PSD here</strong><span>or click to choose a file (.psd / .psb)</span>
+</details>
+<details class="howbox" id="appguide"><summary><span class="sum-t">Wiggly tails &amp; hair (Appendage)</span> <span class="sum-n app">Remix</span><span class="sum-hint"></span></summary>
+<div class="guide">
+<div class="gcard">
+<h3>1 · Name it</h3>
+<p>Add <code>(Appendage)</code> to the layer name in Clip Studio Paint, for example <code>Tail (Appendage)</code> or <code>Hair strand (Appendage)</code>. The tag is removed from the name in Remix. Merge everything that belongs to the tail into that one layer.</p>
+<h3>2 · What the tool does</h3>
+<ul>
+<li>Finds the <b>base</b> (the end nearest the rest of the character) and the <b>tip</b> (the farthest point from the base).</li>
+<li>Turns the picture so it lies flat with the base on the left and the tip on the right, as Remix needs, and sets <b>Angle</b> so it still points the way you drew it.</li>
+<li>Sets <b>Width</b> and <b>Length</b> from the picture, and the movement from the length:</li>
+</ul>
+<div class="feel"><span><b>Short</b> quick, springy</span><span><b>Medium</b> relaxed swing</span><span><b>Long</b> slow, graceful</span></div>
+<p class="small">Short (about 10% of the canvas height): 4 segments, Stiffness 28, Momentum 20. Long (45% or more): 8 segments, Stiffness 10, Momentum 9. In between is blended. The table shows which one each appendage got.</p>
+<p class="small">It moves when its parent moves (bounce, talking, look-at). PNGTuber+ has no appendages, so there it stays a normal part. Draw the tail fairly straight: a strong curl is laid along a straight line, so add the curl back with <b>Curvature</b>.</p>
+</div>
+<div class="gcard">
+<h3>3 · Fine-tune in Remix (Wiggle tab)</h3>
+<table class="gt">
+<tr><th>Setting</th><th>What it does</th><th>Try</th></tr>
+<tr><td>Stiffness</td><td>How strongly each segment springs back to its rest shape.</td><td>Higher = quicker, snappier; lower = floppier.</td></tr>
+<tr><td>Momentum</td><td>Top swinging speed.</td><td>Lower = slower, more graceful.</td></tr>
+<tr><td>Damp</td><td>Braking when it swings back.</td><td>Higher = settles sooner, less bounce.</td></tr>
+<tr><td>Comeback</td><td>How fast it returns after bending to Max Angle.</td><td>Small numbers (0.2–0.6).</td></tr>
+<tr><td>Max Angle</td><td>How far each segment may bend (radians).</td><td>0.3 stiff, 0.6 bendy; it adds up over the segments.</td></tr>
+<tr><td>Segments</td><td>Number of joints along the tail (1–10).</td><td>More = smoother, wavier curves.</td></tr>
+<tr><td>Phys-Stiff</td><td>How much the parent's movement shakes it.</td><td>Default 2.5.</td></tr>
+<tr><td>Curvature</td><td>Bends the resting shape (curls).</td><td>Small values, e.g. ±0.1.</td></tr>
+<tr><td>Auto Wag</td><td>Wags on its own, like a happy tail. It replaces Curvature.</td><td>Good for cat and dog tails.</td></tr>
+<tr><td>Gravity X / Y</td><td>Pulls it sideways or down (negative Y floats up).</td><td>Y 50–200 for heavy hair.</td></tr>
+<tr><td>Width · Length</td><td>Thickness of the strip, and length of one segment.</td><td>Set by the tool; total length = Length × Segments.</td></tr>
+<tr><td>Sub-Division</td><td>Smoothness of the drawn curve.</td><td>5 is plenty.</td></tr>
+<tr><td>Angle</td><td>Direction it points at rest (degrees).</td><td>Set by the tool from your drawing.</td></tr>
+<tr><td>Anchor · Keep Length · Max Stretch</td><td>Tie the tip to another sprite, turning it into a rope or strap.</td><td>Leave off for tails.</td></tr>
+<tr><td>Texture Mode</td><td>Stretch the picture along it, or tile it.</td><td>Stretch; Tile for chains.</td></tr>
+<tr><td>Follow Appendage · Point · Strength</td><td>For a child sprite (a bow on the tail) to ride on one point of the appendage.</td><td>Point 0 = base, last = tip.</td></tr>
+</table>
+</div>
+</div>
+</details>
+<label id="drop" for="file"><div class="bubble" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V5"/><path d="m7 9 5-5 5 5"/><path d="M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3"/></svg></div><strong>Drop your PSD here</strong><span>or click to choose a file (.psd / .psb)</span>
 <input id="file" type="file" accept=".psd,.psb"></label>
 <p class="rxadd"><label>Add new layers to an existing PNGTube Remix model (optional): <input id="rxfile" type="file" accept=".pngRemix,.pngremix"></label><br><small id="rxinfo">Load your edited .pngRemix together with the PSD: only layers it does not have yet are added, next to their PSD neighbours; everything already in it stays as it is.</small></p>
 <div id="status" aria-live="polite"></div><div id="meta"></div>
@@ -90,6 +218,7 @@ nav.tools a:hover{border-color:var(--acc2)}
 <li>Mouth open/closed and closed eyes are set from the Mouth and Eyes columns. The model looks toward the mouse as a front-facing character: the head shifts and tilts a little, face parts shift a bit more for depth, back hair moves the other way. Fine-tune and save in Remix.</li>
 </ol></div>
 </section>
+<footer>Made with ♡ for PNGtuber artists · runs fully in your browser</footer>
 </main>
 <script type="text/plain" id="w-parse">// folder holding the frames of an animated mouth
 const MOUTH_FOLDER=/^\s*(animated\s*mouth|mouth\s*anim(ated|ation)?|mulut\s*anim(asi)?|anim(asi)?\s*mulut)\b/i;
@@ -385,19 +514,101 @@ function thumbPNG(W,H,px,x0,y0,w,h){
     out[i*4]=acc[i*4]/a;out[i*4+1]=acc[i*4+1]/a;out[i*4+2]=acc[i*4+2]/a;out[i*4+3]=a*k}
   return encodePNG(tw,th,out,0,0,tw,th);
 }
-self.onmessage=async e=>{const m=e.data;
-  try{
-    let png;
-    if(m.op==='bitmap'){
-      const c=new OffscreenCanvas(m.W,m.H);c.getContext('2d').drawImage(m.bmp,m.x,m.y);m.bmp.close();
-      png=new Uint8Array(await (await c.convertToBlob({type:'image/png'})).arrayBuffer());c.width=c.height=0;
-    }else{const px=new Uint8ClampedArray(m.buf);png=m.op==='thumb'?thumbPNG(m.W,m.H,px,m.x,m.y,m.w,m.h):encodePNG(m.W,m.H,px,m.x,m.y,m.w,m.h)}
-    self.postMessage({id:m.id,png:png.buffer},[png.buffer]);
-  }catch(err){if(m.bmp)m.bmp.close();self.postMessage({id:m.id,error:err&&err.message||String(err)})}
+// one task -> PNG bytes (also used on the page itself when workers are not allowed)
+async function pngTask(m){
+  if(m.op==='bitmap'){
+    const c=new OffscreenCanvas(m.W,m.H);c.getContext('2d').drawImage(m.bmp,m.x,m.y);m.bmp.close();
+    const png=new Uint8Array(await (await c.convertToBlob({type:'image/png'})).arrayBuffer());c.width=c.height=0;return png}
+  const px=new Uint8ClampedArray(m.buf);return m.op==='thumb'?thumbPNG(m.W,m.H,px,m.x,m.y,m.w,m.h):encodePNG(m.W,m.H,px,m.x,m.y,m.w,m.h);
+}
+if(typeof WorkerGlobalScope!=='undefined'&&self instanceof WorkerGlobalScope)self.onmessage=async e=>{const m=e.data;
+  try{const png=await pngTask(m);self.postMessage({id:m.id,png:png.buffer},[png.buffer])}
+  catch(err){if(m.bmp)m.bmp.close();self.postMessage({id:m.id,error:err&&err.message||String(err)})}
 };
+</script>
+<script>/* pako 1.0.11 (deflate) | (c) 2014-2017 Vitaly Puzrin and Andrei Tuputcyn | MIT, zlib licence; see src/vendor/PAKO_LICENSE.txt */
+!function(t){if("object"==typeof exports&&"undefined"!=typeof module)module.exports=t();else if("function"==typeof define&&define.amd)define([],t);else{("undefined"!=typeof window?window:"undefined"!=typeof global?global:"undefined"!=typeof self?self:this).pako=t()}}(function(){return function i(s,h,l){function o(e,t){if(!h[e]){if(!s[e]){var a="function"==typeof require&&require;if(!t&&a)return a(e,!0);if(_)return _(e,!0);var n=new Error("Cannot find module '"+e+"'");throw n.code="MODULE_NOT_FOUND",n}var r=h[e]={exports:{}};s[e][0].call(r.exports,function(t){return o(s[e][1][t]||t)},r,r.exports,i,s,h,l)}return h[e].exports}for(var _="function"==typeof require&&require,t=0;t<l.length;t++)o(l[t]);return o}({1:[function(t,e,a){"use strict";var n="undefined"!=typeof Uint8Array&&"undefined"!=typeof Uint16Array&&"undefined"!=typeof Int32Array;a.assign=function(t){for(var e,a,n=Array.prototype.slice.call(arguments,1);n.length;){var r=n.shift();if(r){if("object"!=typeof r)throw new TypeError(r+"must be non-object");for(var i in r)e=r,a=i,Object.prototype.hasOwnProperty.call(e,a)&&(t[i]=r[i])}}return t},a.shrinkBuf=function(t,e){return t.length===e?t:t.subarray?t.subarray(0,e):(t.length=e,t)};var r={arraySet:function(t,e,a,n,r){if(e.subarray&&t.subarray)t.set(e.subarray(a,a+n),r);else for(var i=0;i<n;i++)t[r+i]=e[a+i]},flattenChunks:function(t){var e,a,n,r,i,s;for(e=n=0,a=t.length;e<a;e++)n+=t[e].length;for(s=new Uint8Array(n),e=r=0,a=t.length;e<a;e++)i=t[e],s.set(i,r),r+=i.length;return s}},i={arraySet:function(t,e,a,n,r){for(var i=0;i<n;i++)t[r+i]=e[a+i]},flattenChunks:function(t){return[].concat.apply([],t)}};a.setTyped=function(t){t?(a.Buf8=Uint8Array,a.Buf16=Uint16Array,a.Buf32=Int32Array,a.assign(a,r)):(a.Buf8=Array,a.Buf16=Array,a.Buf32=Array,a.assign(a,i))},a.setTyped(n)},{}],2:[function(t,e,a){"use strict";var l=t("./common"),r=!0,i=!0;try{String.fromCharCode.apply(null,[0])}catch(t){r=!1}try{String.fromCharCode.apply(null,new Uint8Array(1))}catch(t){i=!1}for(var o=new l.Buf8(256),n=0;n<256;n++)o[n]=252<=n?6:248<=n?5:240<=n?4:224<=n?3:192<=n?2:1;function _(t,e){if(e<65534&&(t.subarray&&i||!t.subarray&&r))return String.fromCharCode.apply(null,l.shrinkBuf(t,e));for(var a="",n=0;n<e;n++)a+=String.fromCharCode(t[n]);return a}o[254]=o[254]=1,a.string2buf=function(t){var e,a,n,r,i,s=t.length,h=0;for(r=0;r<s;r++)55296==(64512&(a=t.charCodeAt(r)))&&r+1<s&&56320==(64512&(n=t.charCodeAt(r+1)))&&(a=65536+(a-55296<<10)+(n-56320),r++),h+=a<128?1:a<2048?2:a<65536?3:4;for(e=new l.Buf8(h),r=i=0;i<h;r++)55296==(64512&(a=t.charCodeAt(r)))&&r+1<s&&56320==(64512&(n=t.charCodeAt(r+1)))&&(a=65536+(a-55296<<10)+(n-56320),r++),a<128?e[i++]=a:(a<2048?e[i++]=192|a>>>6:(a<65536?e[i++]=224|a>>>12:(e[i++]=240|a>>>18,e[i++]=128|a>>>12&63),e[i++]=128|a>>>6&63),e[i++]=128|63&a);return e},a.buf2binstring=function(t){return _(t,t.length)},a.binstring2buf=function(t){for(var e=new l.Buf8(t.length),a=0,n=e.length;a<n;a++)e[a]=t.charCodeAt(a);return e},a.buf2string=function(t,e){var a,n,r,i,s=e||t.length,h=new Array(2*s);for(a=n=0;a<s;)if((r=t[a++])<128)h[n++]=r;else if(4<(i=o[r]))h[n++]=65533,a+=i-1;else{for(r&=2===i?31:3===i?15:7;1<i&&a<s;)r=r<<6|63&t[a++],i--;1<i?h[n++]=65533:r<65536?h[n++]=r:(r-=65536,h[n++]=55296|r>>10&1023,h[n++]=56320|1023&r)}return _(h,n)},a.utf8border=function(t,e){var a;for((e=e||t.length)>t.length&&(e=t.length),a=e-1;0<=a&&128==(192&t[a]);)a--;return a<0?e:0===a?e:a+o[t[a]]>e?a:e}},{"./common":1}],3:[function(t,e,a){"use strict";e.exports=function(t,e,a,n){for(var r=65535&t|0,i=t>>>16&65535|0,s=0;0!==a;){for(a-=s=2e3<a?2e3:a;i=i+(r=r+e[n++]|0)|0,--s;);r%=65521,i%=65521}return r|i<<16|0}},{}],4:[function(t,e,a){"use strict";var h=function(){for(var t,e=[],a=0;a<256;a++){t=a;for(var n=0;n<8;n++)t=1&t?3988292384^t>>>1:t>>>1;e[a]=t}return e}();e.exports=function(t,e,a,n){var r=h,i=n+a;t^=-1;for(var s=n;s<i;s++)t=t>>>8^r[255&(t^e[s])];return-1^t}},{}],5:[function(t,e,a){"use strict";var l,u=t("../utils/common"),o=t("./trees"),f=t("./adler32"),c=t("./crc32"),n=t("./messages"),_=0,d=4,p=0,g=-2,m=-1,b=4,r=2,v=8,w=9,i=286,s=30,h=19,y=2*i+1,k=15,z=3,x=258,B=x+z+1,A=42,C=113,S=1,j=2,E=3,U=4;function D(t,e){return t.msg=n[e],e}function I(t){return(t<<1)-(4<t?9:0)}function O(t){for(var e=t.length;0<=--e;)t[e]=0}function q(t){var e=t.state,a=e.pending;a>t.avail_out&&(a=t.avail_out),0!==a&&(u.arraySet(t.output,e.pending_buf,e.pending_out,a,t.next_out),t.next_out+=a,e.pending_out+=a,t.total_out+=a,t.avail_out-=a,e.pending-=a,0===e.pending&&(e.pending_out=0))}function T(t,e){o._tr_flush_block(t,0<=t.block_start?t.block_start:-1,t.strstart-t.block_start,e),t.block_start=t.strstart,q(t.strm)}function L(t,e){t.pending_buf[t.pending++]=e}function N(t,e){t.pending_buf[t.pending++]=e>>>8&255,t.pending_buf[t.pending++]=255&e}function R(t,e){var a,n,r=t.max_chain_length,i=t.strstart,s=t.prev_length,h=t.nice_match,l=t.strstart>t.w_size-B?t.strstart-(t.w_size-B):0,o=t.window,_=t.w_mask,d=t.prev,u=t.strstart+x,f=o[i+s-1],c=o[i+s];t.prev_length>=t.good_match&&(r>>=2),h>t.lookahead&&(h=t.lookahead);do{if(o[(a=e)+s]===c&&o[a+s-1]===f&&o[a]===o[i]&&o[++a]===o[i+1]){i+=2,a++;do{}while(o[++i]===o[++a]&&o[++i]===o[++a]&&o[++i]===o[++a]&&o[++i]===o[++a]&&o[++i]===o[++a]&&o[++i]===o[++a]&&o[++i]===o[++a]&&o[++i]===o[++a]&&i<u);if(n=x-(u-i),i=u-x,s<n){if(t.match_start=e,h<=(s=n))break;f=o[i+s-1],c=o[i+s]}}}while((e=d[e&_])>l&&0!=--r);return s<=t.lookahead?s:t.lookahead}function H(t){var e,a,n,r,i,s,h,l,o,_,d=t.w_size;do{if(r=t.window_size-t.lookahead-t.strstart,t.strstart>=d+(d-B)){for(u.arraySet(t.window,t.window,d,d,0),t.match_start-=d,t.strstart-=d,t.block_start-=d,e=a=t.hash_size;n=t.head[--e],t.head[e]=d<=n?n-d:0,--a;);for(e=a=d;n=t.prev[--e],t.prev[e]=d<=n?n-d:0,--a;);r+=d}if(0===t.strm.avail_in)break;if(s=t.strm,h=t.window,l=t.strstart+t.lookahead,o=r,_=void 0,_=s.avail_in,o<_&&(_=o),a=0===_?0:(s.avail_in-=_,u.arraySet(h,s.input,s.next_in,_,l),1===s.state.wrap?s.adler=f(s.adler,h,_,l):2===s.state.wrap&&(s.adler=c(s.adler,h,_,l)),s.next_in+=_,s.total_in+=_,_),t.lookahead+=a,t.lookahead+t.insert>=z)for(i=t.strstart-t.insert,t.ins_h=t.window[i],t.ins_h=(t.ins_h<<t.hash_shift^t.window[i+1])&t.hash_mask;t.insert&&(t.ins_h=(t.ins_h<<t.hash_shift^t.window[i+z-1])&t.hash_mask,t.prev[i&t.w_mask]=t.head[t.ins_h],t.head[t.ins_h]=i,i++,t.insert--,!(t.lookahead+t.insert<z)););}while(t.lookahead<B&&0!==t.strm.avail_in)}function F(t,e){for(var a,n;;){if(t.lookahead<B){if(H(t),t.lookahead<B&&e===_)return S;if(0===t.lookahead)break}if(a=0,t.lookahead>=z&&(t.ins_h=(t.ins_h<<t.hash_shift^t.window[t.strstart+z-1])&t.hash_mask,a=t.prev[t.strstart&t.w_mask]=t.head[t.ins_h],t.head[t.ins_h]=t.strstart),0!==a&&t.strstart-a<=t.w_size-B&&(t.match_length=R(t,a)),t.match_length>=z)if(n=o._tr_tally(t,t.strstart-t.match_start,t.match_length-z),t.lookahead-=t.match_length,t.match_length<=t.max_lazy_match&&t.lookahead>=z){for(t.match_length--;t.strstart++,t.ins_h=(t.ins_h<<t.hash_shift^t.window[t.strstart+z-1])&t.hash_mask,a=t.prev[t.strstart&t.w_mask]=t.head[t.ins_h],t.head[t.ins_h]=t.strstart,0!=--t.match_length;);t.strstart++}else t.strstart+=t.match_length,t.match_length=0,t.ins_h=t.window[t.strstart],t.ins_h=(t.ins_h<<t.hash_shift^t.window[t.strstart+1])&t.hash_mask;else n=o._tr_tally(t,0,t.window[t.strstart]),t.lookahead--,t.strstart++;if(n&&(T(t,!1),0===t.strm.avail_out))return S}return t.insert=t.strstart<z-1?t.strstart:z-1,e===d?(T(t,!0),0===t.strm.avail_out?E:U):t.last_lit&&(T(t,!1),0===t.strm.avail_out)?S:j}function K(t,e){for(var a,n,r;;){if(t.lookahead<B){if(H(t),t.lookahead<B&&e===_)return S;if(0===t.lookahead)break}if(a=0,t.lookahead>=z&&(t.ins_h=(t.ins_h<<t.hash_shift^t.window[t.strstart+z-1])&t.hash_mask,a=t.prev[t.strstart&t.w_mask]=t.head[t.ins_h],t.head[t.ins_h]=t.strstart),t.prev_length=t.match_length,t.prev_match=t.match_start,t.match_length=z-1,0!==a&&t.prev_length<t.max_lazy_match&&t.strstart-a<=t.w_size-B&&(t.match_length=R(t,a),t.match_length<=5&&(1===t.strategy||t.match_length===z&&4096<t.strstart-t.match_start)&&(t.match_length=z-1)),t.prev_length>=z&&t.match_length<=t.prev_length){for(r=t.strstart+t.lookahead-z,n=o._tr_tally(t,t.strstart-1-t.prev_match,t.prev_length-z),t.lookahead-=t.prev_length-1,t.prev_length-=2;++t.strstart<=r&&(t.ins_h=(t.ins_h<<t.hash_shift^t.window[t.strstart+z-1])&t.hash_mask,a=t.prev[t.strstart&t.w_mask]=t.head[t.ins_h],t.head[t.ins_h]=t.strstart),0!=--t.prev_length;);if(t.match_available=0,t.match_length=z-1,t.strstart++,n&&(T(t,!1),0===t.strm.avail_out))return S}else if(t.match_available){if((n=o._tr_tally(t,0,t.window[t.strstart-1]))&&T(t,!1),t.strstart++,t.lookahead--,0===t.strm.avail_out)return S}else t.match_available=1,t.strstart++,t.lookahead--}return t.match_available&&(n=o._tr_tally(t,0,t.window[t.strstart-1]),t.match_available=0),t.insert=t.strstart<z-1?t.strstart:z-1,e===d?(T(t,!0),0===t.strm.avail_out?E:U):t.last_lit&&(T(t,!1),0===t.strm.avail_out)?S:j}function M(t,e,a,n,r){this.good_length=t,this.max_lazy=e,this.nice_length=a,this.max_chain=n,this.func=r}function P(){this.strm=null,this.status=0,this.pending_buf=null,this.pending_buf_size=0,this.pending_out=0,this.pending=0,this.wrap=0,this.gzhead=null,this.gzindex=0,this.method=v,this.last_flush=-1,this.w_size=0,this.w_bits=0,this.w_mask=0,this.window=null,this.window_size=0,this.prev=null,this.head=null,this.ins_h=0,this.hash_size=0,this.hash_bits=0,this.hash_mask=0,this.hash_shift=0,this.block_start=0,this.match_length=0,this.prev_match=0,this.match_available=0,this.strstart=0,this.match_start=0,this.lookahead=0,this.prev_length=0,this.max_chain_length=0,this.max_lazy_match=0,this.level=0,this.strategy=0,this.good_match=0,this.nice_match=0,this.dyn_ltree=new u.Buf16(2*y),this.dyn_dtree=new u.Buf16(2*(2*s+1)),this.bl_tree=new u.Buf16(2*(2*h+1)),O(this.dyn_ltree),O(this.dyn_dtree),O(this.bl_tree),this.l_desc=null,this.d_desc=null,this.bl_desc=null,this.bl_count=new u.Buf16(k+1),this.heap=new u.Buf16(2*i+1),O(this.heap),this.heap_len=0,this.heap_max=0,this.depth=new u.Buf16(2*i+1),O(this.depth),this.l_buf=0,this.lit_bufsize=0,this.last_lit=0,this.d_buf=0,this.opt_len=0,this.static_len=0,this.matches=0,this.insert=0,this.bi_buf=0,this.bi_valid=0}function G(t){var e;return t&&t.state?(t.total_in=t.total_out=0,t.data_type=r,(e=t.state).pending=0,e.pending_out=0,e.wrap<0&&(e.wrap=-e.wrap),e.status=e.wrap?A:C,t.adler=2===e.wrap?0:1,e.last_flush=_,o._tr_init(e),p):D(t,g)}function J(t){var e,a=G(t);return a===p&&((e=t.state).window_size=2*e.w_size,O(e.head),e.max_lazy_match=l[e.level].max_lazy,e.good_match=l[e.level].good_length,e.nice_match=l[e.level].nice_length,e.max_chain_length=l[e.level].max_chain,e.strstart=0,e.block_start=0,e.lookahead=0,e.insert=0,e.match_length=e.prev_length=z-1,e.match_available=0,e.ins_h=0),a}function Q(t,e,a,n,r,i){if(!t)return g;var s=1;if(e===m&&(e=6),n<0?(s=0,n=-n):15<n&&(s=2,n-=16),r<1||w<r||a!==v||n<8||15<n||e<0||9<e||i<0||b<i)return D(t,g);8===n&&(n=9);var h=new P;return(t.state=h).strm=t,h.wrap=s,h.gzhead=null,h.w_bits=n,h.w_size=1<<h.w_bits,h.w_mask=h.w_size-1,h.hash_bits=r+7,h.hash_size=1<<h.hash_bits,h.hash_mask=h.hash_size-1,h.hash_shift=~~((h.hash_bits+z-1)/z),h.window=new u.Buf8(2*h.w_size),h.head=new u.Buf16(h.hash_size),h.prev=new u.Buf16(h.w_size),h.lit_bufsize=1<<r+6,h.pending_buf_size=4*h.lit_bufsize,h.pending_buf=new u.Buf8(h.pending_buf_size),h.d_buf=1*h.lit_bufsize,h.l_buf=3*h.lit_bufsize,h.level=e,h.strategy=i,h.method=a,J(t)}l=[new M(0,0,0,0,function(t,e){var a=65535;for(a>t.pending_buf_size-5&&(a=t.pending_buf_size-5);;){if(t.lookahead<=1){if(H(t),0===t.lookahead&&e===_)return S;if(0===t.lookahead)break}t.strstart+=t.lookahead,t.lookahead=0;var n=t.block_start+a;if((0===t.strstart||t.strstart>=n)&&(t.lookahead=t.strstart-n,t.strstart=n,T(t,!1),0===t.strm.avail_out))return S;if(t.strstart-t.block_start>=t.w_size-B&&(T(t,!1),0===t.strm.avail_out))return S}return t.insert=0,e===d?(T(t,!0),0===t.strm.avail_out?E:U):(t.strstart>t.block_start&&(T(t,!1),t.strm.avail_out),S)}),new M(4,4,8,4,F),new M(4,5,16,8,F),new M(4,6,32,32,F),new M(4,4,16,16,K),new M(8,16,32,32,K),new M(8,16,128,128,K),new M(8,32,128,256,K),new M(32,128,258,1024,K),new M(32,258,258,4096,K)],a.deflateInit=function(t,e){return Q(t,e,v,15,8,0)},a.deflateInit2=Q,a.deflateReset=J,a.deflateResetKeep=G,a.deflateSetHeader=function(t,e){return t&&t.state?2!==t.state.wrap?g:(t.state.gzhead=e,p):g},a.deflate=function(t,e){var a,n,r,i;if(!t||!t.state||5<e||e<0)return t?D(t,g):g;if(n=t.state,!t.output||!t.input&&0!==t.avail_in||666===n.status&&e!==d)return D(t,0===t.avail_out?-5:g);if(n.strm=t,a=n.last_flush,n.last_flush=e,n.status===A)if(2===n.wrap)t.adler=0,L(n,31),L(n,139),L(n,8),n.gzhead?(L(n,(n.gzhead.text?1:0)+(n.gzhead.hcrc?2:0)+(n.gzhead.extra?4:0)+(n.gzhead.name?8:0)+(n.gzhead.comment?16:0)),L(n,255&n.gzhead.time),L(n,n.gzhead.time>>8&255),L(n,n.gzhead.time>>16&255),L(n,n.gzhead.time>>24&255),L(n,9===n.level?2:2<=n.strategy||n.level<2?4:0),L(n,255&n.gzhead.os),n.gzhead.extra&&n.gzhead.extra.length&&(L(n,255&n.gzhead.extra.length),L(n,n.gzhead.extra.length>>8&255)),n.gzhead.hcrc&&(t.adler=c(t.adler,n.pending_buf,n.pending,0)),n.gzindex=0,n.status=69):(L(n,0),L(n,0),L(n,0),L(n,0),L(n,0),L(n,9===n.level?2:2<=n.strategy||n.level<2?4:0),L(n,3),n.status=C);else{var s=v+(n.w_bits-8<<4)<<8;s|=(2<=n.strategy||n.level<2?0:n.level<6?1:6===n.level?2:3)<<6,0!==n.strstart&&(s|=32),s+=31-s%31,n.status=C,N(n,s),0!==n.strstart&&(N(n,t.adler>>>16),N(n,65535&t.adler)),t.adler=1}if(69===n.status)if(n.gzhead.extra){for(r=n.pending;n.gzindex<(65535&n.gzhead.extra.length)&&(n.pending!==n.pending_buf_size||(n.gzhead.hcrc&&n.pending>r&&(t.adler=c(t.adler,n.pending_buf,n.pending-r,r)),q(t),r=n.pending,n.pending!==n.pending_buf_size));)L(n,255&n.gzhead.extra[n.gzindex]),n.gzindex++;n.gzhead.hcrc&&n.pending>r&&(t.adler=c(t.adler,n.pending_buf,n.pending-r,r)),n.gzindex===n.gzhead.extra.length&&(n.gzindex=0,n.status=73)}else n.status=73;if(73===n.status)if(n.gzhead.name){r=n.pending;do{if(n.pending===n.pending_buf_size&&(n.gzhead.hcrc&&n.pending>r&&(t.adler=c(t.adler,n.pending_buf,n.pending-r,r)),q(t),r=n.pending,n.pending===n.pending_buf_size)){i=1;break}L(n,i=n.gzindex<n.gzhead.name.length?255&n.gzhead.name.charCodeAt(n.gzindex++):0)}while(0!==i);n.gzhead.hcrc&&n.pending>r&&(t.adler=c(t.adler,n.pending_buf,n.pending-r,r)),0===i&&(n.gzindex=0,n.status=91)}else n.status=91;if(91===n.status)if(n.gzhead.comment){r=n.pending;do{if(n.pending===n.pending_buf_size&&(n.gzhead.hcrc&&n.pending>r&&(t.adler=c(t.adler,n.pending_buf,n.pending-r,r)),q(t),r=n.pending,n.pending===n.pending_buf_size)){i=1;break}L(n,i=n.gzindex<n.gzhead.comment.length?255&n.gzhead.comment.charCodeAt(n.gzindex++):0)}while(0!==i);n.gzhead.hcrc&&n.pending>r&&(t.adler=c(t.adler,n.pending_buf,n.pending-r,r)),0===i&&(n.status=103)}else n.status=103;if(103===n.status&&(n.gzhead.hcrc?(n.pending+2>n.pending_buf_size&&q(t),n.pending+2<=n.pending_buf_size&&(L(n,255&t.adler),L(n,t.adler>>8&255),t.adler=0,n.status=C)):n.status=C),0!==n.pending){if(q(t),0===t.avail_out)return n.last_flush=-1,p}else if(0===t.avail_in&&I(e)<=I(a)&&e!==d)return D(t,-5);if(666===n.status&&0!==t.avail_in)return D(t,-5);if(0!==t.avail_in||0!==n.lookahead||e!==_&&666!==n.status){var h=2===n.strategy?function(t,e){for(var a;;){if(0===t.lookahead&&(H(t),0===t.lookahead)){if(e===_)return S;break}if(t.match_length=0,a=o._tr_tally(t,0,t.window[t.strstart]),t.lookahead--,t.strstart++,a&&(T(t,!1),0===t.strm.avail_out))return S}return t.insert=0,e===d?(T(t,!0),0===t.strm.avail_out?E:U):t.last_lit&&(T(t,!1),0===t.strm.avail_out)?S:j}(n,e):3===n.strategy?function(t,e){for(var a,n,r,i,s=t.window;;){if(t.lookahead<=x){if(H(t),t.lookahead<=x&&e===_)return S;if(0===t.lookahead)break}if(t.match_length=0,t.lookahead>=z&&0<t.strstart&&(n=s[r=t.strstart-1])===s[++r]&&n===s[++r]&&n===s[++r]){i=t.strstart+x;do{}while(n===s[++r]&&n===s[++r]&&n===s[++r]&&n===s[++r]&&n===s[++r]&&n===s[++r]&&n===s[++r]&&n===s[++r]&&r<i);t.match_length=x-(i-r),t.match_length>t.lookahead&&(t.match_length=t.lookahead)}if(t.match_length>=z?(a=o._tr_tally(t,1,t.match_length-z),t.lookahead-=t.match_length,t.strstart+=t.match_length,t.match_length=0):(a=o._tr_tally(t,0,t.window[t.strstart]),t.lookahead--,t.strstart++),a&&(T(t,!1),0===t.strm.avail_out))return S}return t.insert=0,e===d?(T(t,!0),0===t.strm.avail_out?E:U):t.last_lit&&(T(t,!1),0===t.strm.avail_out)?S:j}(n,e):l[n.level].func(n,e);if(h!==E&&h!==U||(n.status=666),h===S||h===E)return 0===t.avail_out&&(n.last_flush=-1),p;if(h===j&&(1===e?o._tr_align(n):5!==e&&(o._tr_stored_block(n,0,0,!1),3===e&&(O(n.head),0===n.lookahead&&(n.strstart=0,n.block_start=0,n.insert=0))),q(t),0===t.avail_out))return n.last_flush=-1,p}return e!==d?p:n.wrap<=0?1:(2===n.wrap?(L(n,255&t.adler),L(n,t.adler>>8&255),L(n,t.adler>>16&255),L(n,t.adler>>24&255),L(n,255&t.total_in),L(n,t.total_in>>8&255),L(n,t.total_in>>16&255),L(n,t.total_in>>24&255)):(N(n,t.adler>>>16),N(n,65535&t.adler)),q(t),0<n.wrap&&(n.wrap=-n.wrap),0!==n.pending?p:1)},a.deflateEnd=function(t){var e;return t&&t.state?(e=t.state.status)!==A&&69!==e&&73!==e&&91!==e&&103!==e&&e!==C&&666!==e?D(t,g):(t.state=null,e===C?D(t,-3):p):g},a.deflateSetDictionary=function(t,e){var a,n,r,i,s,h,l,o,_=e.length;if(!t||!t.state)return g;if(2===(i=(a=t.state).wrap)||1===i&&a.status!==A||a.lookahead)return g;for(1===i&&(t.adler=f(t.adler,e,_,0)),a.wrap=0,_>=a.w_size&&(0===i&&(O(a.head),a.strstart=0,a.block_start=0,a.insert=0),o=new u.Buf8(a.w_size),u.arraySet(o,e,_-a.w_size,a.w_size,0),e=o,_=a.w_size),s=t.avail_in,h=t.next_in,l=t.input,t.avail_in=_,t.next_in=0,t.input=e,H(a);a.lookahead>=z;){for(n=a.strstart,r=a.lookahead-(z-1);a.ins_h=(a.ins_h<<a.hash_shift^a.window[n+z-1])&a.hash_mask,a.prev[n&a.w_mask]=a.head[a.ins_h],a.head[a.ins_h]=n,n++,--r;);a.strstart=n,a.lookahead=z-1,H(a)}return a.strstart+=a.lookahead,a.block_start=a.strstart,a.insert=a.lookahead,a.lookahead=0,a.match_length=a.prev_length=z-1,a.match_available=0,t.next_in=h,t.input=l,t.avail_in=s,a.wrap=i,p},a.deflateInfo="pako deflate (from Nodeca project)"},{"../utils/common":1,"./adler32":3,"./crc32":4,"./messages":6,"./trees":7}],6:[function(t,e,a){"use strict";e.exports={2:"need dictionary",1:"stream end",0:"","-1":"file error","-2":"stream error","-3":"data error","-4":"insufficient memory","-5":"buffer error","-6":"incompatible version"}},{}],7:[function(t,e,a){"use strict";var l=t("../utils/common"),h=0,o=1;function n(t){for(var e=t.length;0<=--e;)t[e]=0}var _=0,s=29,d=256,u=d+1+s,f=30,c=19,g=2*u+1,m=15,r=16,p=7,b=256,v=16,w=17,y=18,k=[0,0,0,0,0,0,0,0,1,1,1,1,2,2,2,2,3,3,3,3,4,4,4,4,5,5,5,5,0],z=[0,0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13],x=[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,2,3,7],B=[16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15],A=new Array(2*(u+2));n(A);var C=new Array(2*f);n(C);var S=new Array(512);n(S);var j=new Array(256);n(j);var E=new Array(s);n(E);var U,D,I,O=new Array(f);function q(t,e,a,n,r){this.static_tree=t,this.extra_bits=e,this.extra_base=a,this.elems=n,this.max_length=r,this.has_stree=t&&t.length}function i(t,e){this.dyn_tree=t,this.max_code=0,this.stat_desc=e}function T(t){return t<256?S[t]:S[256+(t>>>7)]}function L(t,e){t.pending_buf[t.pending++]=255&e,t.pending_buf[t.pending++]=e>>>8&255}function N(t,e,a){t.bi_valid>r-a?(t.bi_buf|=e<<t.bi_valid&65535,L(t,t.bi_buf),t.bi_buf=e>>r-t.bi_valid,t.bi_valid+=a-r):(t.bi_buf|=e<<t.bi_valid&65535,t.bi_valid+=a)}function R(t,e,a){N(t,a[2*e],a[2*e+1])}function H(t,e){for(var a=0;a|=1&t,t>>>=1,a<<=1,0<--e;);return a>>>1}function F(t,e,a){var n,r,i=new Array(m+1),s=0;for(n=1;n<=m;n++)i[n]=s=s+a[n-1]<<1;for(r=0;r<=e;r++){var h=t[2*r+1];0!==h&&(t[2*r]=H(i[h]++,h))}}function K(t){var e;for(e=0;e<u;e++)t.dyn_ltree[2*e]=0;for(e=0;e<f;e++)t.dyn_dtree[2*e]=0;for(e=0;e<c;e++)t.bl_tree[2*e]=0;t.dyn_ltree[2*b]=1,t.opt_len=t.static_len=0,t.last_lit=t.matches=0}function M(t){8<t.bi_valid?L(t,t.bi_buf):0<t.bi_valid&&(t.pending_buf[t.pending++]=t.bi_buf),t.bi_buf=0,t.bi_valid=0}function P(t,e,a,n){var r=2*e,i=2*a;return t[r]<t[i]||t[r]===t[i]&&n[e]<=n[a]}function G(t,e,a){for(var n=t.heap[a],r=a<<1;r<=t.heap_len&&(r<t.heap_len&&P(e,t.heap[r+1],t.heap[r],t.depth)&&r++,!P(e,n,t.heap[r],t.depth));)t.heap[a]=t.heap[r],a=r,r<<=1;t.heap[a]=n}function J(t,e,a){var n,r,i,s,h=0;if(0!==t.last_lit)for(;n=t.pending_buf[t.d_buf+2*h]<<8|t.pending_buf[t.d_buf+2*h+1],r=t.pending_buf[t.l_buf+h],h++,0===n?R(t,r,e):(R(t,(i=j[r])+d+1,e),0!==(s=k[i])&&N(t,r-=E[i],s),R(t,i=T(--n),a),0!==(s=z[i])&&N(t,n-=O[i],s)),h<t.last_lit;);R(t,b,e)}function Q(t,e){var a,n,r,i=e.dyn_tree,s=e.stat_desc.static_tree,h=e.stat_desc.has_stree,l=e.stat_desc.elems,o=-1;for(t.heap_len=0,t.heap_max=g,a=0;a<l;a++)0!==i[2*a]?(t.heap[++t.heap_len]=o=a,t.depth[a]=0):i[2*a+1]=0;for(;t.heap_len<2;)i[2*(r=t.heap[++t.heap_len]=o<2?++o:0)]=1,t.depth[r]=0,t.opt_len--,h&&(t.static_len-=s[2*r+1]);for(e.max_code=o,a=t.heap_len>>1;1<=a;a--)G(t,i,a);for(r=l;a=t.heap[1],t.heap[1]=t.heap[t.heap_len--],G(t,i,1),n=t.heap[1],t.heap[--t.heap_max]=a,t.heap[--t.heap_max]=n,i[2*r]=i[2*a]+i[2*n],t.depth[r]=(t.depth[a]>=t.depth[n]?t.depth[a]:t.depth[n])+1,i[2*a+1]=i[2*n+1]=r,t.heap[1]=r++,G(t,i,1),2<=t.heap_len;);t.heap[--t.heap_max]=t.heap[1],function(t,e){var a,n,r,i,s,h,l=e.dyn_tree,o=e.max_code,_=e.stat_desc.static_tree,d=e.stat_desc.has_stree,u=e.stat_desc.extra_bits,f=e.stat_desc.extra_base,c=e.stat_desc.max_length,p=0;for(i=0;i<=m;i++)t.bl_count[i]=0;for(l[2*t.heap[t.heap_max]+1]=0,a=t.heap_max+1;a<g;a++)c<(i=l[2*l[2*(n=t.heap[a])+1]+1]+1)&&(i=c,p++),l[2*n+1]=i,o<n||(t.bl_count[i]++,s=0,f<=n&&(s=u[n-f]),h=l[2*n],t.opt_len+=h*(i+s),d&&(t.static_len+=h*(_[2*n+1]+s)));if(0!==p){do{for(i=c-1;0===t.bl_count[i];)i--;t.bl_count[i]--,t.bl_count[i+1]+=2,t.bl_count[c]--,p-=2}while(0<p);for(i=c;0!==i;i--)for(n=t.bl_count[i];0!==n;)o<(r=t.heap[--a])||(l[2*r+1]!==i&&(t.opt_len+=(i-l[2*r+1])*l[2*r],l[2*r+1]=i),n--)}}(t,e),F(i,o,t.bl_count)}function V(t,e,a){var n,r,i=-1,s=e[1],h=0,l=7,o=4;for(0===s&&(l=138,o=3),e[2*(a+1)+1]=65535,n=0;n<=a;n++)r=s,s=e[2*(n+1)+1],++h<l&&r===s||(h<o?t.bl_tree[2*r]+=h:0!==r?(r!==i&&t.bl_tree[2*r]++,t.bl_tree[2*v]++):h<=10?t.bl_tree[2*w]++:t.bl_tree[2*y]++,i=r,(h=0)===s?(l=138,o=3):r===s?(l=6,o=3):(l=7,o=4))}function W(t,e,a){var n,r,i=-1,s=e[1],h=0,l=7,o=4;for(0===s&&(l=138,o=3),n=0;n<=a;n++)if(r=s,s=e[2*(n+1)+1],!(++h<l&&r===s)){if(h<o)for(;R(t,r,t.bl_tree),0!=--h;);else 0!==r?(r!==i&&(R(t,r,t.bl_tree),h--),R(t,v,t.bl_tree),N(t,h-3,2)):h<=10?(R(t,w,t.bl_tree),N(t,h-3,3)):(R(t,y,t.bl_tree),N(t,h-11,7));i=r,(h=0)===s?(l=138,o=3):r===s?(l=6,o=3):(l=7,o=4)}}n(O);var X=!1;function Y(t,e,a,n){var r,i,s,h;N(t,(_<<1)+(n?1:0),3),i=e,s=a,h=!0,M(r=t),h&&(L(r,s),L(r,~s)),l.arraySet(r.pending_buf,r.window,i,s,r.pending),r.pending+=s}a._tr_init=function(t){X||(function(){var t,e,a,n,r,i=new Array(m+1);for(n=a=0;n<s-1;n++)for(E[n]=a,t=0;t<1<<k[n];t++)j[a++]=n;for(j[a-1]=n,n=r=0;n<16;n++)for(O[n]=r,t=0;t<1<<z[n];t++)S[r++]=n;for(r>>=7;n<f;n++)for(O[n]=r<<7,t=0;t<1<<z[n]-7;t++)S[256+r++]=n;for(e=0;e<=m;e++)i[e]=0;for(t=0;t<=143;)A[2*t+1]=8,t++,i[8]++;for(;t<=255;)A[2*t+1]=9,t++,i[9]++;for(;t<=279;)A[2*t+1]=7,t++,i[7]++;for(;t<=287;)A[2*t+1]=8,t++,i[8]++;for(F(A,u+1,i),t=0;t<f;t++)C[2*t+1]=5,C[2*t]=H(t,5);U=new q(A,k,d+1,u,m),D=new q(C,z,0,f,m),I=new q(new Array(0),x,0,c,p)}(),X=!0),t.l_desc=new i(t.dyn_ltree,U),t.d_desc=new i(t.dyn_dtree,D),t.bl_desc=new i(t.bl_tree,I),t.bi_buf=0,t.bi_valid=0,K(t)},a._tr_stored_block=Y,a._tr_flush_block=function(t,e,a,n){var r,i,s=0;0<t.level?(2===t.strm.data_type&&(t.strm.data_type=function(t){var e,a=4093624447;for(e=0;e<=31;e++,a>>>=1)if(1&a&&0!==t.dyn_ltree[2*e])return h;if(0!==t.dyn_ltree[18]||0!==t.dyn_ltree[20]||0!==t.dyn_ltree[26])return o;for(e=32;e<d;e++)if(0!==t.dyn_ltree[2*e])return o;return h}(t)),Q(t,t.l_desc),Q(t,t.d_desc),s=function(t){var e;for(V(t,t.dyn_ltree,t.l_desc.max_code),V(t,t.dyn_dtree,t.d_desc.max_code),Q(t,t.bl_desc),e=c-1;3<=e&&0===t.bl_tree[2*B[e]+1];e--);return t.opt_len+=3*(e+1)+5+5+4,e}(t),r=t.opt_len+3+7>>>3,(i=t.static_len+3+7>>>3)<=r&&(r=i)):r=i=a+5,a+4<=r&&-1!==e?Y(t,e,a,n):4===t.strategy||i===r?(N(t,2+(n?1:0),3),J(t,A,C)):(N(t,4+(n?1:0),3),function(t,e,a,n){var r;for(N(t,e-257,5),N(t,a-1,5),N(t,n-4,4),r=0;r<n;r++)N(t,t.bl_tree[2*B[r]+1],3);W(t,t.dyn_ltree,e-1),W(t,t.dyn_dtree,a-1)}(t,t.l_desc.max_code+1,t.d_desc.max_code+1,s+1),J(t,t.dyn_ltree,t.dyn_dtree)),K(t),n&&M(t)},a._tr_tally=function(t,e,a){return t.pending_buf[t.d_buf+2*t.last_lit]=e>>>8&255,t.pending_buf[t.d_buf+2*t.last_lit+1]=255&e,t.pending_buf[t.l_buf+t.last_lit]=255&a,t.last_lit++,0===e?t.dyn_ltree[2*a]++:(t.matches++,e--,t.dyn_ltree[2*(j[a]+d+1)]++,t.dyn_dtree[2*T(e)]++),t.last_lit===t.lit_bufsize-1},a._tr_align=function(t){var e;N(t,2,3),R(t,b,A),16===(e=t).bi_valid?(L(e,e.bi_buf),e.bi_buf=0,e.bi_valid=0):8<=e.bi_valid&&(e.pending_buf[e.pending++]=255&e.bi_buf,e.bi_buf>>=8,e.bi_valid-=8)}},{"../utils/common":1}],8:[function(t,e,a){"use strict";e.exports=function(){this.input=null,this.next_in=0,this.avail_in=0,this.total_in=0,this.output=null,this.next_out=0,this.avail_out=0,this.total_out=0,this.msg="",this.state=null,this.data_type=2,this.adler=0}},{}],"/lib/deflate.js":[function(t,e,a){"use strict";var s=t("./zlib/deflate"),h=t("./utils/common"),l=t("./utils/strings"),r=t("./zlib/messages"),i=t("./zlib/zstream"),o=Object.prototype.toString,_=0,d=-1,u=0,f=8;function c(t){if(!(this instanceof c))return new c(t);this.options=h.assign({level:d,method:f,chunkSize:16384,windowBits:15,memLevel:8,strategy:u,to:""},t||{});var e=this.options;e.raw&&0<e.windowBits?e.windowBits=-e.windowBits:e.gzip&&0<e.windowBits&&e.windowBits<16&&(e.windowBits+=16),this.err=0,this.msg="",this.ended=!1,this.chunks=[],this.strm=new i,this.strm.avail_out=0;var a=s.deflateInit2(this.strm,e.level,e.method,e.windowBits,e.memLevel,e.strategy);if(a!==_)throw new Error(r[a]);if(e.header&&s.deflateSetHeader(this.strm,e.header),e.dictionary){var n;if(n="string"==typeof e.dictionary?l.string2buf(e.dictionary):"[object ArrayBuffer]"===o.call(e.dictionary)?new Uint8Array(e.dictionary):e.dictionary,(a=s.deflateSetDictionary(this.strm,n))!==_)throw new Error(r[a]);this._dict_set=!0}}function n(t,e){var a=new c(e);if(a.push(t,!0),a.err)throw a.msg||r[a.err];return a.result}c.prototype.push=function(t,e){var a,n,r=this.strm,i=this.options.chunkSize;if(this.ended)return!1;n=e===~~e?e:!0===e?4:0,"string"==typeof t?r.input=l.string2buf(t):"[object ArrayBuffer]"===o.call(t)?r.input=new Uint8Array(t):r.input=t,r.next_in=0,r.avail_in=r.input.length;do{if(0===r.avail_out&&(r.output=new h.Buf8(i),r.next_out=0,r.avail_out=i),1!==(a=s.deflate(r,n))&&a!==_)return this.onEnd(a),!(this.ended=!0);0!==r.avail_out&&(0!==r.avail_in||4!==n&&2!==n)||("string"===this.options.to?this.onData(l.buf2binstring(h.shrinkBuf(r.output,r.next_out))):this.onData(h.shrinkBuf(r.output,r.next_out)))}while((0<r.avail_in||0===r.avail_out)&&1!==a);return 4===n?(a=s.deflateEnd(this.strm),this.onEnd(a),this.ended=!0,a===_):2!==n||(this.onEnd(_),!(r.avail_out=0))},c.prototype.onData=function(t){this.chunks.push(t)},c.prototype.onEnd=function(t){t===_&&("string"===this.options.to?this.result=this.chunks.join(""):this.result=h.flattenChunks(this.chunks)),this.chunks=[],this.err=t,this.msg=this.strm.msg},a.Deflate=c,a.deflate=n,a.deflateRaw=function(t,e){return(e=e||{}).raw=!0,n(t,e)},a.gzip=function(t,e){return(e=e||{}).gzip=!0,n(t,e)}},{"./utils/common":1,"./utils/strings":2,"./zlib/deflate":5,"./zlib/messages":6,"./zlib/zstream":8}]},{},[])("/lib/deflate.js")});
 </script>
 <script>
 {
+// ===== Web Worker: PNG encoding and layer-panel thumbnails =====
+// Several of these run at once (one per CPU core, minus one), so PNGs are made in parallel, off the main thread.
+// Messages {id, op, W, H, x, y, w, h, ...}; the answer is {id, png} (the PNG file bytes, transferred).
+//   op 'bitmap': bmp = ImageBitmap of the picture, drawn at x,y on a transparent W*H canvas and encoded by the
+//                browser's own PNG encoder (OffscreenCanvas.convertToBlob, the same encoder as canvas.toBlob).
+//   op 'png':    buf = RGBA pixels (w*h*4) at x,y on a transparent W*H image, encoded here (filters + pako deflate).
+//                Used when the browser has no OffscreenCanvas; ~10x slower than the native encoder.
+//   op 'thumb':  like 'png', but the result is a small PNG (longest side 96 px) for the layer panel.
+const CRCT=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
+function crc(c,u){for(let i=0;i<u.length;i++)c=CRCT[(c^u[i])&255]^(c>>>8);return c}
+function chunk(type,data){
+  const out=new Uint8Array(12+data.length),dv=new DataView(out.buffer);
+  dv.setUint32(0,data.length);for(let i=0;i<4;i++)out[4+i]=type.charCodeAt(i);out.set(data,8);
+  dv.setUint32(8+data.length,(crc(0xFFFFFFFF,out.subarray(4,8+data.length))^0xFFFFFFFF)>>>0);return out}
+// one row, filtered with the filter that gives the smallest sum (the usual PNG heuristic: None, Sub, Up, Paeth).
+// Only bytes s..e can be non-zero (the rest of the row and of the row above is transparent).
+// out[0] = filter type, out[1+i] = filtered byte i. F holds 4 scratch rows.
+function filterRow(cur,prev,s,e,out,F){
+  const f0=F[0],f1=F[1],f2=F[2],f4=F[3];let s0=0,s1=0,s2=0,s4=0;
+  for(let i=s;i<e;i++){
+    const x=cur[i],b=prev[i];let a=0,c=0;if(i>=4){a=cur[i-4];c=prev[i-4]}
+    let v=x;f0[i]=v;s0+=v<128?v:256-v;
+    v=(x-a)&255;f1[i]=v;s1+=v<128?v:256-v;
+    v=(x-b)&255;f2[i]=v;s2+=v<128?v:256-v;
+    const p=a+b-c;let pa=p-a,pb=p-b,pc=p-c;if(pa<0)pa=-pa;if(pb<0)pb=-pb;if(pc<0)pc=-pc;
+    v=(x-(pa<=pb&&pa<=pc?a:pb<=pc?b:c))&255;f4[i]=v;s4+=v<128?v:256-v}
+  let best=0,src=f0,m=s0;if(s1<m){m=s1;best=1;src=f1}if(s2<m){m=s2;best=2;src=f2}if(s4<m){best=4;src=f4}
+  out[0]=best;out.set(src.subarray(s,e),s+1);
+}
+function encodePNG(W,H,px,x0,y0,w,h){
+  const d=new pako.Deflate({level:1}),stride=W*4,rowLen=stride+1;
+  const ihdr=new Uint8Array(13),hv=new DataView(ihdr.buffer);hv.setUint32(0,W);hv.setUint32(4,H);ihdr[8]=8;ihdr[9]=6;
+  // rows go to the compressor in batches of ~1 MB; transparent rows are all zeros
+  const batchRows=Math.max(1,Math.floor((1<<20)/rowLen));let batch=new Uint8Array(batchRows*rowLen),inBatch=0;
+  const flush=last=>{if(inBatch)d.push(batch.subarray(0,inBatch*rowLen),false);inBatch=0;batch.fill(0);if(last)d.push(new Uint8Array(0),true)};
+  const cur=new Uint8Array(stride),prev=new Uint8Array(stride),tmp=[0,1,2,3].map(()=>new Uint8Array(stride));
+  const s=x0*4,e=Math.min(stride,(x0+w+1)*4),rowB=w*4;let prevUsed=false;
+  for(let y=0;y<H;y++){
+    const inside=w>0&&y>=y0&&y<y0+h;
+    if(inside||prevUsed){
+      if(inside){cur.fill(0,s,e);cur.set(px.subarray((y-y0)*rowB,(y-y0+1)*rowB),s)}else cur.fill(0,s,e);
+      filterRow(cur,prev,s,e,batch.subarray(inBatch*rowLen,(inBatch+1)*rowLen),tmp);
+      prev.set(cur.subarray(s,e),s);prevUsed=inside;
+    }
+    if(++inBatch===batchRows)flush(false);
+  }
+  flush(true);
+  if(d.err)throw new Error('PNG compression failed: '+d.msg);
+  const idat=d.result,sig=new Uint8Array([137,80,78,71,13,10,26,10]);
+  const parts=[sig,chunk('IHDR',ihdr),chunk('IDAT',idat),chunk('IEND',new Uint8Array(0))];
+  const out=new Uint8Array(parts.reduce((a,b)=>a+b.length,0));let o=0;for(const p of parts){out.set(p,o);o+=p.length}
+  return out;
+}
+// small picture for the layer panel: area average, longest side 96 px
+function thumbPNG(W,H,px,x0,y0,w,h){
+  const s=Math.min(1,96/Math.max(W,H)),tw=Math.max(1,Math.round(W*s)),th=Math.max(1,Math.round(H*s));
+  const acc=new Float64Array(tw*th*4);
+  for(let y=0;y<h;y++){const ty=Math.min(th-1,Math.floor((y0+y)*s)*1);
+    for(let x=0;x<w;x++){const i=(y*w+x)*4,a=px[i+3];if(!a)continue;
+      const t=(ty*tw+Math.min(tw-1,Math.floor((x0+x)*s)))*4;
+      acc[t]+=px[i]*a;acc[t+1]+=px[i+1]*a;acc[t+2]+=px[i+2]*a;acc[t+3]+=a}}
+  const out=new Uint8ClampedArray(tw*th*4),k=s*s;
+  for(let i=0;i<tw*th;i++){const a=acc[i*4+3];if(!a)continue;
+    out[i*4]=acc[i*4]/a;out[i*4+1]=acc[i*4+1]/a;out[i*4+2]=acc[i*4+2]/a;out[i*4+3]=a*k}
+  return encodePNG(tw,th,out,0,0,tw,th);
+}
+// one task -> PNG bytes (also used on the page itself when workers are not allowed)
+async function pngTask(m){
+  if(m.op==='bitmap'){
+    const c=new OffscreenCanvas(m.W,m.H);c.getContext('2d').drawImage(m.bmp,m.x,m.y);m.bmp.close();
+    const png=new Uint8Array(await (await c.convertToBlob({type:'image/png'})).arrayBuffer());c.width=c.height=0;return png}
+  const px=new Uint8ClampedArray(m.buf);return m.op==='thumb'?thumbPNG(m.W,m.H,px,m.x,m.y,m.w,m.h):encodePNG(m.W,m.H,px,m.x,m.y,m.w,m.h);
+}
+if(typeof WorkerGlobalScope!=='undefined'&&self instanceof WorkerGlobalScope)self.onmessage=async e=>{const m=e.data;
+  try{const png=await pngTask(m);self.postMessage({id:m.id,png:png.buffer},[png.buffer])}
+  catch(err){if(m.bmp)m.bmp.close();self.postMessage({id:m.id,error:err&&err.message||String(err)})}
+};
+
 // folder holding the frames of an animated mouth
 const MOUTH_FOLDER=/^\s*(animated\s*mouth|mouth\s*anim(ated|ation)?|mulut\s*anim(asi)?|anim(asi)?\s*mulut)\b/i;
 // ===== PSD parser (8-bit RGB/Gray, PSD & PSB) =====
@@ -955,6 +1166,9 @@ function makeRemix(nodes){
     const C=n.center,A=n.anchor,PC=n.p?n.p.center:[0,0];
     const ov=Object.assign({position:V2(A[0]-PC[0],A[1]-PC[1]),offset:V2(C[0]-A[0],C[1]-A[1]),z_index:I(0)},n.state||{});  // z order is left to the artist; the tree keeps the PSD order
     for(const [k,v] of Object.entries(ov))dset(st,k,v);
+    // keys the template does not have (appendage settings) are added
+    if(n.extra)for(const [k,v] of Object.entries(n.extra)){const e=st[1].find(([kk])=>kk[1]===k);if(e)e[1]=v;else st[1].push([['sn',k],v])}
+    if(n.type)dset(s,'sprite_type',['s',n.type]);
     dset(s,'sprite_name',['s',n.name]);dset(s,'sprite_id',F(n.sid));dset(s,'parent_id',F(n.p?n.p.sid:0));
     dset(s,'image_id',I(n.png?n.iid:0));
     sprites.push(s);
@@ -1065,12 +1279,13 @@ async function mergeRemix(sel){
     status('Adding '+(++n0)+' of '+news.length+' …');
     const pl=placeNew(r,rowsAll,made);
     // picture, scaled like the parts already in the file
-    let png,hf=0;
-    if(r.anim){const st=mouthStrip(r,RXF.s);png=await (await pngOf(st.cv)).p;free(st.cv);hf=st.n}
+    let png,hf=0,aw=0,ah=0;const isApp=!!(r.append&&r.app);
+    if(isApp){const c=appImage(r,RXF.s);aw=c.width;ah=c.height;png=await (await pngOf(c)).p;free(c)}
+    else if(r.anim){const st=mouthStrip(r,RXF.s);png=await (await pngOf(st.cv)).p;free(st.cv);hf=st.n}
     else{const p=scaledPart(r,Math.min(1,RXF.s));let cv=p.cv;
       if(RXF.s>1){const c=document.createElement('canvas');c.width=Math.round(r.crop.w*RXF.s);c.height=Math.round(r.crop.h*RXF.s);c.getContext('2d').drawImage(r.img,0,0,c.width,c.height);cv=c}
       png=await (await pngOf(cv)).p;if(cv!==r.img)free(cv)}
-    const C=mapPt(center(r)),A=mapPt(r.pivot||center(r));
+    const C=isApp?mapPt(r.app.origin):mapPt(center(r)),A=isApp?C:mapPt(r.pivot||center(r));
     const P=pl.parent,Rp=P?(P._r||P.r):[0,0];
     if(P&&P._tilt)warn.push(r.name);
     const like=(pl.below&&pl.below.hasImg?pl.below:null)||(pl.above&&pl.above.hasImg?pl.above:null)||baseSprite;
@@ -1086,8 +1301,10 @@ async function mergeRemix(sel){
       if(r.blink){tset(st,'should_blink',true);if(r.blink===2)tset(st,'open_eyes',false)}
       if(r.eyeRole==='pupil'&&P){const mx=Math.max(2,Math.round((P.w||0)*.06)),my=Math.max(2,Math.round((P.h||0)*.09));
         Object.entries({follow_type:I(0),pos_x_min:F(-mx),pos_x_max:F(mx),pos_y_min:F(-my),pos_y_max:F(my)}).forEach(([k,v])=>tset(st,k,v))}
+      if(isApp)for(const [k,v] of Object.entries(appState(r,RXF.s,aw,ah))){const e=st[1].find(([kk])=>kk[1]===k);if(e)e[1]=v;else st[1].push([['sn',k],v])}
       if(hf)Object.entries({hframes:F(hf),vframes:I(1),frame:I(0),animation_speed:F(mouthFps()),advanced_lipsync:true}).forEach(([k,v])=>tset(st,k,v))}
     const sid=rid(used),iid=rid(used);
+    if(isApp)tset(t,'sprite_type',['s','WiggleApp']);
     tset(t,'sprite_name',['s',r.name]);tset(t,'sprite_id',F(sid));tset(t,'parent_id',F(P?P.id:0));tset(t,'image_id',I(iid));
     // image entry
     const im=JSON.parse(JSON.stringify(baseImg,(k,v)=>v instanceof Uint8Array?{__b:1}:v));
@@ -1387,22 +1604,34 @@ function readPSD(file){
   let w;try{w=new Worker(workerURL('w-parse'))}catch(e){return parsePSD(file,(i,n)=>status('Reading layer '+i+' of '+n+' …'))}
   return new Promise((res,rej)=>{
     const fail=m=>{w.terminate();rej(new Error(m))};
-    w.onmessage=e=>{const m=e.data;
+    let got=false;
+    w.onmessage=e=>{const m=e.data;got=true;
       if(m.type==='progress')status('Reading layer '+m.i+' of '+m.n+' …');
       else if(m.type==='done'){w.terminate();res(m.doc)}
       else fail(m.memory||/allocation failed|out of memory/i.test(m.message)?'Not enough memory to read this file. Close other tabs, or hide or merge layers you do not need, then try again.':m.message)};
-    w.onerror=e=>{e.preventDefault();fail('The file could not be read'+(e.message?' ('+e.message+')':'')+'. It may be too big for the memory left in this tab: close other tabs and try again.')};
+    w.onerror=e=>{e.preventDefault();
+      // the worker was not allowed to start here: read the file on the page instead
+      if(!got){w.terminate();res(parsePSD(file,(i,n)=>status('Reading layer '+i+' of '+n+' …')));return}
+      fail('The file could not be read'+(e.message?' ('+e.message+')':'')+'. It may be too big for the memory left in this tab: close other tabs and try again.')};
     w.postMessage({file})})}
 // drop the canvases of the previous file
 function freeLayers(){if(!doc)return;dropLayerCanvases();const walk=g=>{for(const c of g.children){if(c.type==='group')walk(c);else if(c.px)c.px.buf=null}};walk(doc.root);
   for(const r of rows){if(r.img)free(r.img);if(r.frames)r.frames.forEach(f=>free(f.cv));if(r.thumb)URL.revokeObjectURL(r.thumb)}}
 // PNG encoder workers (one per CPU core, minus one; at least two): PNGs are made in parallel and off the main thread
-const Pool={ws:[],q:[],id:0};
-function poolStart(){if(Pool.ws.length)return;const n=Math.max(2,Math.min(8,(navigator.hardwareConcurrency||4)-1));
-  for(let i=0;i<n;i++)Pool.ws.push(newPngWorker())}
+// Some places do not allow workers (for example a page shown inside another site's preview); then the same
+// encoder runs on the page itself (Pool.here), slower but the result is the same.
+const Pool={ws:[],q:[],id:0,here:false};
+function poolStart(){if(Pool.ws.length||Pool.here)return;const n=Math.max(2,Math.min(8,(navigator.hardwareConcurrency||4)-1));
+  try{for(let i=0;i<n;i++)Pool.ws.push(newPngWorker())}catch(e){console.warn('PNG workers not allowed here, encoding on the page:',e);poolHere()}}
+// stop the workers and run every waiting (and running) job on the page
+function poolHere(){Pool.here=true;const js=Pool.ws.map(w=>w.job).filter(Boolean).concat(Pool.q.splice(0));
+  for(const w of Pool.ws)w.terminate();Pool.ws=[];for(const j of js)pngTask(j.msg).then(j.res,j.rej)}
 function newPngWorker(){const w=new Worker(workerURL('w-png'));w.job=null;
-  w.onmessage=e=>{const j=w.job;w.job=null;pump();if(e.data.error)j.rej(new Error(e.data.error));else j.res(new Uint8Array(e.data.png))};
-  w.onerror=e=>{e.preventDefault();const j=w.job;Pool.ws.splice(Pool.ws.indexOf(w),1,newPngWorker());w.terminate();
+  w.onmessage=e=>{w.ok=Pool.ok=true;const j=w.job;w.job=null;if(j.copy&&j.msg.bmp)j.msg.bmp.close();pump();if(e.data.error)j.rej(new Error(e.data.error));else j.res(new Uint8Array(e.data.png))};
+  w.onerror=e=>{e.preventDefault();
+    // the worker never started (blocked script): fall back to the page
+    if(!w.ok){poolHere();return}
+    const j=w.job;Pool.ws.splice(Pool.ws.indexOf(w),1,newPngWorker());w.terminate();
     if(j)j.rej(new Error('Making a PNG failed'+(e.message?' ('+e.message+')':'')+'. The browser may be out of memory: close other tabs, or pick a smaller Output size.'));pump()};
   return w}
 // a worker making a full-canvas PNG holds a W*H canvas: run fewer at once for big canvases (about 1 GB in total)
@@ -1410,8 +1639,10 @@ function pump(){
   for(const w of Pool.ws){if(w.job||!Pool.q.length)continue;
     const used=Pool.ws.reduce((a,x)=>a+(x.job?x.job.cost:0),0),j=Pool.q[0];
     if(used&&used+j.cost>2**30)break;
-    Pool.q.shift();w.job=j;w.postMessage(j.msg,[j.msg.bmp||j.msg.buf])}}
+    // until a worker has answered once, send copies (not moved), so a blocked worker cannot lose the pixels
+    Pool.q.shift();w.job=j;j.copy=!Pool.ok;w.postMessage(j.msg,Pool.ok?[j.msg.bmp||j.msg.buf]:[])}}
 function job(op,W0,H0,px,x,y,w,h){poolStart();const msg={id:++Pool.id,op,W:W0,H:H0,x,y,w,h};if(op==='bitmap')msg.bmp=px;else msg.buf=px.buffer;
+  if(Pool.here)return pngTask(msg);
   return new Promise((res,rej)=>{Pool.q.push({msg,cost:op==='bitmap'?W0*H0*4:0,res,rej});pump()})}
 // the browser's own PNG encoder, inside the workers (falls back to the pako encoder without OffscreenCanvas)
 const NATIVE=typeof OffscreenCanvas!=='undefined'&&typeof createImageBitmap!=='undefined'&&!!OffscreenCanvas.prototype.convertToBlob;
@@ -1445,17 +1676,20 @@ async function build(){
     const md=$('#mode').value,parentName=p.path[p.path.length-1];
     // "Left"/"Kiri"/"1" alone says nothing: add the folder name ("Ears" + "Kiri" -> "Ears Kiri" -> "Ears Left")
     const bare=/^\s*((left|right|kiri|kanan|l|r|\d+|front|back|depan|belakang)|(layer|lapisan|レイヤー)\s*\d*)\s*$/i.test(p.name);
-    const base=(p.isBase&&p.name.trim().toLowerCase()==='base')?parentName:(md==='layer'&&p.path.length)?parentName+' - '+p.name:(bare&&parentName)?parentName+' '+p.name:p.name;
+    let base=(p.isBase&&p.name.trim().toLowerCase()==='base')?parentName:(md==='layer'&&p.path.length)?parentName+' - '+p.name:(bare&&parentName)?parentName+' '+p.name:p.name;
     const g=guess(p.path.concat(p.name).join(' ')+' '+translateName(p.path.concat(p.name).join(' ')));
     const paper=/^(paper|kertas|用紙)$/i.test(p.name.trim());
     const key=p.path.concat(p.name).join('\u0001')+'\u0001'+i;
-    const row={key,geo,crop,img,nclip:p.nclip||0,clipOf:p.clipOf||null,partRef:p,eyeFolder:p.eyeFolder||null,eyeRole:p.eyeRole||null,joints:p.joints,isBase:p.isBase,orig:base,name:nameFor(base),path:p.path,thumb:'',talk:g.talk,blink:g.blink,isMouth:g.isMouth,isEye:g.isEye,on:!paper,hidden:p.node.hidden};
+    // "Tail (Appendage)": becomes a wiggling appendage in Remix; the tag is not part of the name
+    const isApp=APPEND.test(base);if(isApp)base=base.replace(APPEND,' ').replace(/\s+/g,' ').trim()||'Appendage';
+    const row={key,geo,crop,img,append:isApp,nclip:p.nclip||0,clipOf:p.clipOf||null,partRef:p,eyeFolder:p.eyeFolder||null,eyeRole:p.eyeRole||null,joints:p.joints,isBase:p.isBase,orig:base,name:nameFor(base),path:p.path,thumb:'',talk:g.talk,blink:g.blink,isMouth:g.isMouth,isEye:g.isEye,on:!paper,hidden:p.node.hidden};
     const old=prev.get(key);if(old&&old.orig===base)Object.assign(row,{name:old.name,edited:old.edited,talk:old.talk,blink:old.blink,on:old.on,kept:true,oldParent:old.parentKey,oldMotion:old.motion});
     rows.push(row);thumbs.push(thumb.then(u=>row.thumb=u));
     status('Building part '+(i+1)+' of '+total+' …');
     await new Promise(r=>setTimeout(r,0));
   }
   freeFull();
+  for(const r of rows)if(r.append)r.app=appGeo(r,rows);
   await Promise.all(thumbs);
   // eye folders: open-eye parts. Remix makes the folder blink; PNGTuber+ has no folders, so each part hides on blink.
   for(const r of rows)if(r.eyeFolder)r.blink=0;
@@ -1551,8 +1785,9 @@ async function remixFile(sel){
   let n0=0;
   for(const r of sel){
     status('Making image '+(++n0)+' of '+sel.length+' …');
-    let png,center,anim=null;
+    let png,center,anim=null,aw=0,ah=0;
     if(r.anim){anim=mouthStrip(r,sc);png=(await pngOf(anim.cv)).p;free(anim.cv);center=[(r.crop.x+r.crop.w/2)*sc-OW/2,(r.crop.y+r.crop.h/2)*sc-OH/2]}
+    else if(r.append&&r.app){const c=appImage(r,sc);aw=c.width;ah=c.height;png=(await pngOf(c)).p;free(c);center=world(r.app.origin)}
     else{const p=scaledPart(r,sc),cw=p.cv.width,ch=p.cv.height;png=(await pngOf(p.cv)).p;if(p.cv!==r.img)free(p.cv);center=[p.x+cw/2-OW/2,p.y+ch/2-OH/2]}
     let pk=r.eyeFolder?resolve(r.parentKey):(rigOn?resolve(r.parentKey):null);
     if(r.clipOfKey&&on.has(r.clipOfKey))pk=r.clipOfKey;
@@ -1575,6 +1810,8 @@ async function remixFile(sel){
       // the iris can move about 6% of the sclera's width and 9% of its height each way
       const mx=Math.max(2,Math.round(s2.crop.w*sc*.06)),my=Math.max(2,Math.round(s2.crop.h*sc*.09));
       Object.assign(st,{follow_type:I(0),pos_x_min:F(-mx),pos_x_max:F(mx),pos_y_min:F(-my),pos_y_max:F(my)})}
+    // appendage: its origin is the root of the tail and the strip starts there (offset 0)
+    if(r.append&&r.app){nodes.push({key:r.key,name:r.name,parentKey:pk,anchor:center,center,png,state:st,extra:appState(r,sc,aw,ah),type:'WiggleApp',ord:idx.get(r.key)});continue}
     nodes.push({key:r.key,name:r.name,parentKey:pk,anchor:world(pivotOf(r,all)),center,png,state:st,ord:idx.get(r.key)});
   }
   if(tree)for(const n of tree.nodes.values()){const c=world(n.pivot);
@@ -1609,6 +1846,60 @@ function folderTree(sel){
 let blankPng=null;async function blank(){if(!blankPng)blankPng=await job('png',1,1,new Uint8ClampedArray(4),0,0,1,1);return blankPng}
 function mouthFps(){return Math.min(60,Math.max(1,+$('#mfps').value||8))}
 function countText(){const on=rows.filter(r=>r.on),{OW,OH}=sizeNow();return on.length+' of '+rows.length+' parts selected · '+OW+' × '+OH+' px'}
+// ===== Appendages (Remix wiggle tails) =====
+// A part whose name has "(Appendage)" becomes a PNGTube Remix appendage (sprite type WiggleApp, the
+// Wiggly Appendage addon): a strip drawn along a chain of segments that swings with the model's movement.
+// Remix wants the picture lying flat, base on the left and tip on the right, so the tail is turned:
+// its base is the end nearer the rest of the character, its tip the pixel farthest from the base.
+const APPEND=/\s*[(\[]\s*(appendage|append|wiggle)\s*[)\]]\s*/i;
+function appGeo(r,all){
+  const w=r.crop.w,h=r.crop.h,d=r.img.getContext('2d').getImageData(0,0,w,h).data;
+  const step=Math.max(1,Math.ceil(Math.sqrt(w*h/250000)));  // at most ~250k sample pixels
+  const xs=[],ys=[];
+  for(let y=0;y<h;y+=step)for(let x=0;x<w;x+=step)if(d[(y*w+x)*4+3]>40){xs.push(x+r.crop.x+.5);ys.push(y+r.crop.y+.5)}
+  if(xs.length<3)return null;
+  const n=xs.length;let mx=0,my=0;for(let i=0;i<n;i++){mx+=xs[i];my+=ys[i]}mx/=n;my/=n;
+  // main direction of the shape (principal axis)
+  let sxx=0,syy=0,sxy=0;for(let i=0;i<n;i++){const a=xs[i]-mx,b=ys[i]-my;sxx+=a*a;syy+=b*b;sxy+=a*b}
+  const ang=.5*Math.atan2(2*sxy,sxx-syy),ux=Math.cos(ang),uy=Math.sin(ang);
+  const pr=xs.map((x,i)=>(x-mx)*ux+(ys[i]-my)*uy),sorted=pr.slice().sort((a,b)=>a-b);
+  const lo=sorted[Math.floor(n*.06)],hi=sorted[Math.floor(n*.94)];
+  const endPt=sel=>{let ex=0,ey=0,c=0;for(let i=0;i<n;i++)if(sel(pr[i])){ex+=xs[i];ey+=ys[i];c++}return [ex/c,ey/c]};
+  const A=endPt(v=>v<=lo),B=endPt(v=>v>=hi);
+  // the rest of the character (other parts in use, weighted by size)
+  let cx=0,cy=0,cw=0;for(const o of all){if(o===r||!o.on||o.append)continue;const a=o.crop.w*o.crop.h;cx+=(o.crop.x+o.crop.w/2)*a;cy+=(o.crop.y+o.crop.h/2)*a;cw+=a}
+  const C=cw?[cx/cw,cy/cw]:[W/2,H/2],dd=(p,q)=>Math.hypot(p[0]-q[0],p[1]-q[1]);
+  const base=dd(A,C)<=dd(B,C)?A:B;
+  // tip: the farthest pixels from the base (mean of the farthest 2%)
+  const dist=xs.map((x,i)=>Math.hypot(x-base[0],ys[i]-base[1])),ds=dist.slice().sort((a,b)=>a-b),cut=ds[Math.floor(n*.98)];
+  let tx=0,ty=0,c=0;for(let i=0;i<n;i++)if(dist[i]>=cut){tx+=xs[i];ty+=ys[i];c++}
+  const tip=[tx/c,ty/c],th=Math.atan2(tip[1]-base[1],tip[0]-base[0]),cs=Math.cos(th),sn=Math.sin(th);
+  // extent along the base->tip line (s) and across it (t), from every opaque pixel corner
+  let s0=Infinity,s1=-Infinity,t1=0;
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++)if(d[(y*w+x)*4+3]){
+    for(const [qx,qy] of [[x,y],[x+1,y],[x,y+1],[x+1,y+1]]){const ax=qx+r.crop.x-base[0],ay=qy+r.crop.y-base[1];
+      const s=ax*cs+ay*sn,t=-ax*sn+ay*cs;if(s<s0)s0=s;if(s>s1)s1=s;if(Math.abs(t)>t1)t1=Math.abs(t)}}
+  const L=s1-s0,Wd=2*t1+2,origin=[base[0]+cs*s0,base[1]+sn*s0];
+  return {theta:th,origin,L,Wd,base,tip};
+}
+// how the appendage moves, from its length: short = quick and springy, long = slow and graceful.
+// t: 0 for a tail ~10% of the canvas height or less, 1 for ~45% or more
+function appFeel(r){const t=Math.max(0,Math.min(1,(r.app.L/H-.1)/.35)),lerp=(a,b)=>a+(b-a)*t;
+  return {t,segments:Math.round(lerp(4,8)),stiffness:+lerp(28,10).toFixed(1),momentum:+lerp(20,9).toFixed(1),damping:+lerp(4,6).toFixed(1),
+    comeback:+lerp(.6,.3).toFixed(2),maxAngle:+lerp(.5,.32).toFixed(2),word:t<.34?'short: quick, springy':t<.67?'medium: relaxed swing':'long: slow, graceful'}}
+// the appendage picture: turned so the tail lies flat (base left, tip right), centred on its line, at output scale sc
+function appImage(r,sc){const a=r.app,cs=Math.cos(a.theta),sn=Math.sin(a.theta);
+  const w=Math.max(1,Math.ceil(a.L*sc)),h=Math.max(2,Math.ceil(a.Wd*sc)),c=cnv(w,h),x=c.getContext('2d');x.imageSmoothingQuality='high';
+  const dx=r.crop.x-a.origin[0],dy=r.crop.y-a.origin[1];
+  x.setTransform(sc*cs,-sc*sn,sc*sn,sc*cs,sc*(cs*dx+sn*dy),sc*(-sn*dx+cs*dy)+h/2);x.drawImage(r.img,0,0);return c}
+// Remix appendage settings (state keys of Remix 1.4.5 append_object.gd), at output scale sc
+function appState(r,sc,imgW,imgH){const f=appFeel(r);
+  return {wiggle_segm:I(f.segments),wiggle_curve:F(0),wiggle_stiff:F(f.stiffness),wiggle_max_angle:F(f.maxAngle),wiggle_physics_stiffness:F(2.5),
+    wiggle_gravity:V2(0,0),wiggle_closed_loop:false,width:F(imgH),segm_length:F(+(imgW/f.segments).toFixed(2)),subdivision:I(5),
+    auto_wag:false,wag_mini:F(-180),wag_max:F(180),wag_speed:F(.5),wag_freq:F(.02),
+    max_angular_momentum:F(f.momentum),damping:F(f.damping),comeback_speed:F(f.comeback),flip_h:false,flip_v:false,
+    tile:I(2),anchor_id:null,keep_length_anchor:false,appendage_angle:F(+(r.app.theta*180/Math.PI).toFixed(2)),max_anchor_stretch:F(999999),
+    mirror_anchor_movement_h:false,mirror_anchor_movement_v:false,sync_appendage:null}}
 function render(){
   $('#mouthOpts').style.display=rows.some(r=>r.anim)?'contents':'none';
   // show top layer first, like the CSP layer palette
@@ -1617,7 +1908,7 @@ function render(){
   <td><input type="checkbox" data-i="${i}" data-k="on" ${r.on?'checked':''} aria-label="Include ${esc(r.name)}"></td>
   <td><img src="${r.thumb}" alt=""></td>
   <td><input type="text" data-i="${i}" data-k="name" value="${esc(r.name)}" aria-label="Part name">
-    <small>${r.name!==r.orig?'From: '+esc(r.orig)+(r.path.length?' · ':''):''}${esc(r.path.join(' › '))}${r.nclip?` · <b>includes ${r.nclip} clipped layer${r.nclip>1?'s':''}</b>`:''}${r.clipOfKey?' · clipped to the layer below':''}${RXF?(r.rx?' · already in the .pngRemix':' · <b>new: will be added</b>'):''}${r.anim?' · <b>'+r.frames.length+' mouth shapes → strip of '+mouthOrder(r.frames.length).length+' frames</b>':''}</small></td>
+    <small>${r.name!==r.orig?'From: '+esc(r.orig)+(r.path.length?' · ':''):''}${esc(r.path.join(' › '))}${r.nclip?` · <b>includes ${r.nclip} clipped layer${r.nclip>1?'s':''}</b>`:''}${r.clipOfKey?' · clipped to the layer below':''}${RXF?(r.rx?' · already in the .pngRemix':' · <b>new: will be added</b>'):''}${r.anim?' · <b>'+r.frames.length+' mouth shapes → strip of '+mouthOrder(r.frames.length).length+' frames</b>':''}${r.append?(r.app?' · <b class="app">〰 Appendage, '+Math.round(r.app.L)+' px long ('+appFeel(r).word+')'+($('#target').value==='pt'?'; wiggles in Remix only, a normal part in PNGTuber+':'')+'</b>':' · <b>Appendage: no pixels found</b>'):''}</small></td>
   <td><select data-i="${i}" data-k="talk" aria-label="Mouth"><option value="0">Always</option><option value="1">When silent</option><option value="2">When talking</option></select></td>
   <td><select data-i="${i}" data-k="blink" aria-label="Eyes"><option value="0">Always</option><option value="1">When eyes open</option><option value="2">When blinking</option></select></td>
   ${r.eyeFolder?`<td><small class="fixed">${r.eyeRole==='pupil'?'Sclera · follows mouse':'Eye folder “'+esc(r.eyeFolder.name)+'”'+(r.eyeRole==='sclera'?' · clips pupil':'')}</small></td>`:`<td><select data-i="${i}" data-k="parentKey" aria-label="Parent"><option value="">None</option>${order.filter(j=>j!==i).map(j=>`<option value="${esc(rows[j].key)}">${esc(rows[j].name)}</option>`).join('')}</select></td>`}
@@ -1719,6 +2010,8 @@ $('#file').addEventListener('change',e=>{if(e.target.files[0])load(e.target.file
 ['dragenter','dragover'].forEach(t=>drop.addEventListener(t,e=>{e.preventDefault();drop.classList.add('hot')}));
 ['dragleave','drop'].forEach(t=>drop.addEventListener(t,e=>{e.preventDefault();drop.classList.remove('hot')}));
 drop.addEventListener('drop',e=>{const f=e.dataTransfer.files[0];if(f)load(f)});
+// "How to use" steps: folded by default so the drop box is near the top; open/closed is remembered
+for(const [id,k] of [['#how','p2p_how'],['#appguide','p2p_appguide']])try{const how=$(id);how.open=localStorage.getItem(k)==='1';how.addEventListener('toggle',()=>{try{localStorage.setItem(k,how.open?'1':'0')}catch(e){}})}catch(e){}
 
 }
 </script>

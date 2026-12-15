@@ -98,12 +98,13 @@ async function mergeRemix(sel){
     status('Adding '+(++n0)+' of '+news.length+' …');
     const pl=placeNew(r,rowsAll,made);
     // picture, scaled like the parts already in the file
-    let png,hf=0;
-    if(r.anim){const st=mouthStrip(r,RXF.s);png=await (await pngOf(st.cv)).p;free(st.cv);hf=st.n}
+    let png,hf=0,aw=0,ah=0;const isApp=!!(r.append&&r.app);
+    if(isApp){const c=appImage(r,RXF.s);aw=c.width;ah=c.height;png=await (await pngOf(c)).p;free(c)}
+    else if(r.anim){const st=mouthStrip(r,RXF.s);png=await (await pngOf(st.cv)).p;free(st.cv);hf=st.n}
     else{const p=scaledPart(r,Math.min(1,RXF.s));let cv=p.cv;
       if(RXF.s>1){const c=document.createElement('canvas');c.width=Math.round(r.crop.w*RXF.s);c.height=Math.round(r.crop.h*RXF.s);c.getContext('2d').drawImage(r.img,0,0,c.width,c.height);cv=c}
       png=await (await pngOf(cv)).p;if(cv!==r.img)free(cv)}
-    const C=mapPt(center(r)),A=mapPt(r.pivot||center(r));
+    const C=isApp?mapPt(r.app.origin):mapPt(center(r)),A=isApp?C:mapPt(r.pivot||center(r));
     const P=pl.parent,Rp=P?(P._r||P.r):[0,0];
     if(P&&P._tilt)warn.push(r.name);
     const like=(pl.below&&pl.below.hasImg?pl.below:null)||(pl.above&&pl.above.hasImg?pl.above:null)||baseSprite;
@@ -119,8 +120,10 @@ async function mergeRemix(sel){
       if(r.blink){tset(st,'should_blink',true);if(r.blink===2)tset(st,'open_eyes',false)}
       if(r.eyeRole==='pupil'&&P){const mx=Math.max(2,Math.round((P.w||0)*.06)),my=Math.max(2,Math.round((P.h||0)*.09));
         Object.entries({follow_type:I(0),pos_x_min:F(-mx),pos_x_max:F(mx),pos_y_min:F(-my),pos_y_max:F(my)}).forEach(([k,v])=>tset(st,k,v))}
+      if(isApp)for(const [k,v] of Object.entries(appState(r,RXF.s,aw,ah))){const e=st[1].find(([kk])=>kk[1]===k);if(e)e[1]=v;else st[1].push([['sn',k],v])}
       if(hf)Object.entries({hframes:F(hf),vframes:I(1),frame:I(0),animation_speed:F(mouthFps()),advanced_lipsync:true}).forEach(([k,v])=>tset(st,k,v))}
     const sid=rid(used),iid=rid(used);
+    if(isApp)tset(t,'sprite_type',['s','WiggleApp']);
     tset(t,'sprite_name',['s',r.name]);tset(t,'sprite_id',F(sid));tset(t,'parent_id',F(P?P.id:0));tset(t,'image_id',I(iid));
     // image entry
     const im=JSON.parse(JSON.stringify(baseImg,(k,v)=>v instanceof Uint8Array?{__b:1}:v));
