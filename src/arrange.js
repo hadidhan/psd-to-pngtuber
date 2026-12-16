@@ -71,7 +71,7 @@ function arrAuto(list){
     unk.push(n);
   }
   arrSort(root,idx);arrSort({kids:unk},idx);
-  ARR={root,unk};arrAutoZ();arrMarkEyes();arrAnchors();
+  ARR={root,unk};arrAutoZ();arrMarkEyes();arrAnchors();arrAutoMotion();
   return ARR;
 }
 // top of the PSD first, like the CSP layer palette (a folder sorts by its topmost part)
@@ -82,7 +82,7 @@ function arrOn(){return $('#rig').value==='arrange'}
 function arrUpdate(list){
   const keys=new Set(list.map(r=>r.key));
   if(ARR){const had=new Set();const walk=n=>{if(n.t==='part')had.add(n.key);n.kids.forEach(walk)};walk(ARR.root);ARR.unk.forEach(walk);
-    if(had.size===keys.size&&[...had].every(k=>keys.has(k))){arrMarkEyes();arrAnchors();return}}
+    if(had.size===keys.size&&[...had].every(k=>keys.has(k))){arrMarkEyes();arrAnchors();arrMotionRows();return}}
   ARR=arrAuto(list);ARR_SEL=null;
 }
 function arrFind(id,n=ARR.root,parent=null){if(n.id===id)return {n,parent};for(const k of n.kids){const f=arrFind(id,k,n);if(f)return f}
@@ -163,12 +163,13 @@ function arrPickedKeys(){const S=new Set();for(const n of arrPicked())arrSubtree
 // when the picked part or folder shows: eyes open/closed, silent/talking (folders hide their whole content)
 function arrSegs(n,r){const b=r?r.blink||0:n.blink||0,t=r?r.talk||0:n.talk||0;
   const seg=(k,v,opts)=>`<span class="aseg">${opts.map(([val,lab])=>`<button type="button" data-set="${k}" data-v="${val}" aria-pressed="${v===val}">${lab}</button>`).join('')}</span>`;
-  return {eyes:seg('blink',b,[[0,'Always'],[1,'Open'],[2,'Closed']]),mouth:seg('talk',t,[[0,'Always'],[1,'Silent'],[2,'Talking']])}}
+  return {eyes:seg('blink',b,[[0,'Always'],[1,'Open'],[2,'Closed']]),mouth:seg('talk',t,[[0,'Always'],[1,'Silent'],[2,'Talking']]),
+    fol:seg('fol',n.fol||0,[[0,'Off'],[1,'Low'],[2,'Mid'],[3,'High'],[-1,'Back']]),sway:seg('sway',n.sway||0,[[0,'Off'],[1,'Light'],[2,'Strong']])}}
 function arrZBtns(){const P=arrPicked(),zs=[...new Set(P.map(n=>n.z||0))];return `<span class="aseg"><button type="button" data-z="down" title="Z − 1 (Ctrl+[)">−</button><b class="zval">Z ${zs.length===1?zs[0]:'…'}</b><button type="button" data-z="up" title="Z + 1 (Ctrl+])">+</button></span>`}
 // settings of the picked part or folder, at the top of the tree
 function arrInsp(){const box=$('#ainsp');if(!box)return;const f=ARR_SEL!=null?arrFind(ARR_SEL):null;if(!f){box.innerHTML='<span class="amute">Pick a part to set eyes, mouth and depth.</span>';return}
   const n=f.n,r=n.t==='part'?rows.find(x=>x.key===n.key):null,g=arrSegs(n,r),many=ARR_MULTI.size>1;
-  box.innerHTML=`<b class="iname" title="${esc(r?r.name:n.name)}">${many?ARR_MULTI.size+' picked':esc(r?r.name:n.name)}</b><span class="ilab">👁</span>${g.eyes}<span class="ilab">👄</span>${g.mouth}${arrZBtns()}`}
+  box.innerHTML=`<b class="iname" title="${esc(r?r.name:n.name)}">${many?ARR_MULTI.size+' picked':esc(r?r.name:n.name)}</b><span class="ilab">👁</span>${g.eyes}<span class="ilab">👄</span>${g.mouth}${arrZBtns()}<span class="ilab" title="Follow the mouse (Remix): how far it moves toward the mouse; Back = the other way, for back hair">🖱</span>${g.fol}<span class="ilab" title="Sway: turns a little when its parent moves">〰</span>${g.sway}`}
 function arrCount(n){let c=0;const w=x=>{if(x.t==='part')c++;x.kids.forEach(w)};n.kids.forEach(w);return c}
 // small picture of the part itself (the table thumbnail is the whole canvas)
 function arrThumb(r){const img=r.img||(r.frames&&r.frames[0]&&r.frames[0].cv);if(!img)return '';if(r._at&&r._atImg===img)return r._at;r._atImg=img;return r._at=thumbUrl(img,48)}
@@ -182,7 +183,7 @@ function arrSmall(r,k){const img=r.img||(r.frames&&r.frames[0]&&r.frames[0].cv);
   if(cv===img){cv=cnv(w,h);cv.getContext('2d').drawImage(img,0,0,w,h)}
   const v={cv,img,k};APC.set(r.key,v);return v}
 let apvRaf=0;function arrPreview(){if(!apvRaf)apvRaf=requestAnimationFrame(()=>{apvRaf=0;arrDraw()})}
-function arrDraw(){
+function arrDraw(){if(MO.on)return;
   const cv=$('#apv'),wr=$('#apvw');if(!wr||$('#arr').hidden||!W)return;
   const dpr=Math.min(2,devicePixelRatio||1),cw=wr.clientWidth||500,ch=wr.clientHeight||600,k=Math.min(cw/W,ch/H)*dpr;if(!(k>0))return;
   const w=Math.max(1,Math.round(W*k)),h=Math.max(1,Math.round(H*k));if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}
@@ -245,7 +246,7 @@ function arrDraw(){
     const inp=document.createElement('input');inp.value=r?r.name:f.n.name;inp.className='aren';s.replaceWith(inp);inp.focus();inp.select();
     let gone=false;const done=ok=>{if(gone)return;gone=true;const v=inp.value.trim();if(ok&&v){if(r){r.name=v;r.edited=true}else f.n.name=v}arrRender()};
     inp.addEventListener('keydown',ev=>{if(ev.key==='Enter')done(true);if(ev.key==='Escape')done(false)});inp.addEventListener('blur',()=>done(true))});
-  $('#apv').addEventListener('click',e=>{if(!APV||ADOT.justDragged){ADOT.justDragged=false;return}const b=e.target.getBoundingClientRect(),k=APV.k,px=(e.clientX-b.left)*(e.target.width/b.width)/k,py=(e.clientY-b.top)*(e.target.height/b.height)/k;
+  $('#apv').addEventListener('click',e=>{if(MO.on)return;if(!APV||ADOT.justDragged){ADOT.justDragged=false;return}const b=e.target.getBoundingClientRect(),k=APV.k,px=(e.clientX-b.left)*(e.target.width/b.width)/k,py=(e.clientY-b.top)*(e.target.height/b.height)/k;
     const byK=new Map(rows.map(r=>[r.key,r])),DO=arrDrawOrder();for(let i=DO.length-1;i>=0;i--){const r=byK.get(DO[i].n.key);if(!r||!r.on||!r.img)continue;const c=r.crop,lx=Math.floor(px-c.x),ly=Math.floor(py-c.y);
       if(lx<0||ly<0||lx>=r.img.width||ly>=r.img.height)continue;
       // hit test on the small copy (fast)
@@ -337,7 +338,7 @@ async function arrCheck(){
 // ---- settings actions (strip and right-click menu) ----
 function arrAct(t){const set=t.closest('[data-set]'),z=t.closest('[data-z]'),cmd=t.closest('[data-cmd]');if(!set&&!z&&!cmd)return false;
   const f=ARR_SEL!=null?arrFind(ARR_SEL):null;if(!f)return true;const n=f.n,r=n.t==='part'?rows.find(x=>x.key===n.key):null;
-  if(set){const k=set.dataset.set,v=+set.dataset.v;for(const m of arrPicked()){const q=m.t==='part'?rows.find(x=>x.key===m.key):null;if(q){q[k]=v;q.auto=false}else m[k]=v}arrMarkEyes();arrRender();if(!$('#amenu').hidden)arrMenu()}
+  if(set){const k=set.dataset.set,v=+set.dataset.v,nodeKey=k==='fol'||k==='sway';for(const m of arrPicked()){const q=m.t==='part'&&!nodeKey?rows.find(x=>x.key===m.key):null;if(q){q[k]=v;q.auto=false}else m[k]=v}arrMarkEyes();arrMotionRows();arrRender();if(!$('#amenu').hidden)arrMenu()}
   if(z)arrDepth(z.dataset.z);
   if(cmd){const c=cmd.dataset.cmd;arrMenuClose();
     if(c==='ren'){const s=document.querySelector(`[data-ren="${n.id}"]`);if(s)s.dispatchEvent(new MouseEvent('dblclick',{bubbles:true}))}
@@ -384,7 +385,7 @@ addEventListener('keydown',e=>{if(!document.body.classList.contains('editing')||
   if(e.key===']'){e.preventDefault();arrDepth('up')}if(e.key==='['){e.preventDefault();arrDepth('down')}if(e.key==='g'||e.key==='G'){e.preventDefault();arrGroup()}});
 // ---- right-click menu ----
 function arrMenu(x,y){const m=$('#amenu'),f=ARR_SEL!=null?arrFind(ARR_SEL):null;if(!f)return;const n=f.n,r=n.t==='part'?rows.find(q=>q.key===n.key):null,g=arrSegs(n,r);
-  m.innerHTML=`<div class="mrow"><b>${ARR_MULTI.size>1?ARR_MULTI.size+' picked':esc(r?r.name:n.name)}</b></div><div class="mrow"><span>Eyes</span>${g.eyes}</div><div class="mrow"><span>Mouth</span>${g.mouth}</div><div class="mrow"><span>Depth</span>${arrZBtns()}</div><hr><button class="mi" data-cmd="group">Group into a folder (Ctrl+G)</button>
+  m.innerHTML=`<div class="mrow"><b>${ARR_MULTI.size>1?ARR_MULTI.size+' picked':esc(r?r.name:n.name)}</b></div><div class="mrow"><span>Eyes</span>${g.eyes}</div><div class="mrow"><span>Mouth</span>${g.mouth}</div><div class="mrow"><span>Depth</span>${arrZBtns()}</div><div class="mrow"><span>Follow</span>${g.fol}</div><div class="mrow"><span>Sway</span>${g.sway}</div><hr><button class="mi" data-cmd="group">Group into a folder (Ctrl+G)</button>
   <button class="mi" data-cmd="ren">Rename</button>${r?`<button class="mi" data-cmd="use">${r.on?'Leave out of the model':'Use in the model'}</button>`:''}<button class="mi" data-cmd="fold">${n.t==='folder'?'New folder inside':'New folder here'}</button>${n.t==='folder'?'<button class="mi" data-cmd="del">Remove folder (keep its parts)</button>':''}<button class="mi" data-cmd="anchor">Reset anchor${n.kids.length?'s':''}</button><button class="mi" data-cmd="autoz">Z of every part from the PSD again</button>`;
   if(x!=null){m.hidden=false;const b=m.getBoundingClientRect();m.style.left=Math.min(x,innerWidth-b.width-8)+'px';m.style.top=Math.min(y,innerHeight-b.height-8)+'px'}}
 function arrMenuClose(){$('#amenu').hidden=true}
@@ -414,7 +415,7 @@ function arrDots(x,k,dpr,f){const L=arrDotList(f);APV.dots=L;
   for(const d of L.filter(d=>d.big)){x.beginPath();x.arc(d.p[0]*k,d.p[1]*k,9*dpr,0,7);x.fillStyle=d.folder?'#9b7cf2':'#ff7aa8';x.fill();x.lineWidth=3*dpr;x.strokeStyle='#fff';x.stroke()}}
 (function arrDotWire(){const cv=$('#apv');
   const at=e=>{const b=cv.getBoundingClientRect(),sx=cv.width/b.width;return [(e.clientX-b.left)*sx,(e.clientY-b.top)*sx,sx]};
-  cv.addEventListener('pointerdown',e=>{if(!APV||!APV.dots||e.button!==0)return;const [px,py,sx]=at(e),k=APV.k;let best=null,bd=14*sx;
+  cv.addEventListener('pointerdown',e=>{if(MO.on||!APV||!APV.dots||e.button!==0)return;const [px,py,sx]=at(e),k=APV.k;let best=null,bd=14*sx;
     for(const d of APV.dots){const v=Math.hypot(d.p[0]*k-px,d.p[1]*k-py)-(d.big?4*sx:0);if(v<bd){bd=v;best=d}}
     if(!best)return;e.preventDefault();cv.setPointerCapture(e.pointerId);ADOT.drag={d:best,id:e.pointerId,moved:false};if(!best.big)arrSelect(best.n.id)});
   cv.addEventListener('pointermove',e=>{const g=ADOT.drag;if(!g||e.pointerId!==g.id)return;const [px,py]=at(e),k=APV.k,p=[Math.round(px/k),Math.round(py/k)];
@@ -432,3 +433,108 @@ function arrGroup(){const vis=[...document.querySelectorAll('#arr .arow')].map(e
 // the line from the picked row up to its parent is coloured
 function arrParentMark(){document.querySelectorAll('.anode.pk').forEach(e=>e.classList.remove('pk'));
   for(const id of ARR_MULTI){const row=document.querySelector(`#atree .arow[data-id="${id}"]`);const p=row&&row.parentElement.parentElement.closest('.anode');if(p)p.classList.add('pk')}}
+
+// ===== Motion: follow the mouse, parallax, sway, appendage wiggle, talk bounce, blink, lip sync =====
+// Per node: fol = how far it follows the mouse (0 off, 1 low, 2 mid, 3 high, -1 back = the other way, for back hair),
+// sway = 0 / 1 light / 2 strong (turns a little when its parent moves). Filled from the names, changed in the strip.
+const FOL={1:.01,2:.02,3:.03,'-1':.01};
+function arrHeadNode(){let h=null;const w=n=>{if(h)return;if(n.t==='part'&&n.head)h=n;n.kids.forEach(w)};ARR.root.kids.forEach(w);return h}
+function arrAutoMotion(){if(!ARR)return;const byKey=new Map(rows.map(r=>[r.key,r]));
+  const head=rows.filter(r=>arrClass(r)==='headbase').sort((a,b)=>b.crop.w*b.crop.h-a.crop.w*a.crop.h)[0];
+  const w=(n,inHead)=>{const r=n.t==='part'?byKey.get(n.key):null,c=r?arrClass(r):null;n.fol=0;n.sway=0;n.head=!!(r&&head&&r.key===head.key);
+    if(n.head)n.fol=3;
+    else if(inHead&&n.t==='folder'&&/face|wajah|muka/i.test(n.name))n.fol=2;
+    else if(inHead&&n.t==='folder'&&/hair|rambut|poni|bang/i.test(n.name))n.fol=1;
+    else if(inHead&&r&&c==='backhair')n.fol=-1;
+    else if(inHead&&r&&['brow','nose','mouth','blush'].includes(c)&&!n.parentFace)n.fol=2;
+    if(r&&(c==='fronthair'||c==='hair'))n.sway=1;if(r&&c==='backhair')n.sway=2;
+    for(const k of n.kids){if(n.t==='folder'&&/face/i.test(n.name))k.parentFace=true;w(k,inHead||n.head)}};
+  ARR.root.kids.forEach(k=>w(k,false));ARR.unk.forEach(k=>w(k,false));arrMotionRows()}
+// PNGTuber+ has no mouse follow: only the sway (rotation drag) is written there
+function arrMotionRows(){const byKey=new Map(rows.map(r=>[r.key,r]));const w=n=>{if(n.t==='part'){const r=byKey.get(n.key);if(r)r.motion=n.sway===2?'sway':n.sway===1?'light':'rigid'}n.kids.forEach(w)};ARR.root.kids.forEach(w);ARR.unk.forEach(w)}
+// Remix states for a node's motion (sc = output scale)
+function arrMotionState(n,sc){const st={};if(!n)return st;const h=arrHeadNode(),hr=h?rows.find(r=>r.key===h.key):null;
+  const hw=(hr?hr.crop.w:W/3)*sc,hh=(hr?hr.crop.h:H/3)*sc;
+  if(n.fol){const f=FOL[n.fol],x=Math.max(1,Math.round(hw*f)),y=Math.max(1,Math.round(hh*f*.7));
+    Object.assign(st,{follow_type:I(0),pos_x_min:F(-x),pos_x_max:F(x),pos_y_min:F(-y),pos_y_max:F(y)});if(n.fol<0){st.pos_invert_x=true;st.pos_invert_y=true}}
+  if(n.head){st.follow_type2=I(0);st.rot_min=F(-0.05);st.rot_max=F(0.05)}
+  if(n.sway)st.rdragStr=I(n.sway===2?4:2);
+  return st}
+function arrNodeOfKey(key){const id=arrIdOf(key);return id!=null?(arrFind(id)||{}).n:null}
+
+// ---- Test view ----
+const MO={on:false,raf:0,mx:0,my:0,tx:0,ty:0,vol:0,talk:false,talkT:0,blinkT:0,blink:false,bounce:0,bv:0,src:null,audio:null,an:null,sway:new Map(),last:0};
+function arrTestUI(){const t=MO.on;document.querySelectorAll('#amode button').forEach(b=>b.setAttribute('aria-pressed',String((b.dataset.mode==='test')===t)));
+  $('#atest').hidden=!t;$('#aDotsL').hidden=t;if(t){if(!MO.raf)MO.raf=requestAnimationFrame(arrTick)}else{cancelAnimationFrame(MO.raf);MO.raf=0;arrStopVoice();arrPreview()}}
+function arrTick(ts){MO.raf=requestAnimationFrame(arrTick);const dt=Math.min(.05,(ts-(MO.last||ts))/1000);MO.last=ts;
+  // smoothed mouse
+  const fol=$('#tFollow').checked;const a=1-Math.exp(-dt*8);MO.tx+=((fol?MO.mx:0)-MO.tx)*a;MO.ty+=((fol?MO.my:0)-MO.ty)*a;
+  // voice level
+  if(MO.an){const d=new Uint8Array(MO.an.fftSize);MO.an.getByteTimeDomainData(d);let s=0;for(const v of d)s+=(v-128)*(v-128);const rms=Math.sqrt(s/d.length)/128;MO.vol+=(Math.min(1,rms*4)-MO.vol)*.5}else MO.vol*=.8;
+  const talkNow=MO.vol>.08;if(talkNow){MO.talkT=.18;if(!MO.talk&&$('#tBounce').checked)MO.bv=-Math.max(220,H*.06)}else MO.talkT-=dt;MO.talk=MO.talkT>0;
+  // bounce: a jump when talking starts, pulled back by a spring
+  MO.bv+=(-MO.bounce*90-MO.bv*12)*dt;MO.bounce+=MO.bv*dt;
+  // blink every 3-5 s for 0.15 s
+  if($('#tBlink').checked){MO.blinkT-=dt;if(MO.blinkT<=0){MO.blink=!MO.blink;MO.blinkT=MO.blink?.15:3+Math.random()*2}}else MO.blink=false;
+  arrDrawTest(dt)}
+function arrNodeVisible(n,r){const b=r?r.blink||0:n.blink||0,t=r?r.talk||0:n.talk||0;
+  if(b===1&&MO.blink)return false;if(b===2&&!MO.blink)return false;if(t===1&&MO.talk)return false;if(t===2&&!MO.talk&&!(r&&r.anim))return false;return true}
+function arrDrawTest(dt){
+  const cv=$('#apv'),wr=$('#apvw');if(!wr||!W)return;const dpr=Math.min(2,devicePixelRatio||1),k=Math.min((wr.clientWidth||500)/W,(wr.clientHeight||600)/H)*dpr;
+  const w=Math.max(1,Math.round(W*k)),h=Math.max(1,Math.round(H*k));if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}cv.style.width=w/dpr+'px';cv.style.height=h/dpr+'px';
+  const x=cv.getContext('2d');x.setTransform(1,0,0,1,0,0);x.clearRect(0,0,w,h);
+  const byKey=new Map(rows.map(r=>[r.key,r])),hn=arrHeadNode(),hr=hn?byKey.get(hn.key):null,hw=hr?hr.crop.w:W/3,hh=hr?hr.crop.h:H/3;
+  const wig=$('#tWiggle').checked;
+  // world matrix of every node: parent matrix x (move by follow) x (turn around its anchor)
+  const M=new Map(),vis=new Map(),mul=(a,b)=>[a[0]*b[0]+a[2]*b[1],a[1]*b[0]+a[3]*b[1],a[0]*b[2]+a[2]*b[3],a[1]*b[2]+a[3]*b[3],a[0]*b[4]+a[2]*b[5]+a[4],a[1]*b[4]+a[3]*b[5]+a[5]];
+  const rotAt=(ang,p)=>{const c=Math.cos(ang),s=Math.sin(ang);return [c,s,-s,c,p[0]-c*p[0]+s*p[1],p[1]-s*p[0]-c*p[1]]};
+  const root=[1,0,0,1,0,MO.bounce];
+  const walk=(n,P,on,pmove)=>{const r=n.t==='part'?byKey.get(n.key):null;let m=P;
+    let dx=0,dy=0;if(n.fol){const f=FOL[n.fol]*(n.fol<0?-1:1);dx=MO.tx*hw*f;dy=MO.ty*hh*f*.7}
+    if(r&&r.clipOfKey&&(r.eyeRole==='pupil')){const s=byKey.get(r.clipOfKey);if(s){dx=MO.tx*s.crop.w*.06;dy=MO.ty*s.crop.h*.09}}
+    m=mul(m,[1,0,0,1,dx,dy]);
+    const piv=n.t==='part'?(r&&(r.append&&r.app?r.app.origin:r.pivot))||[W/2,H/2]:arrFolderPivot(n);
+    let ang=0;if(n.head)ang+=MO.tx*.05;
+    // sway: a spring that lags behind the movement of its parent
+    const move=pmove+dx*0.002;
+    if(n.sway||(r&&r.append)){const s=MO.sway.get(n.id)||{a:0,v:0,p:move};const target=wig?-(move-s.p)/Math.max(dt,1e-3)*(r&&r.append?.8:n.sway===2?.5:.25):0;
+      s.v+=((target-s.a)*60-s.v*9)*dt;s.a+=s.v*dt;s.p=move;MO.sway.set(n.id,s);ang+=Math.max(-.35,Math.min(.35,s.a));
+      if(r&&r.append&&wig)ang+=Math.sin(performance.now()/420+n.id)*.05}
+    if(ang)m=mul(m,rotAt(ang,piv));
+    M.set(n.id,m);const v=on&&(!r||r.on)&&arrNodeVisible(n,r);vis.set(n.id,v);
+    for(const kd of n.kids)walk(kd,m,v,move)};
+  for(const n of ARR.root.kids)walk(n,root,true,MO.tx);for(const n of ARR.unk)walk(n,root,true,0);
+  // draw in the Remix order; a part that clips its children (sclera) is drawn with them on its own layer
+  const order=arrDrawOrder(),done=new Set();
+  const drawPart=(ctx,n,r)=>{const m=M.get(n.id);ctx.setTransform(k*m[0],k*m[1],k*m[2],k*m[3],k*m[4],k*m[5]);
+    let img=r.img,smk=r.key;if(r.anim&&r.frames&&r.frames.length){const i=Math.min(r.frames.length-1,Math.round(Math.min(1,MO.vol*2.2)*(r.frames.length-1)));img=r.frames[i].cv;smk=r.key+'#'+i}
+    const sm=arrSmallImg(smk,img,k);ctx.drawImage(sm,r.crop.x,r.crop.y,img.width,img.height)};
+  let tmp=null;
+  for(const e of order){const n=e.n,r=byKey.get(n.key);if(!r||done.has(n.id)||!vis.get(n.id))continue;
+    const kids=n.kids.filter(c=>{const q=c.t==='part'&&byKey.get(c.key);return q&&q.clipOfKey===r.key});
+    if(kids.length){if(!tmp){tmp=cnv(w,h)}const t=tmp.getContext('2d');t.setTransform(1,0,0,1,0,0);t.clearRect(0,0,w,h);drawPart(t,n,r);t.globalCompositeOperation='source-atop';
+      for(const c of kids){done.add(c.id);if(vis.get(c.id))drawPart(t,c,byKey.get(c.key))}t.globalCompositeOperation='source-over';x.setTransform(1,0,0,1,0,0);x.drawImage(tmp,0,0)}
+    else drawPart(x,n,r)}
+  if(tmp)free(tmp);x.setTransform(1,0,0,1,0,0);
+  $('#tVol').style.width=Math.round(MO.vol*100)+'%';}
+const APS=new Map();function arrSmallImg(key,img,k){const c=APS.get(key);if(c&&c.img===img&&c.k>=k*.98&&c.k<=k*1.6)return c.cv;if(c)free(c.cv);
+  const cv=shrink(img,Math.max(1,Math.round(img.width*k)),Math.max(1,Math.round(img.height*k)));APS.set(key,{cv,img,k});return cv}
+// ---- voices: a made-up sentence (syllables with pauses, like speech) or the microphone ----
+function arrStopVoice(){try{MO.src&&MO.src.stop&&MO.src.stop()}catch(e){}try{MO.stream&&MO.stream.getTracks().forEach(t=>t.stop())}catch(e){}MO.src=null;MO.stream=null;MO.an=null;$('#tSay').textContent='▶ Say a sentence';$('#tMic').textContent='🎤 Mic'}
+function arrCtx(){if(!MO.audio)MO.audio=new (window.AudioContext||window.webkitAudioContext)();if(MO.audio.state==='suspended')MO.audio.resume();return MO.audio}
+function arrSay(){if(MO.src){arrStopVoice();return}const ac=arrCtx(),sr=ac.sampleRate,len=Math.round(sr*5.2),buf=ac.createBuffer(1,len,sr),d=buf.getChannelData(0);
+  // "syllables": a buzzing voice with two vowel formants, each 0.12-0.25 s, short gaps, two pauses between "words"
+  let t=.15;const syl=[];let words=[3,2,4,1,3,2];for(const n of words){for(let i=0;i<n;i++){const L=.12+Math.random()*.13;syl.push([t,L,['a','e','i','o','u'][Math.floor(Math.random()*5)]]);t+=L+.03}t+=.25}
+  const F={a:[800,1200],e:[500,1900],i:[300,2300],o:[500,900],u:[350,800]};
+  for(const [s,L,v] of syl){const i0=Math.round(s*sr),n=Math.round(L*sr),f0=140+Math.random()*50,[f1,f2]=F[v];let ph=0;
+    for(let i=0;i<n&&i0+i<len;i++){const tt=i/sr,env=Math.sin(Math.PI*i/n)**.6;ph+=f0/sr;const saw=(ph%1)*2-1;
+      d[i0+i]+=env*.35*(Math.sin(2*Math.PI*f1*tt)*.6+Math.sin(2*Math.PI*f2*tt)*.3)*(.5+.5*saw)}}
+  const src=ac.createBufferSource();src.buffer=buf;const an=ac.createAnalyser();an.fftSize=512;src.connect(an);an.connect(ac.destination);src.start();
+  MO.src=src;MO.an=an;$('#tSay').textContent='■ Stop';src.onended=()=>{if(MO.src===src)arrStopVoice()}}
+async function arrMic(){if(MO.stream){arrStopVoice();return}arrStopVoice();try{const ac=arrCtx(),s=await navigator.mediaDevices.getUserMedia({audio:true}),src=ac.createMediaStreamSource(s),an=ac.createAnalyser();an.fftSize=512;src.connect(an);
+  MO.stream=s;MO.an=an;$('#tMic').textContent='■ Mic off'}catch(e){status('The microphone is not available here: '+e.message)}}
+(function arrMotionWire(){
+  $('#amode').addEventListener('click',e=>{const b=e.target.closest('[data-mode]');if(!b)return;MO.on=b.dataset.mode==='test';arrTestUI()});
+  addEventListener('pointermove',e=>{if(!MO.on)return;const b=$('#apvw').getBoundingClientRect();MO.mx=Math.max(-1,Math.min(1,(e.clientX-(b.left+b.width/2))/(b.width/2)));MO.my=Math.max(-1,Math.min(1,(e.clientY-(b.top+b.height/2))/(b.height/2)))});
+  $('#tSay').addEventListener('click',arrSay);$('#tMic').addEventListener('click',arrMic);
+})();

@@ -238,7 +238,7 @@ function makeSave(rows,model){
   const out={};
   order.forEach((r,i)=>{
     const p=P(r),g=GG(r),pg=p?GG(p):[0,0];
-    const m=MOTION[rigOn?r.row.motion||'rigid':'rigid'],sign=r.row.side===-1?-1:1;
+    const m=MOTION[rigOn||arrOn()?r.row.motion||'rigid':'rigid'],sign=r.row.side===-1?-1:1;
     // full-canvas images are centred on the canvas; the mouth strip is centred on its own frame box
     const off=r.center?[Math.round(r.center[0]-g[0]),Math.round(r.center[1]-g[1])]:[-g[0],-g[1]];
     out[String(i)]={animSpeed:r.frames?mouthFps():0,clipped:bases.has(r),costumeLayers:'[1, 1, 1, 1, 1, 1, 1, 1, 1, 1]',drag:0,frames:r.frames||1,
@@ -480,7 +480,7 @@ async function remixFile(sel){
         else if(r.cat==='face'&&r.parentKey===head.key)px(.02);
         else if(r.cat==='hair'&&r.parentKey===head.key)/(back|belakang)/i.test(r.orig+' '+r.name)?px(.01,true):px(.01);}}
     if(r.eyeRole==='sclera'||sel.some(x=>x.clipOfKey===r.key))st.clip=I(2);
-    if(arrOn())st.z_index=I(arrNodeZ(r.key));  // Arrange: its own Z, as set in the tree (Remix counts it from the parent)
+    if(arrOn()){st.z_index=I(arrNodeZ(r.key));if(!r.clipOfKey)Object.assign(st,arrMotionState(arrNodeOfKey(r.key),sc))}  // Arrange: its own Z, as set in the tree (Remix counts it from the parent)
     // Remix: Advanced Lip Sync picks the frame from the voice (the 14 frames follow the mouth order), not a loop
     if(anim)Object.assign(st,{hframes:F(anim.n),vframes:I(1),frame:I(0),animation_speed:F(mouthFps()),advanced_lipsync:true});
     if(r.eyeRole==='pupil'){const s2=all.get(r.clipOfKey)||r;
@@ -492,7 +492,7 @@ async function remixFile(sel){
     nodes.push({key:r.key,name:r.name,parentKey:pk,anchor:world(pivotOf(r,all)),center,png,state:st,ord:idx.get(r.key)});
   }
   if(tree)for(const n of tree.nodes.values()){const c=world(n.pivot);
-    nodes.push({key:n.key,name:nameFor(n.name),parentKey:n.parentKey,anchor:c,center:c,state:n.state||(n.eye?{folder:true,should_blink:true}:{folder:true}),ord:n.ord})}
+    nodes.push({key:n.key,name:nameFor(n.name),parentKey:n.parentKey,anchor:c,center:c,state:Object.assign({},n.state||(n.eye?{folder:true,should_blink:true}:{folder:true}),arrOn()?arrMotionState((arrFind(+n.key.slice(2))||{}).n,sc):{}),ord:n.ord})}
   else for(const id of used){const Fd=folders.get(id),kids=nodes.filter(n=>{const r=all.get(n.key);return r&&r.eyeFolder&&r.eyeFolder.id===id});if(!kids.length)continue;
     const sclera=kids.find(n=>all.get(n.key).eyeRole==='sclera')||kids[0];
     nodes.push({key:'@'+id,name:nameFor(Fd.name),parentKey:rigOn?resolve(Fd.parentKey):null,anchor:sclera.center,center:sclera.center,

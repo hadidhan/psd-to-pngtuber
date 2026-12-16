@@ -138,7 +138,8 @@ tr.off td:not(:first-child){opacity:.4}
 .unk{margin-top:12px;border:2px dashed var(--pink);border-radius:18px;padding:8px 10px}.unk.none{border-color:var(--line)}.unk.hot{background:light-dark(#fff0f6,#3a2633)}
 .unk small{display:block;color:var(--mute);font-size:12px;margin:2px 0 6px}
 button.q{all:unset;cursor:help;width:18px;height:18px;border-radius:50%;background:var(--line);color:var(--mute);font-size:11px;font-weight:800;text-align:center;line-height:18px;margin-left:4px}button.q:hover{color:var(--ink)}
-.ptools{display:flex;align-items:center;gap:6px;width:100%;font-size:13px}.ptools .chk{display:flex;gap:4px;align-items:center}
+.ptools{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;width:100%;font-size:13px}#atest,#aDotsL{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px 10px}#atest button.ghost{padding:3px 12px;min-height:0;font-size:12.5px}
+.vol{display:inline-block;width:60px;height:8px;border-radius:9px;background:var(--line);overflow:hidden}#tVol{display:block;height:100%;width:0;background:var(--mint)}.ptools .chk{display:flex;gap:4px;align-items:center}
 .zb{all:unset;cursor:pointer;padding:1px 7px;border-radius:8px;font-weight:800;font-size:13px}.zb:hover{background:var(--line)}
 #amenu{position:fixed;z-index:60;background:var(--solid);border:2px solid var(--line);border-radius:16px;box-shadow:var(--shadow);padding:6px;font-size:13px;min-width:220px}
 #amenu .mi{all:unset;display:block;box-sizing:border-box;width:100%;padding:5px 10px;border-radius:10px;cursor:pointer}#amenu .mi:hover{background:var(--line)}
@@ -326,7 +327,10 @@ dialog#big .row{display:flex;gap:10px;align-items:center;justify-content:space-b
 <div id="aunk" class="unk"><b>Not recognised <span id="aunkn"></span></b><button class="q" type="button" title="Parts the tool could not place. Drag them into the tree; parts left here export without a parent.">?</button><div id="aunkl"></div></div>
 <div id="atree"></div>
 </div>
-<div class="acol aprev"><div class="ptools"><label class="chk"><input id="aDots" type="checkbox" checked> Anchors</label><button class="q" type="button" title="Each dot is a part's anchor (the point it turns and moves around). Drag a dot to move it. The big dot is the picked part. Click a part to pick it.">?</button></div><div id="apvw"><canvas id="apv"></canvas></div><details id="acheckd"><summary id="acheckh">Model check</summary><div id="acheck"></div></details></div>
+<div class="acol aprev"><div class="ptools"><span class="aseg" id="amode"><button type="button" data-mode="edit" aria-pressed="true">Edit</button><button type="button" data-mode="test" title="Try the rig: move the mouse over the page, make it talk">▶ Test</button></span>
+<span id="aDotsL"><label class="chk"><input id="aDots" type="checkbox" checked> Anchors</label><button class="q" type="button" title="Each dot is a part's anchor (the point it turns and moves around). Drag a dot to move it. The big dot is the picked part. Click a part to pick it.">?</button></span>
+<span id="atest" hidden><label class="chk"><input id="tFollow" type="checkbox" checked> Follow</label><label class="chk"><input id="tBounce" type="checkbox" checked> Bounce</label><label class="chk"><input id="tWiggle" type="checkbox" checked> Wiggle</label><label class="chk"><input id="tBlink" type="checkbox" checked> Blink</label>
+<button id="tSay" class="ghost" type="button">▶ Say a sentence</button><button id="tMic" class="ghost" type="button">🎤 Mic</button><span class="vol"><span id="tVol"></span></span><button class="q" type="button" title="An approximation of PNGTube Remix: the real movement is worked out by Remix (PNGTuber+ has no mouse follow, only sway and bounce). Mouth strip: the frame follows the voice.">?</button></span></div><div id="apvw"><canvas id="apv"></canvas></div><details id="acheckd"><summary id="acheckh">Model check</summary><div id="acheck"></div></details></div>
 </div>
 <div id="amenu" hidden></div>
 <table id="tbl"><thead><tr><th>Use</th><th>Preview</th><th>Part name</th><th>Mouth</th><th>Eyes</th><th>Parent</th><th>Motion</th></tr></thead><tbody id="list"></tbody></table>
