@@ -4,7 +4,7 @@
 // sclera (which clips it). Parts it cannot place wait in "Not recognised". The tree is edited by drag (before, after or
 // inside a row) and is what the export uses for parents and folders. Layer depth in the app follows the PSD order.
 // Tree node: {id, t:'part'|'folder', key (part), name (folder), kids:[], eye (folder that blinks)}
-let ARR=null,ARR_SEL=null,ARR_ID=0;
+let ARR=null,ARR_SEL=null,ARR_ID=0,ARR_MULTI=new Set(),ARR_ANCH=null,ARR_VIEW='tree';  // ARR_SEL = last picked; ARR_MULTI = all picked rows
 const ARR_RULES=[
   ['backhair',/((back|belakang|rear|後).*(hair|rambut|髪)|(hair|rambut|髪).*(back|belakang)|twin ?tails?|pony ?tail|kuncir|long ?side ?hair|後ろ髪)/i],
   ['tail',/(tail|ekor|尻尾|しっぽ)/i],
@@ -118,7 +118,7 @@ function arrEditing(){const on=!$('#out').hidden&&arrOn();document.body.classLis
 function arrFit(){const a=$('#arr');if(a.hidden)return;const top=a.getBoundingClientRect().top+scrollY;a.style.height=Math.max(380,innerHeight-top-10)+'px';arrPreview()}
 addEventListener('resize',()=>{if(document.body.classList.contains('editing'))arrFit()});
 function arrRowHtml(n,lvl,byKey){
-  const r=n.t==='part'?byKey.get(n.key):null,clip=r&&r.clipOfKey,sel=ARR_SEL===n.id,has=n.kids.length>0;
+  const r=n.t==='part'?byKey.get(n.key):null,clip=r&&r.clipOfKey,sel=ARR_MULTI.has(n.id),has=n.kids.length>0;
   const icon=n.t==='folder'?'<span class="aic" aria-hidden="true">📁</span>':`<img class="aic" ${r?`src="${arrThumb(r)}"`:''} alt="" loading="lazy">`;
   const b=n.t==='folder'?n.blink:r&&r.blink,t=n.t==='folder'?n.talk:r&&r.talk;
   const tag=(b===1?'<i>eyes open</i>':b===2?'<i>eyes closed</i>':'')+(t===1?'<i>silent</i>':t===2?'<i>talking</i>':'')+(clip?'<i>clipped</i>':'')+(r&&r.anim?'<i>mouth strip</i>':'')+(r&&r.append?'<i>appendage</i>':'')+(has?`<i class="off cnt">${arrCount(n)}</i>`:'');
@@ -130,15 +130,36 @@ function arrRowHtml(n,lvl,byKey){
 function arrRender(){
   const box=$('#arr');box.hidden=!arrOn()||!ARR;arrEditing();if(box.hidden)return;
   const byKey=new Map(rows.map(r=>[r.key,r]));
+  if(ARR_SEL!=null&&!ARR_MULTI.has(ARR_SEL))ARR_MULTI=new Set([ARR_SEL]);if(ARR_SEL==null)ARR_MULTI.clear();
+  for(const id of [...ARR_MULTI])if(!arrFind(id))ARR_MULTI.delete(id);
+  document.querySelectorAll('#aview button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.view===ARR_VIEW)));
+  $('#aunk').hidden=ARR_VIEW==='depth';
   const st=$('#atree').scrollTop;
-  $('#atree').innerHTML='<div id="adrop"></div>'+(ARR.root.kids.map(k=>arrRowHtml(k,0,byKey)).join('')||'<p class="aempty">Drop parts here</p>');$('#atree').scrollTop=st;
+  // depth view: every used part in one list, front first (like the layer list in CSP); drag to change the order
+  const body=ARR_VIEW==='depth'?ARR.z.slice().reverse().map(k=>{const r=byKey.get(k),id=arrIdOf(k);if(!r||id==null)return '';
+      return `<div class="anode"><div class="arow${ARR_MULTI.has(id)?' sel':''}${r.on?'':' offp'}" data-id="${id}" style="--l:0"><span class="zn">${ARR.z.indexOf(k)+1}</span><img class="aic" src="${arrThumb(r)}" alt=""><span class="an">${esc(r.name)}</span></div></div>`}).join('')
+    :(ARR.root.kids.map(k=>arrRowHtml(k,0,byKey)).join('')||'<p class="aempty">Drop parts here</p>');
+  $('#atree').innerHTML='<div id="adrop"></div>'+body;$('#atree').scrollTop=st;
   $('#aunkl').innerHTML=ARR.unk.map(k=>arrRowHtml(k,0,byKey)).join('');
   $('#aunk').classList.toggle('none',!ARR.unk.length);
   $('#aunkn').textContent=ARR.unk.length?'('+ARR.unk.length+')':'';
   arrInsp();arrPreview();
 }
 // only the picked row changes: no rebuild of the list
-function arrSelect(id){ARR_SEL=id;document.querySelectorAll('.arow.sel').forEach(e=>e.classList.remove('sel'));const el=id==null?null:document.querySelector(`.arow[data-id="${id}"]`);if(el){el.classList.add('sel');el.scrollIntoView({block:'nearest'})}arrInsp();arrPreview()}
+// how: undefined = only this one, 'toggle' = Ctrl+click / swipe right, 'range' = Shift+click (rows shown between the last pick and this one)
+function arrSelect(id,how){
+  if(id==null){ARR_SEL=null;ARR_MULTI.clear()}
+  else if(how==='toggle'){if(ARR_MULTI.has(id)){ARR_MULTI.delete(id);ARR_SEL=ARR_SEL===id?([...ARR_MULTI].pop()??null):ARR_SEL}else{ARR_MULTI.add(id);ARR_SEL=id}ARR_ANCH=id}
+  else if(how==='range'&&ARR_ANCH!=null){const vis=[...document.querySelectorAll('#arr .arow')].filter(e=>e.offsetParent).map(e=>+e.dataset.id),a=vis.indexOf(ARR_ANCH),b=vis.indexOf(id);
+    if(a<0||b<0){ARR_MULTI=new Set([id]);ARR_ANCH=id}else ARR_MULTI=new Set(vis.slice(Math.min(a,b),Math.max(a,b)+1));ARR_SEL=id}
+  else{ARR_SEL=id;ARR_MULTI=new Set([id]);ARR_ANCH=id}
+  document.querySelectorAll('.arow.sel').forEach(e=>e.classList.remove('sel'));
+  for(const i of ARR_MULTI)document.querySelectorAll(`.arow[data-id="${i}"]`).forEach(e=>e.classList.add('sel'));
+  const el=id==null?null:document.querySelector(`.arow[data-id="${id}"]`);if(el&&how==null)el.scrollIntoView({block:'nearest'});arrInsp();arrPreview()}
+// picked nodes, outermost only (a picked folder already holds its picked children)
+function arrPicked(){const ids=ARR_MULTI.size?[...ARR_MULTI]:ARR_SEL!=null?[ARR_SEL]:[];const ns=ids.map(i=>arrFind(i)).filter(Boolean).map(f=>f.n);
+  return ns.filter(n=>!ns.some(o=>o!==n&&arrContains(o,n)))}
+function arrPickedKeys(){const S=new Set();for(const n of arrPicked())arrSubtreeKeys(n,S);return S}
 // when the picked part or folder shows: eyes open/closed, silent/talking (folders hide their whole content)
 function arrSegs(n,r){const b=r?r.blink||0:n.blink||0,t=r?r.talk||0:n.talk||0;
   const seg=(k,v,opts)=>`<span class="aseg">${opts.map(([val,lab])=>`<button type="button" data-set="${k}" data-v="${val}" aria-pressed="${v===val}">${lab}</button>`).join('')}</span>`;
@@ -146,8 +167,8 @@ function arrSegs(n,r){const b=r?r.blink||0:n.blink||0,t=r?r.talk||0:n.talk||0;
 function arrZBtns(){return `<span class="aseg"><button type="button" data-z="back" title="To the back">⤓</button><button type="button" data-z="down" title="Backward (Ctrl+[)">↓</button><button type="button" data-z="up" title="Forward (Ctrl+])">↑</button><button type="button" data-z="front" title="To the front">⤒</button></span>`}
 // settings of the picked part or folder, at the top of the tree
 function arrInsp(){const box=$('#ainsp');if(!box)return;const f=ARR_SEL!=null?arrFind(ARR_SEL):null;if(!f){box.innerHTML='<span class="amute">Pick a part to set eyes, mouth and depth.</span>';return}
-  const n=f.n,r=n.t==='part'?rows.find(x=>x.key===n.key):null,g=arrSegs(n,r),zi=r?ARR.z.indexOf(r.key):-1;
-  box.innerHTML=`<b class="iname" title="${esc(r?r.name:n.name)}">${esc(r?r.name:n.name)}</b><span class="ilab">👁</span>${g.eyes}<span class="ilab">👄</span>${g.mouth}<span class="ilab" title="Depth (1 = back)">⇅ ${r?(zi+1)+'/'+ARR.z.length:''}</span>${arrZBtns()}`}
+  const n=f.n,r=n.t==='part'?rows.find(x=>x.key===n.key):null,g=arrSegs(n,r),zi=r?ARR.z.indexOf(r.key):-1,many=ARR_MULTI.size>1;
+  box.innerHTML=`<b class="iname" title="${esc(r?r.name:n.name)}">${many?ARR_MULTI.size+' picked':esc(r?r.name:n.name)}</b><span class="ilab">👁</span>${g.eyes}<span class="ilab">👄</span>${g.mouth}<span class="ilab" title="Depth (1 = back)">⇅ ${r&&!many?(zi+1)+'/'+ARR.z.length:''}</span>${arrZBtns()}`}
 function arrCount(n){let c=0;const w=x=>{if(x.t==='part')c++;x.kids.forEach(w)};n.kids.forEach(w);return c}
 // small picture of the part itself (the table thumbnail is the whole canvas)
 function arrThumb(r){const img=r.img||(r.frames&&r.frames[0]&&r.frames[0].cv);if(!img)return '';if(r._at&&r._atImg===img)return r._at;r._atImg=img;return r._at=thumbUrl(img,48)}
@@ -167,11 +188,11 @@ function arrDraw(){
   const w=Math.max(1,Math.round(W*k)),h=Math.max(1,Math.round(H*k));if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}
   cv.style.width=w/dpr+'px';cv.style.height=h/dpr+'px';
   const x=cv.getContext('2d');x.clearRect(0,0,w,h);
-  const f=ARR_SEL!=null?arrFind(ARR_SEL):null,hi=f?arrSubtreeKeys(f.n):null;
+  const f=ARR_SEL!=null?arrFind(ARR_SEL):null,hi=ARR_MULTI.size||f?arrPickedKeys():null;
   APV={k};
   const byK=new Map(rows.map(r=>[r.key,r]));
   for(const key of ARR.z){const r=byK.get(key);if(!r||!r.on)continue;const sm=arrSmall(r,k);if(!sm)continue;
-    x.globalAlpha=hi&&hi.size&&!hi.has(r.key)?.2:1;const c=r.crop;x.drawImage(sm.cv,c.x*k,c.y*k,sm.img.width*k,sm.img.height*k)}
+    x.globalAlpha=hi&&hi.size&&!hi.has(r.key)?.35:1;const c=r.crop;x.drawImage(sm.cv,c.x*k,c.y*k,sm.img.width*k,sm.img.height*k)}
   x.globalAlpha=1;
   if(hi&&hi.size){let b=null;for(const r of rows)if(hi.has(r.key)&&r.on){const c=r.crop;b=b?[Math.min(b[0],c.x),Math.min(b[1],c.y),Math.max(b[2],c.x+c.w),Math.max(b[3],c.y+c.h)]:[c.x,c.y,c.x+c.w,c.y+c.h]}
     if(b){x.strokeStyle='#9b7cf2';x.lineWidth=2*dpr;x.setLineDash([6*dpr,4*dpr]);x.strokeRect(b[0]*k+1,b[1]*k+1,(b[2]-b[0])*k-2,(b[3]-b[1])*k-2);x.setLineDash([])}}
@@ -184,7 +205,7 @@ function arrDraw(){
   let D=null;
   const ghost=$('#aghost');
   const where=(x,y)=>{const el=document.elementFromPoint(x,y);if(!el)return null;const row=el.closest('.arow'),unk=el.closest('#aunk'),tree=el.closest('#atree');
-    if(row){const id=+row.dataset.id;if(id===D.id)return null;const b=row.getBoundingClientRect(),f=(y-b.top)/b.height;return {row,id,z:f<.3?'before':f>.7?'after':'inside'}}
+    if(row){const id=+row.dataset.id;if(id===D.id||(D.many&&ARR_MULTI.has(id)))return null;const b=row.getBoundingClientRect(),f=(y-b.top)/b.height;return {row,id,z:ARR_VIEW==='depth'?(f<.5?'before':'after'):f<.3?'before':f>.7?'after':'inside'}}
     if(unk)return {unk:true};if(tree)return {end:true};return null};
   const show=t=>{const ind=$('#adrop');if(!ind)return;$('#aunk').classList.toggle('hot',!!(t&&t.unk));
     if(!t||!t.row||!t.row.closest('#atree')){ind.style.display='none';if(t&&t.row){t.row.classList.add('inside')}return}
@@ -202,13 +223,16 @@ function arrDraw(){
   area.addEventListener('pointerdown',e=>{const row=e.target.closest('.arow');if(!row||e.button!==0||e.target.closest('button,input'))return;
     D={id:+row.dataset.id,sx:e.clientX,sy:e.clientY,x:e.clientX,y:e.clientY,on:false,pid:e.pointerId,touch:e.pointerType==='touch',t0:Date.now()}});
   addEventListener('pointermove',e=>{if(!D||e.pointerId!==D.pid)return;D.x=e.clientX;D.y=e.clientY;
-    if(!D.on){if(Math.hypot(D.x-D.sx,D.y-D.sy)<6)return;if(D.touch&&Date.now()-D.t0<350){D=null;return}
-      D.on=true;const f=arrFind(D.id);ghost.textContent=f?(f.n.t==='folder'?f.n.name:(rows.find(r=>r.key===f.n.key)||{}).name):'';ghost.style.display='block';
+    if(!D.on){if(Math.hypot(D.x-D.sx,D.y-D.sy)<6)return;
+      if(D.touch&&D.x-D.sx>36&&Math.abs(D.y-D.sy)<24){const id=D.id;D=null;arrSelect(id,'toggle');return}  // swipe right = add to / remove from the picked rows
+      if(D.touch&&Date.now()-D.t0<350){D=null;return}
+      D.many=ARR_MULTI.has(D.id)&&ARR_MULTI.size>1;
+      D.on=true;const f=arrFind(D.id);ghost.textContent=D.many?ARR_MULTI.size+' parts':f?(f.n.t==='folder'?f.n.name:(rows.find(r=>r.key===f.n.key)||{}).name):'';ghost.style.display='block';
       document.querySelector(`.arow[data-id="${D.id}"]`)?.classList.add('dragging');if(!scrollT)scrollT=requestAnimationFrame(autoScroll)}
     e.preventDefault();ghost.style.left=(D.x+14)+'px';ghost.style.top=(D.y+10)+'px';
     clearMarks();document.querySelector(`.arow[data-id="${D.id}"]`)?.classList.add('dragging');D.t=where(D.x,D.y);show(D.t)},{passive:false});
   const end=e=>{if(!D||(e&&e.pointerId!==D.pid))return;const d=D;D=null;ghost.style.display='none';clearMarks();
-    if(!d.on){if(e&&e.type==='pointerup'){const row=e.target.closest&&e.target.closest('.arow');if(row&&!e.target.closest('button'))pick(+row.dataset.id)}return}
+    if(!d.on){if(e&&e.type==='pointerup'){const row=e.target.closest&&e.target.closest('.arow');if(row&&!e.target.closest('button'))arrSelect(+row.dataset.id,(e.ctrlKey||e.metaKey)?'toggle':e.shiftKey?'range':undefined)}return}
     if(!e||e.type!=='pointerup'||!d.t)return;arrMove(d.id,d.t)};
   addEventListener('pointerup',end);addEventListener('pointercancel',end);
   addEventListener('keydown',e=>{if(e.key==='Escape'&&D){D=null;ghost.style.display='none';clearMarks()}});
@@ -235,14 +259,21 @@ function arrDraw(){
   $('#reopen').addEventListener('click',()=>{resetFlow();document.body.classList.remove('editing');$('#choose').hidden=true;status('');scrollTo(0,0)});
 })();
 function arrMove(id,t){
-  const src=arrFind(id);if(!src)return;
-  if(t.row){const tgt=arrFind(t.id);if(!tgt||arrContains(src.n,tgt.n))return status('A part cannot go inside itself.');
-    const n=arrDetach(id);
-    if(t.z==='inside'){tgt.n.kids.unshift(n);tgt.n.closed=false}
-    else{const t2=arrFind(t.id),list=t2.unk?ARR.unk:t2.parent.kids,i=list.indexOf(t2.n);list.splice(t.z==='before'?i:i+1,0,n)}}
-  else if(t.unk)ARR.unk.push(arrDetach(id));
-  else if(t.end)ARR.root.kids.push(arrDetach(id));
-  arrMarkEyes();arrAnchors();ARR_SEL=id;arrRender()}
+  const many=ARR_MULTI.has(id)&&ARR_MULTI.size>1;
+  if(ARR_VIEW==='depth'){const tk=(arrFind(t.id)||{}).n?.key;if(!tk)return;
+    const K=many?arrPickedKeys():new Set([(arrFind(id)||{}).n?.key]),mem=ARR.z.filter(k=>K.has(k)),z=ARR.z.filter(k=>!K.has(k));
+    let i=z.indexOf(tk);if(i<0)return;z.splice(t.z==='before'?i+1:i,0,...mem);  // the list shows the front first: "before" = in front of it
+    ARR.z=z;arrRender();return}
+  // rows in the order they are shown, outermost only
+  const vis=[...document.querySelectorAll('#arr .arow')].map(e=>+e.dataset.id);
+  const nodes=many?arrPicked().sort((a,b)=>vis.indexOf(a.id)-vis.indexOf(b.id)):[(arrFind(id)||{}).n].filter(Boolean);if(!nodes.length)return;
+  if(t.row){const tgt=arrFind(t.id);if(!tgt||nodes.some(n=>arrContains(n,tgt.n)))return status('A part cannot go inside itself.');
+    const ns=nodes.map(n=>arrDetach(n.id));
+    if(t.z==='inside'){tgt.n.kids.unshift(...ns);tgt.n.closed=false}
+    else{const t2=arrFind(t.id),list=t2.unk?ARR.unk:t2.parent.kids,i=list.indexOf(t2.n);list.splice(t.z==='before'?i:i+1,0,...ns)}}
+  else if(t.unk)ARR.unk.push(...nodes.map(n=>arrDetach(n.id)));
+  else if(t.end)ARR.root.kids.push(...nodes.map(n=>arrDetach(n.id)));
+  arrMarkEyes();arrAnchors();if(!many){ARR_SEL=id;ARR_MULTI=new Set([id])}arrRender()}
 // open the folds above a part so it can be seen
 function arrOpenTo(id){let ch=false;const w=(n,path)=>{if(n.id===id){path.forEach(p=>{if(p.closed){p.closed=false;ch=true}});return true}return n.kids.some(k=>w(k,path.concat(n)))};w(ARR.root,[]);ARR.unk.forEach(u=>w(u,[]));return ch}
 function arrIdOf(key){let id=null;const w=n=>{if(n.t==='part'&&n.key===key)id=n.id;n.kids.forEach(w)};w(ARR.root);ARR.unk.forEach(w);return id}
@@ -308,33 +339,33 @@ async function arrCheck(){
 // ---- settings actions (strip and right-click menu) ----
 function arrAct(t){const set=t.closest('[data-set]'),z=t.closest('[data-z]'),cmd=t.closest('[data-cmd]');if(!set&&!z&&!cmd)return false;
   const f=ARR_SEL!=null?arrFind(ARR_SEL):null;if(!f)return true;const n=f.n,r=n.t==='part'?rows.find(x=>x.key===n.key):null;
-  if(set){const k=set.dataset.set,v=+set.dataset.v;if(r){r[k]=v;r.auto=false}else n[k]=v;arrMarkEyes();arrRender();if(!$('#amenu').hidden)arrMenu()}
+  if(set){const k=set.dataset.set,v=+set.dataset.v;for(const m of arrPicked()){const q=m.t==='part'?rows.find(x=>x.key===m.key):null;if(q){q[k]=v;q.auto=false}else m[k]=v}arrMarkEyes();arrRender();if(!$('#amenu').hidden)arrMenu()}
   if(z)arrDepth(z.dataset.z);
   if(cmd){const c=cmd.dataset.cmd;arrMenuClose();
     if(c==='ren'){const s=document.querySelector(`[data-ren="${n.id}"]`);if(s)s.dispatchEvent(new MouseEvent('dblclick',{bubbles:true}))}
-    if(c==='use'&&r){r.on=!r.on;$('#count').textContent=countText();arrRender()}
+    if(c==='use'&&r){const v=!r.on;for(const k of arrPickedKeys()){const q=rows.find(x=>x.key===k);if(q)q.on=v}$('#count').textContent=countText();arrRender()}
     if(c==='fold'){const nf=arrFolder('New Folder');if(n.t==='folder'){n.kids.unshift(nf);n.closed=false}else{const list=f.unk?ARR.unk:f.parent.kids;list.splice(list.indexOf(n),0,nf)}ARR_SEL=nf.id;arrRender();arrSelect(nf.id)}
     if(c==='del'&&n.t==='folder'){const list=f.unk?ARR.unk:f.parent.kids;list.splice(list.indexOf(n),1,...n.kids);ARR_SEL=null;arrMarkEyes();arrRender()}
-    if(c==='anchor'){for(const k of arrSubtreeKeys(n)){const x=rows.find(q=>q.key===k);if(x)x.pivotMan=null}if(n.t==='folder')n.pivot=null;arrAnchors();arrPreview()}}
+    if(c==='anchor'){for(const k of arrPickedKeys()){const x=rows.find(q=>q.key===k);if(x)x.pivotMan=null}if(n.t==='folder')n.pivot=null;arrAnchors();arrPreview()}}
   return true}
 // ---- depth (z order): one list of all parts, back to front; a folder moves its parts as a block ----
 function arrZIdx(){const m=new Map();(ARR&&ARR.z||rows.map(r=>r.key)).forEach((k,i)=>m.set(k,i));return m}
-function arrDepth(dir){const f=ARR_SEL!=null?arrFind(ARR_SEL):null;if(!f)return;const S=arrSubtreeKeys(f.n);if(!S.size)return;
+function arrDepth(dir){const S=arrPickedKeys();if(!S.size)return;
   let z=ARR.z.slice();const mem=z.filter(k=>S.has(k)),rest=z.filter(k=>!S.has(k));
   if(dir==='front')z=rest.concat(mem);else if(dir==='back')z=mem.concat(rest);
   else{const idx=z.map((k,i)=>S.has(k)?i:-1).filter(i=>i>=0),lo=idx[0],hi=idx[idx.length-1];
     if(dir==='up'){let j=hi+1;while(j<z.length&&S.has(z[j]))j++;if(j>=z.length)return;const o=z.splice(j,1)[0];z.splice(lo,0,o)}
     else{let j=lo-1;while(j>=0&&S.has(z[j]))j--;if(j<0)return;const o=z.splice(j,1)[0];z.splice(hi,0,o)}}
-  ARR.z=z;arrInsp();arrPreview();if(!$('#amenu').hidden)arrMenu()}
+  ARR.z=z;if(ARR_VIEW==='depth')arrRender();else{arrInsp();arrPreview()}if(!$('#amenu').hidden)arrMenu()}
 addEventListener('keydown',e=>{if(!document.body.classList.contains('editing')||!(e.ctrlKey||e.metaKey)||ARR_SEL==null)return;if(e.target.closest('input,textarea,select'))return;
   if(e.key===']'){e.preventDefault();arrDepth(e.shiftKey?'front':'up')}if(e.key==='['){e.preventDefault();arrDepth(e.shiftKey?'back':'down')}});
 // ---- right-click menu ----
 function arrMenu(x,y){const m=$('#amenu'),f=ARR_SEL!=null?arrFind(ARR_SEL):null;if(!f)return;const n=f.n,r=n.t==='part'?rows.find(q=>q.key===n.key):null,g=arrSegs(n,r);
-  m.innerHTML=`<div class="mrow"><b>${esc(r?r.name:n.name)}</b></div><div class="mrow"><span>Eyes</span>${g.eyes}</div><div class="mrow"><span>Mouth</span>${g.mouth}</div><div class="mrow"><span>Depth</span>${arrZBtns()}</div><hr>
+  m.innerHTML=`<div class="mrow"><b>${ARR_MULTI.size>1?ARR_MULTI.size+' picked':esc(r?r.name:n.name)}</b></div><div class="mrow"><span>Eyes</span>${g.eyes}</div><div class="mrow"><span>Mouth</span>${g.mouth}</div><div class="mrow"><span>Depth</span>${arrZBtns()}</div><hr>
   <button class="mi" data-cmd="ren">Rename</button>${r?`<button class="mi" data-cmd="use">${r.on?'Leave out of the model':'Use in the model'}</button>`:''}<button class="mi" data-cmd="fold">${n.t==='folder'?'New folder inside':'New folder here'}</button>${n.t==='folder'?'<button class="mi" data-cmd="del">Remove folder (keep its parts)</button>':''}<button class="mi" data-cmd="anchor">Reset anchor${n.kids.length?'s':''}</button>`;
   if(x!=null){m.hidden=false;const b=m.getBoundingClientRect();m.style.left=Math.min(x,innerWidth-b.width-8)+'px';m.style.top=Math.min(y,innerHeight-b.height-8)+'px'}}
 function arrMenuClose(){$('#amenu').hidden=true}
-$('#arr').addEventListener('contextmenu',e=>{const row=e.target.closest('.arow');if(!row)return;e.preventDefault();arrSelect(+row.dataset.id);arrMenu(e.clientX,e.clientY)});
+$('#arr').addEventListener('contextmenu',e=>{const row=e.target.closest('.arow');if(!row)return;e.preventDefault();const id=+row.dataset.id;if(!ARR_MULTI.has(id))arrSelect(id);arrMenu(e.clientX,e.clientY)});
 $('#apv').addEventListener('contextmenu',e=>{if(ARR_SEL==null)return;e.preventDefault();arrMenu(e.clientX,e.clientY)});
 $('#amenu').addEventListener('click',e=>arrAct(e.target));
 addEventListener('pointerdown',e=>{if(!$('#amenu').hidden&&!e.target.closest('#amenu'))arrMenuClose()},true);
@@ -367,5 +398,6 @@ function arrDots(x,k,dpr,f){const L=arrDotList(f);APV.dots=L;
     g.moved=true;if(g.d.folder)g.d.n.pivot=p;else{g.d.r.pivot=p;g.d.r.pivotMan=true}arrPreview()});
   const up=e=>{const g=ADOT.drag;if(!g||e.pointerId!==g.id)return;ADOT.drag=null;ADOT.justDragged=g.moved};
   cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
-  $('#aDots').addEventListener('change',arrPreview);})();
+  $('#aDots').addEventListener('change',arrPreview);
+  $('#aview').addEventListener('click',e=>{const b=e.target.closest('[data-view]');if(!b)return;ARR_VIEW=b.dataset.view;arrRender()})})();
 globalThis.__arr=()=>({APV,ARR,rows});  // for tests

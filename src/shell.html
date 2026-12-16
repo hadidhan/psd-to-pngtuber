@@ -147,6 +147,7 @@ button.q{all:unset;cursor:help;width:18px;height:18px;border-radius:50%;backgrou
 .acol{display:flex;flex-direction:column;min-height:0}
 #acheckd{flex:none;max-height:32%;overflow:auto;font-size:13px}#acheckd summary{cursor:pointer;font-weight:800}
 body.editing main{max-width:none;padding:10px 14px 10px}
+body.editing{overflow:hidden}body.editing footer{display:none}#arr{user-select:none;-webkit-user-select:none}#arr input{user-select:text}
 body.editing :is(nav.tools,.hero,#how,#appguide,#drop,#choose,#meta,#tbl,.after){display:none!important}
 body.editing .bar{margin:0 0 10px;padding:8px 12px;gap:8px 12px;border-radius:18px}
 body.editing #status:not(:empty){font-size:13px;padding:4px 12px;margin:0 0 8px;display:inline-block}
@@ -158,7 +159,7 @@ body.editing #arr{grid-template-columns:minmax(300px,.85fr) minmax(0,1.5fr);marg
 .aseg{display:inline-flex;border:2px solid var(--line);border-radius:999px;overflow:hidden}.aseg button{all:unset;cursor:pointer;padding:2px 10px;font-size:12.5px;font-weight:700;color:var(--ink);background:none;box-shadow:none;min-height:0}
 .aseg button[aria-pressed=true]{background:var(--acc);color:var(--accInk)}.aseg button:hover:not([aria-pressed=true]){background:var(--line)}.acar:hover{color:var(--ink)}.acar.none{visibility:hidden}
 .aeye{all:unset;margin-left:auto;cursor:pointer;opacity:.75;font-size:14px;padding:0 4px}.aeye:hover{opacity:1}.arow.offp .an,.arow.offp .aic{opacity:.35}
-.arow.dragging{opacity:.35}
+.arow.dragging{opacity:.35}.zn{min-width:24px;text-align:right;color:var(--mute);font-size:12px;font-weight:800}
 #adrop{position:absolute;left:0;right:0;pointer-events:none;display:none;z-index:2}#adrop.line{height:0;border-top:3px solid var(--acc)}#adrop.box{border:2px solid var(--acc);border-radius:10px;background:light-dark(#9b7cf21a,#c4b2ff1a)}
 #aghost{position:fixed;z-index:50;pointer-events:none;padding:4px 12px;border-radius:999px;background:var(--acc);color:var(--accInk);font-size:13px;font-weight:800;box-shadow:var(--shadow);display:none}
 .aempty{color:var(--mute);font-size:13px;padding:10px}
@@ -316,7 +317,7 @@ dialog#big .row{display:flex;gap:10px;align-items:center;justify-content:space-b
 </div>
 <div id="arr" hidden>
 <div class="acol">
-<div class="atools"><b>Rig tree</b><button class="q" type="button" title="Drag a row onto another: top or bottom edge = put it before or after, middle = put it inside. Right-click a row for all its settings. Ctrl+] / Ctrl+[ = forward / backward in depth.">?</button>
+<div class="atools"><span class="aseg" id="aview"><button type="button" data-view="tree" aria-pressed="true">Tree</button><button type="button" data-view="depth" title="All parts front to back; drag to change which is in front">Depth</button></span><button class="q" type="button" title="Drag a row onto another: top or bottom edge = put it before or after, middle = put it inside. Right-click a row for all its settings. Ctrl+click or Shift+click (swipe right on a tablet) picks several rows. Ctrl+] / Ctrl+[ = forward / backward in depth; the Depth tab shows all parts front to back.">?</button>
 <span class="abtns"><button id="aNew" class="ghost" type="button" title="New folder">+ Folder</button><button id="aDel" class="ghost" type="button" title="Remove the picked folder; its parts move up one level">− Folder</button><button id="aAuto" class="ghost" type="button" title="Sort every part again from the names">Auto</button></span></div>
 <div id="ainsp"></div>
 <div id="aunk" class="unk"><b>Not recognised <span id="aunkn"></span></b><button class="q" type="button" title="Parts the tool could not place. Drag them into the tree; parts left here export without a parent.">?</button><div id="aunkl"></div></div>
