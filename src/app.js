@@ -243,7 +243,7 @@ function makeSave(rows,model){
     const off=r.center?[Math.round(r.center[0]-g[0]),Math.round(r.center[1]-g[1])]:[-g[0],-g[1]];
     out[String(i)]={animSpeed:r.frames?mouthFps():0,clipped:bases.has(r),costumeLayers:'[1, 1, 1, 1, 1, 1, 1, 1, 1, 1]',drag:0,frames:r.frames||1,
       identification:ids.get(r.row.key),ignoreBounce:false,imageData:b64(r.png),offset:`Vector2(${off[0]}, ${off[1]})`,parentId:p?ids.get(p.row.key):null,
-      path:'user://Model/'+model+'/'+r.file,pos:`Vector2(${g[0]-pg[0]}, ${g[1]-pg[1]})`,rLimitMax:180,rLimitMin:-180,rotDrag:(m.rot||0)*sign,
+      path:'user://Model/'+model+'/'+r.file,pos:`Vector2(${g[0]-pg[0]}, ${g[1]-pg[1]})`,rLimitMax:180,rLimitMin:-180,rotDrag:arrOn()&&!r.folder?arrPlusDrag(r.row.key):(m.rot||0)*sign,
       showBlink:r.blink,showTalk:r.talk,stretchAmount:m.stretch||0,toggle:'null',type:'sprite',xAmp:0,xFrq:0,
       yAmp:m.breath?Math.max(4,Math.round(H*sc*.007)):0,yFrq:m.breath?0.025:0,zindex:arrOn()?r.z:0};
   });
@@ -480,10 +480,10 @@ async function remixFile(sel){
         else if(r.cat==='face'&&r.parentKey===head.key)px(.02);
         else if(r.cat==='hair'&&r.parentKey===head.key)/(back|belakang)/i.test(r.orig+' '+r.name)?px(.01,true):px(.01);}}
     if(r.eyeRole==='sclera'||sel.some(x=>x.clipOfKey===r.key))st.clip=I(2);
-    if(arrOn()){st.z_index=I(arrNodeZ(r.key));if(!r.clipOfKey)Object.assign(st,arrMotionState(arrNodeOfKey(r.key),sc))}  // Arrange: its own Z, as set in the tree (Remix counts it from the parent)
+    if(arrOn()){st.z_index=I(arrNodeZ(r.key));Object.assign(st,arrMotionState(arrNodeOfKey(r.key),sc))}  // Arrange: its own Z, as set in the tree (Remix counts it from the parent)
     // Remix: Advanced Lip Sync picks the frame from the voice (the 14 frames follow the mouth order), not a loop
     if(anim)Object.assign(st,{hframes:F(anim.n),vframes:I(1),frame:I(0),animation_speed:F(mouthFps()),advanced_lipsync:true});
-    if(r.eyeRole==='pupil'){const s2=all.get(r.clipOfKey)||r;
+    if(r.eyeRole==='pupil'&&!arrOn()){const s2=all.get(r.clipOfKey)||r;
       // the iris can move about 6% of the sclera's width and 9% of its height each way
       const mx=Math.max(2,Math.round(s2.crop.w*sc*.06)),my=Math.max(2,Math.round(s2.crop.h*sc*.09));
       Object.assign(st,{follow_type:I(0),pos_x_min:F(-mx),pos_x_max:F(mx),pos_y_min:F(-my),pos_y_max:F(my)})}
@@ -500,7 +500,7 @@ async function remixFile(sel){
   // the PNGs are made in parallel by the workers; wait for all of them
   status('Making images …');for(const n of nodes)if(n.png)n.png=await n.png;
   nodes.sort((a,b)=>a.ord-b.ord).forEach((n,i)=>n.abs=i);
-  return makeRemix(nodes);
+  return makeRemix(nodes,{bouncy:arrOn()});
 }
 // ---- PSD folders kept as folders (Rig: Eyes and mouth only) ----
 // Every visible PSD folder that holds a selected part becomes a folder in the app, in the same order;
@@ -598,8 +598,8 @@ function appGeo(r,all){
 // how the appendage moves, from its length: short = quick and springy, long = slow and graceful.
 // t: 0 for a tail ~10% of the canvas height or less, 1 for ~45% or more
 function appFeel(r){const t=Math.max(0,Math.min(1,(r.app.L/H-.1)/.35)),lerp=(a,b)=>a+(b-a)*t;
-  return {t,segments:Math.round(lerp(4,8)),stiffness:+lerp(28,10).toFixed(1),momentum:+lerp(20,9).toFixed(1),damping:+lerp(4,6).toFixed(1),
-    comeback:+lerp(.6,.3).toFixed(2),maxAngle:+lerp(.5,.32).toFixed(2),word:t<.34?'short: quick, springy':t<.67?'medium: relaxed swing':'long: slow, graceful'}}
+  return {t,segments:Math.round(lerp(4,8)),stiffness:+lerp(28,5).toFixed(1),momentum:+lerp(20,9).toFixed(1),damping:+lerp(4,6).toFixed(1),
+    comeback:+lerp(.6,.3).toFixed(2),maxAngle:+lerp(.5,.6).toFixed(2),word:t<.34?'short: quick, springy':t<.67?'medium: relaxed swing':'long: slow, graceful'}}
 // the appendage picture: turned so the tail lies flat (base left, tip right), centred on its line, at output scale sc
 function appImage(r,sc){const a=r.app,cs=Math.cos(a.theta),sn=Math.sin(a.theta);
   const w=Math.max(1,Math.ceil(a.L*sc)),h=Math.max(2,Math.ceil(a.Wd*sc)),c=cnv(w,h),x=c.getContext('2d');x.imageSmoothingQuality='high';
@@ -608,8 +608,8 @@ function appImage(r,sc){const a=r.app,cs=Math.cos(a.theta),sn=Math.sin(a.theta);
 // Remix appendage settings (state keys of Remix 1.4.5 append_object.gd), at output scale sc
 function appState(r,sc,imgW,imgH){const f=appFeel(r);
   return {wiggle_segm:I(f.segments),wiggle_curve:F(0),wiggle_stiff:F(f.stiffness),wiggle_max_angle:F(f.maxAngle),wiggle_physics_stiffness:F(2.5),
-    wiggle_gravity:V2(0,0),wiggle_closed_loop:false,width:F(imgH),segm_length:F(+(imgW/f.segments).toFixed(2)),subdivision:I(5),
-    auto_wag:false,wag_mini:F(-180),wag_max:F(180),wag_speed:F(.5),wag_freq:F(.02),
+    wiggle_gravity:V2(0,0),wiggle_closed_loop:false,width:F(imgH),segm_length:F(+(imgW/f.segments).toFixed(2)),subdivision:I(arrOn()?12:5),
+    auto_wag:/tail|ekor|尻尾|しっぽ/i.test(r.orig),wag_mini:F(-88.93),wag_max:F(91.07),wag_speed:F(.14),wag_freq:F(3.65),
     max_angular_momentum:F(f.momentum),damping:F(f.damping),comeback_speed:F(f.comeback),flip_h:false,flip_v:false,
     tile:I(2),anchor_id:null,keep_length_anchor:false,appendage_angle:F(+(r.app.theta*180/Math.PI).toFixed(2)),max_anchor_stretch:F(999999),
     mirror_anchor_movement_h:false,mirror_anchor_movement_v:false,sync_appendage:null}}

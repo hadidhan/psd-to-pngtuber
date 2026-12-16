@@ -93,6 +93,8 @@ function makeRemix(nodes,opt={}){
     if(n.png){const im=clone(REMIX_T.image);dset(im,'runtime_texture',['bytes',n.png]);dset(im,'image_name',['s',n.name]);
       dset(im,'offset',V2(C[0],C[1]));dset(im,'id',I(n.iid));images.push(im)}
   }
-  const vals={version:REMIX_T.version,sprites_array:['arr',sprites],settings_dict:REMIX_T.settings,input_array:REMIX_T.input,image_manager_data:['arr',images]};
+  // his models bounce while talking: mouth closed / open animation "Bouncy"
+  let settings=REMIX_T.settings;if(opt.bouncy){settings=clone(settings);const s0=dget(settings,'states')[1][0];dset(s0,'mouth_closed',['i',1]);dset(s0,'mouth_open',['i',1]);dset(s0,'current_mc_anim',['s','Bouncy']);dset(s0,'current_mo_anim',['s','Bouncy'])}
+  const vals={version:REMIX_T.version,sprites_array:['arr',sprites],settings_dict:settings,input_array:REMIX_T.input,image_manager_data:['arr',images]};
   return gdEncode(['dict',REMIX_T.rootkeys.map(k=>[k,vals[k[1]]])]);
 }

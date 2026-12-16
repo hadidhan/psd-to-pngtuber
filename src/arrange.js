@@ -37,7 +37,10 @@ function arrClass(r){
 const arrPart=r=>({id:++ARR_ID,t:'part',key:r.key,kids:[]});
 // a folder can hide while blinking / talking like a part: blink 1 = shown when eyes are open, 2 = only when closed; talk 1 = silent, 2 = talking
 const arrFolder=(name,eye,closed)=>({id:++ARR_ID,t:'folder',name,kids:[],blink:eye?1:0,talk:0,closed:!!closed});
-// automatic tree from the names
+// automatic tree from the names. Template = Hadi's own Wendigo rig (Dec 16):
+// Torso > [Tail, Arms folder > Hand > Hand Copy (sleeve), Legs, Neck > Head Base > [Ears folder > Hoodie Ears > Inside Ears / Ears Copy,
+//   Face folder > (Open Eyes > Sclera > Pupil, Lid, Eyelash), Close Eyes, Eyebrow, Nose, Mouths, Hair folder > Back Hair > (Twintails,
+//   Long Side Hair), Bangs ..., Hoodie > Back Hoodie, Horns], Chest]
 function arrAuto(list){
   const idx=new Map(list.map((r,i)=>[r.key,i])),area=r=>r.crop?r.crop.w*r.crop.h:0;
   const cls=new Map(list.map(r=>[r.key,arrClass(r)]));
@@ -50,24 +53,37 @@ function arrAuto(list){
   if(neck)put(N(body),N(neck));
   if(head)put(N(neck)||N(body),N(head));
   const headN=N(head)||N(neck)||N(body)||root,bodyN=N(body)||root;
-  let face=null,front=null;const eyeF=new Map();
-  const faceF=()=>{if(!face){face=arrFolder('Face',false,true);headN.kids.push(face)}return face};
-  const frontF=()=>{if(!front){front=arrFolder('Front Hair',false,true);headN.kids.push(front)}return front};
+  // "Hand Copy 2" hangs from "Hand 2", "Inside Ears" from "Hoodie Ears", "Back Hoodie" from "Hoodie"
+  const nm=r=>{const m=/^(.*?)(?:\s+(\d+))?\s*$/.exec(r.name.trim());return {base:m[1].toLowerCase().replace(/\s+/g,' '),num:m[2]||''}};
+  const derived=new Map();
+  for(const r of list){if(r.clipOfKey||r===body||r===neck||r===head)continue;const a=nm(r),c=cls.get(r.key);
+    let b=a.base.replace(/\b(copy|salinan|inside|inner|dalam)\b/g,' ');if(c==='cloth')b=b.replace(/\b(back|belakang)\b/g,' ');b=b.replace(/\s+/g,' ').trim();
+    if(!b||b===a.base)continue;
+    const cand=list.filter(q=>q!==r&&!q.clipOfKey&&nm(q).num===a.num&&(nm(q).base===b||nm(q).base.endsWith(' '+b))&&!/\b(copy|inside|inner)\b/i.test(q.name));
+    if(cand.length)derived.set(r.key,cand.sort((x,y)=>area(y)-area(x))[0].key)}
+  let face=null,hair=null,ears=null,arms=null;const eyeF=new Map();
+  const F=(v,name,p)=>{if(!v){v=arrFolder(name,false,true);p.kids.push(v)}return v};
+  const backHair=biggest('backhair');
   for(const r of list){const n=N(r);if(r===body||r===neck||r===head)continue;
     // a clipped part (pupil, or a clipping layer kept separate) hangs from the part it clips
     if(r.clipOfKey&&node.has(r.clipOfKey)){node.get(r.clipOfKey).kids.push(n);continue}
+    if(derived.has(r.key)){node.get(derived.get(r.key)).kids.push(n);continue}
     const c=cls.get(r.key);
     if(c==='eye'){
       const closed=r.blink===2||(!r.eyeFolder&&RX.closed.test(r.orig+' '+r.path.join(' ')));
-      if(closed){faceF().kids.push(n);continue}
+      if(closed){(face=F(face,'Face',headN)).kids.push(n);continue}
       const fid=r.eyeFolder?r.eyeFolder.id:'_eyes';
-      if(!eyeF.has(fid)){const f=arrFolder(r.eyeFolder?r.eyeFolder.name:'Eyes',true);eyeF.set(fid,f);faceF().kids.push(f)}
+      if(!eyeF.has(fid)){const f=arrFolder(r.eyeFolder?r.eyeFolder.name:'Open Eyes',true);eyeF.set(fid,f);(face=F(face,'Face',headN)).kids.push(f)}
       eyeF.get(fid).kids.push(n);continue}
-    if(['brow','nose','mouth','blush'].includes(c)){faceF().kids.push(n);continue}
-    if(c==='fronthair'||c==='hair'){frontF().kids.push(n);continue}
-    if(['backhair','ear','horn','headwear','headbase'].includes(c)){headN.kids.push(n);continue}
+    if(['brow','nose','mouth','blush'].includes(c)){(face=F(face,'Face',headN)).kids.push(n);continue}
+    if(c==='backhair'&&backHair&&r!==backHair){N(backHair).kids.push(n);continue}
+    if(c==='backhair'||c==='fronthair'||c==='hair'){(hair=F(hair,'Hair',headN)).kids.push(n);continue}
+    if(c==='ear'){(ears=F(ears,'Ears',headN)).kids.push(n);continue}
+    if(['horn','headwear','headbase'].includes(c)){headN.kids.push(n);continue}
+    if(c==='cloth'&&/hood|tudung/i.test(r.name)){headN.kids.push(n);continue}
     if(c==='neck'){(N(neck)||bodyN).kids.push(n);continue}
-    if(['tail','wing','arm','leg','body','cloth'].includes(c)){bodyN.kids.push(n);continue}
+    if(c==='arm'){(arms=F(arms,'Arms',bodyN)).kids.push(n);continue}
+    if(['tail','wing','leg','body','cloth'].includes(c)){bodyN.kids.push(n);continue}
     unk.push(n);
   }
   arrSort(root,idx);arrSort({kids:unk},idx);
@@ -164,12 +180,12 @@ function arrPickedKeys(){const S=new Set();for(const n of arrPicked())arrSubtree
 function arrSegs(n,r){const b=r?r.blink||0:n.blink||0,t=r?r.talk||0:n.talk||0;
   const seg=(k,v,opts)=>`<span class="aseg">${opts.map(([val,lab])=>`<button type="button" data-set="${k}" data-v="${val}" aria-pressed="${v===val}">${lab}</button>`).join('')}</span>`;
   return {eyes:seg('blink',b,[[0,'Always'],[1,'Open'],[2,'Closed']]),mouth:seg('talk',t,[[0,'Always'],[1,'Silent'],[2,'Talking']]),
-    fol:seg('fol',n.fol||0,[[0,'Off'],[1,'Low'],[2,'Mid'],[3,'High'],[-1,'Back']]),sway:seg('sway',n.sway||0,[[0,'Off'],[1,'Light'],[2,'Strong']])}}
+    mo:`<select class="amo" data-mo title="Motion (from your Wendigo rig)">${Object.entries(MOT).map(([k,v])=>`<option value="${k}"${(n.mo||'none')===k?' selected':''}>${v.label}</option>`).join('')}</select>`}}
 function arrZBtns(){const P=arrPicked(),zs=[...new Set(P.map(n=>n.z||0))];return `<span class="aseg"><button type="button" data-z="down" title="Z − 1 (Ctrl+[)">−</button><b class="zval">Z ${zs.length===1?zs[0]:'…'}</b><button type="button" data-z="up" title="Z + 1 (Ctrl+])">+</button></span>`}
 // settings of the picked part or folder, at the top of the tree
 function arrInsp(){const box=$('#ainsp');if(!box)return;const f=ARR_SEL!=null?arrFind(ARR_SEL):null;if(!f){box.innerHTML='<span class="amute">Pick a part to set eyes, mouth and depth.</span>';return}
   const n=f.n,r=n.t==='part'?rows.find(x=>x.key===n.key):null,g=arrSegs(n,r),many=ARR_MULTI.size>1;
-  box.innerHTML=`<b class="iname" title="${esc(r?r.name:n.name)}">${many?ARR_MULTI.size+' picked':esc(r?r.name:n.name)}</b><span class="ilab">👁</span>${g.eyes}<span class="ilab">👄</span>${g.mouth}${arrZBtns()}<span class="ilab" title="Follow the mouse (Remix): how far it moves toward the mouse; Back = the other way, for back hair">🖱</span>${g.fol}<span class="ilab" title="Sway: turns a little when its parent moves">〰</span>${g.sway}`}
+  box.innerHTML=`<b class="iname" title="${esc(r?r.name:n.name)}">${many?ARR_MULTI.size+' picked':esc(r?r.name:n.name)}</b><span class="ilab">👁</span>${g.eyes}<span class="ilab">👄</span>${g.mouth}${arrZBtns()}<span class="ilab" title="Motion: how it follows the mouse, turns and drags (values from your Wendigo rig, sized to the part)">🖱</span>${g.mo}`}
 function arrCount(n){let c=0;const w=x=>{if(x.t==='part')c++;x.kids.forEach(w)};n.kids.forEach(w);return c}
 // small picture of the part itself (the table thumbnail is the whole canvas)
 function arrThumb(r){const img=r.img||(r.frames&&r.frames[0]&&r.frames[0].cv);if(!img)return '';if(r._at&&r._atImg===img)return r._at;r._atImg=img;return r._at=thumbUrl(img,48)}
@@ -338,7 +354,7 @@ async function arrCheck(){
 // ---- settings actions (strip and right-click menu) ----
 function arrAct(t){const set=t.closest('[data-set]'),z=t.closest('[data-z]'),cmd=t.closest('[data-cmd]');if(!set&&!z&&!cmd)return false;
   const f=ARR_SEL!=null?arrFind(ARR_SEL):null;if(!f)return true;const n=f.n,r=n.t==='part'?rows.find(x=>x.key===n.key):null;
-  if(set){const k=set.dataset.set,v=+set.dataset.v,nodeKey=k==='fol'||k==='sway';for(const m of arrPicked()){const q=m.t==='part'&&!nodeKey?rows.find(x=>x.key===m.key):null;if(q){q[k]=v;q.auto=false}else m[k]=v}arrMarkEyes();arrMotionRows();arrRender();if(!$('#amenu').hidden)arrMenu()}
+  if(set){const k=set.dataset.set,v=+set.dataset.v,nodeKey=false;for(const m of arrPicked()){const q=m.t==='part'&&!nodeKey?rows.find(x=>x.key===m.key):null;if(q){q[k]=v;q.auto=false}else m[k]=v}arrMarkEyes();arrMotionRows();arrRender();if(!$('#amenu').hidden)arrMenu()}
   if(z)arrDepth(z.dataset.z);
   if(cmd){const c=cmd.dataset.cmd;arrMenuClose();
     if(c==='ren'){const s=document.querySelector(`[data-ren="${n.id}"]`);if(s)s.dispatchEvent(new MouseEvent('dblclick',{bubbles:true}))}
@@ -385,7 +401,7 @@ addEventListener('keydown',e=>{if(!document.body.classList.contains('editing')||
   if(e.key===']'){e.preventDefault();arrDepth('up')}if(e.key==='['){e.preventDefault();arrDepth('down')}if(e.key==='g'||e.key==='G'){e.preventDefault();arrGroup()}});
 // ---- right-click menu ----
 function arrMenu(x,y){const m=$('#amenu'),f=ARR_SEL!=null?arrFind(ARR_SEL):null;if(!f)return;const n=f.n,r=n.t==='part'?rows.find(q=>q.key===n.key):null,g=arrSegs(n,r);
-  m.innerHTML=`<div class="mrow"><b>${ARR_MULTI.size>1?ARR_MULTI.size+' picked':esc(r?r.name:n.name)}</b></div><div class="mrow"><span>Eyes</span>${g.eyes}</div><div class="mrow"><span>Mouth</span>${g.mouth}</div><div class="mrow"><span>Depth</span>${arrZBtns()}</div><div class="mrow"><span>Follow</span>${g.fol}</div><div class="mrow"><span>Sway</span>${g.sway}</div><hr><button class="mi" data-cmd="group">Group into a folder (Ctrl+G)</button>
+  m.innerHTML=`<div class="mrow"><b>${ARR_MULTI.size>1?ARR_MULTI.size+' picked':esc(r?r.name:n.name)}</b></div><div class="mrow"><span>Eyes</span>${g.eyes}</div><div class="mrow"><span>Mouth</span>${g.mouth}</div><div class="mrow"><span>Depth</span>${arrZBtns()}</div><div class="mrow"><span>Motion</span>${g.mo}</div><hr><button class="mi" data-cmd="group">Group into a folder (Ctrl+G)</button>
   <button class="mi" data-cmd="ren">Rename</button>${r?`<button class="mi" data-cmd="use">${r.on?'Leave out of the model':'Use in the model'}</button>`:''}<button class="mi" data-cmd="fold">${n.t==='folder'?'New folder inside':'New folder here'}</button>${n.t==='folder'?'<button class="mi" data-cmd="del">Remove folder (keep its parts)</button>':''}<button class="mi" data-cmd="anchor">Reset anchor${n.kids.length?'s':''}</button><button class="mi" data-cmd="autoz">Z of every part from the PSD again</button>`;
   if(x!=null){m.hidden=false;const b=m.getBoundingClientRect();m.style.left=Math.min(x,innerWidth-b.width-8)+'px';m.style.top=Math.min(y,innerHeight-b.height-8)+'px'}}
 function arrMenuClose(){$('#amenu').hidden=true}
@@ -397,11 +413,19 @@ addEventListener('keydown',e=>{if(e.key==='Escape')arrMenuClose()});
 // ---- anchors ----
 // default: where the part meets its parent part (head base on the neck, hair on the head ...), else its centre.
 // A dot moved by hand (pivotMan) stays.
-function arrAnchors(){if(!ARR)return;const byKey=new Map(rows.map(r=>[r.key,r]));
+function arrAnchors(){if(!ARR)return;const byKey=new Map(rows.map(r=>[r.key,r])),head=rows.filter(r=>arrClass(r)==='headbase').sort((a,b)=>b.crop.w*b.crop.h-a.crop.w*a.crop.h)[0];
+  // (a part inside a folder turns around its own centre, like the face parts in Hadi's rig; a joint sits a quarter of
+  // the way in from the edge it shares with the parent, as in his rig: head base at the chin, not at its lowest pixel)
   const w=(n,parentPart)=>{if(n.t==='part'){const r=byKey.get(n.key);
-      if(r&&!r.pivotMan&&r.geo&&r.geo.n){const p=parentPart&&!r.clipOfKey?byKey.get(parentPart.key):null;
-        r.pivot=p&&p.geo&&p.geo.n?attach(r.geo,p.geo.cx,p.geo.cy,p.geo):attach(r.geo,r.geo.cx,r.geo.cy,null)}
-      n.kids.forEach(k=>w(k,n))}else n.kids.forEach(k=>w(k,parentPart))};
+      if(r&&!r.pivotMan&&r.geo&&r.geo.n){const p=parentPart&&!r.clipOfKey?byKey.get(parentPart.key):null,c=arrClass(r),g=r.geo,hb=head&&head.geo&&head.geo.n?head.geo.box:null;
+        // from his rig: hair turns around its root on the scalp (top, toward the head), ears around the side that meets the head,
+        // the torso low in its middle (74% down)
+        if(hb&&r!==head&&['hair','fronthair','backhair'].includes(c))r.pivot=attach(g,(hb[0]+hb[2])/2,hb[1]+(hb[3]-hb[1])*.2,null);
+        else if(hb&&c==='ear')r.pivot=attach(g,head.geo.cx,g.cy,null);
+        else if(c==='body'&&!p)r.pivot=attach(g,g.cx,g.box[1]+(g.box[3]-g.box[1])*.74,null);
+        else if(p&&p.geo&&p.geo.n){const j=attach(r.geo,p.geo.cx,p.geo.cy,p.geo),t=[j[0]+(r.geo.cx-j[0])*.25,j[1]+(r.geo.cy-j[1])*.25];r.pivot=attach(r.geo,t[0],t[1],null)}
+        else r.pivot=[Math.round(r.crop.x+r.crop.w/2),Math.round(r.crop.y+r.crop.h/2)]}  // middle of its box (eyes: between the two eyes)
+      n.kids.forEach(k=>w(k,n))}else n.kids.forEach(k=>w(k,null))};
   ARR.root.kids.forEach(k=>w(k,null));ARR.unk.forEach(k=>w(k,null))}
 const ADOT={drag:null,justDragged:false};
 function arrDotList(f){const out=[];if(!ARR)return out;const show=$('#aDots').checked,byKey=new Map(rows.map(r=>[r.key,r])),sel=f?f.n:null;
@@ -434,33 +458,57 @@ function arrGroup(){const vis=[...document.querySelectorAll('#arr .arow')].map(e
 function arrParentMark(){document.querySelectorAll('.anode.pk').forEach(e=>e.classList.remove('pk'));
   for(const id of ARR_MULTI){const row=document.querySelector(`#atree .arow[data-id="${id}"]`);const p=row&&row.parentElement.parentElement.closest('.anode');if(p)p.classList.add('pk')}}
 
-// ===== Motion: follow the mouse, parallax, sway, appendage wiggle, talk bounce, blink, lip sync =====
-// Per node: fol = how far it follows the mouse (0 off, 1 low, 2 mid, 3 high, -1 back = the other way, for back hair),
-// sway = 0 / 1 light / 2 strong (turns a little when its parent moves). Filled from the names, changed in the strip.
-const FOL={1:.01,2:.02,3:.03,'-1':.01};
-function arrHeadNode(){let h=null;const w=n=>{if(h)return;if(n.t==='part'&&n.head)h=n;n.kids.forEach(w)};ARR.root.kids.forEach(w);return h}
+
+// ===== Motion template (from Hadi's Wendigo rig, Dec 16): each node gets a role; the values are his,
+// made relative to the size of the part (moves) so they fit any canvas size. Rotations are in radians;
+// min > max means it turns the other way. drag = rotation drag (Remix rdragStr, PNGTuber+ rotDrag), signed by side.
+const MOT={
+  none:{label:'None'},
+  body:{label:'Body',pos:[.0168,0],of:'self',rot:[-.05,.05],stretch:6.33},
+  arms:{label:'Arms folder',rot:[.05,-.05]},
+  arm:{label:'Arm / hand',drag:2.28},
+  sleeve:{label:'Sleeve (on arm)',drag:4.56,rot:[.1,-.1]},
+  leg:{label:'Leg',rot:[.05,-.05]},
+  neck:{label:'Neck',rot:[-.02,.02]},
+  head:{label:'Head',rot:[.07,-.07]},
+  face:{label:'Face (parallax)',pos:[.0047,.0071],of:'head'},
+  hair:{label:'Hair folder',rot:[-.07,.07]},
+  hood:{label:'Hood',rot:[-.05,.05]},
+  pupil:{label:'Pupil (follows mouse)',pos:[.06,.093],of:'clip'}};
 function arrAutoMotion(){if(!ARR)return;const byKey=new Map(rows.map(r=>[r.key,r]));
   const head=rows.filter(r=>arrClass(r)==='headbase').sort((a,b)=>b.crop.w*b.crop.h-a.crop.w*a.crop.h)[0];
-  const w=(n,inHead)=>{const r=n.t==='part'?byKey.get(n.key):null,c=r?arrClass(r):null;n.fol=0;n.sway=0;n.head=!!(r&&head&&r.key===head.key);
-    if(n.head)n.fol=3;
-    else if(inHead&&n.t==='folder'&&/face|wajah|muka/i.test(n.name))n.fol=2;
-    else if(inHead&&n.t==='folder'&&/hair|rambut|poni|bang/i.test(n.name))n.fol=1;
-    else if(inHead&&r&&c==='backhair')n.fol=-1;
-    else if(inHead&&r&&['brow','nose','mouth','blush'].includes(c)&&!n.parentFace)n.fol=2;
-    if(r&&(c==='fronthair'||c==='hair'))n.sway=1;if(r&&c==='backhair')n.sway=2;
-    for(const k of n.kids){if(n.t==='folder'&&/face/i.test(n.name))k.parentFace=true;w(k,inHead||n.head)}};
-  ARR.root.kids.forEach(k=>w(k,false));ARR.unk.forEach(k=>w(k,false));arrMotionRows()}
-// PNGTuber+ has no mouse follow: only the sway (rotation drag) is written there
-function arrMotionRows(){const byKey=new Map(rows.map(r=>[r.key,r]));const w=n=>{if(n.t==='part'){const r=byKey.get(n.key);if(r)r.motion=n.sway===2?'sway':n.sway===1?'light':'rigid'}n.kids.forEach(w)};ARR.root.kids.forEach(w);ARR.unk.forEach(w)}
-// Remix states for a node's motion (sc = output scale)
-function arrMotionState(n,sc){const st={};if(!n)return st;const h=arrHeadNode(),hr=h?rows.find(r=>r.key===h.key):null;
-  const hw=(hr?hr.crop.w:W/3)*sc,hh=(hr?hr.crop.h:H/3)*sc;
-  if(n.fol){const f=FOL[n.fol],x=Math.max(1,Math.round(hw*f)),y=Math.max(1,Math.round(hh*f*.7));
-    Object.assign(st,{follow_type:I(0),pos_x_min:F(-x),pos_x_max:F(x),pos_y_min:F(-y),pos_y_max:F(y)});if(n.fol<0){st.pos_invert_x=true;st.pos_invert_y=true}}
-  if(n.head){st.follow_type2=I(0);st.rot_min=F(-0.05);st.rot_max=F(0.05)}
-  if(n.sway)st.rdragStr=I(n.sway===2?4:2);
+  const body=rows.filter(r=>arrClass(r)==='body').sort((a,b)=>b.crop.w*b.crop.h-a.crop.w*a.crop.h)[0];
+  const w=(n,par)=>{const r=n.t==='part'?byKey.get(n.key):null,c=r?arrClass(r):null,pr=par&&par.t==='part'?byKey.get(par.key):null;let m='none';
+    n.head=!!(r&&head&&r.key===head.key);
+    if(n.head)m='head';else if(r&&body&&r.key===body.key)m='body';
+    else if(n.t==='folder'){if(/^face$/i.test(n.name))m='face';else if(/^hair$/i.test(n.name))m='hair';else if(/^arms?$/i.test(n.name))m='arms'}
+    else if(r&&r.eyeRole==='pupil'&&r.clipOfKey)m='pupil';
+    else if(c==='nose')m='face';
+    else if(c==='neck')m='neck';else if(c==='leg')m='leg';
+    else if(c==='arm')m=pr&&arrClass(pr)==='arm'?'sleeve':'arm';
+    else if(c==='cloth'&&/hood|tudung/i.test(r.name)&&!/back|belakang/i.test(r.name))m='hood';
+    n.mo=m;n.kids.forEach(k=>w(k,n))};
+  ARR.root.kids.forEach(k=>w(k,null));ARR.unk.forEach(k=>w(k,null));arrMotionRows()}
+// which side a part is on (left of the body centre = -1), for the sign of the drag
+function arrSide(r){const b=rows.find(q=>arrClass(q)==='body');const cx=b?b.crop.x+b.crop.w/2:W/2;return r.crop.x+r.crop.w/2<cx?-1:1}
+function arrMotionRows(){const byKey=new Map(rows.map(r=>[r.key,r]));const w=n=>{if(n.t==='part'){const r=byKey.get(n.key);if(r)r.motion='rigid'}n.kids.forEach(w)};ARR.root.kids.forEach(w);ARR.unk.forEach(w)}
+function arrHeadNode(){let h=null;const w=n=>{if(h)return;if(n.t==='part'&&n.head)h=n;n.kids.forEach(w)};ARR.root.kids.forEach(w);return h}
+// size a "pos" fraction is taken of
+function arrRef(n,P){const byKey=new Map(rows.map(r=>[r.key,r])),r=n.t==='part'?byKey.get(n.key):null;
+  if(P.of==='self'&&r)return [r.crop.w,r.crop.h];
+  if(P.of==='clip'&&r&&r.clipOfKey){const s=byKey.get(r.clipOfKey);if(s)return [s.crop.w,s.crop.h]}
+  const h=arrHeadNode(),hr=h?byKey.get(h.key):null;return hr?[hr.crop.w,hr.crop.h]:[W/3,H/3]}
+// Remix states for a node (sc = output scale)
+function arrMotionState(n,sc){const st={};if(!n||!n.mo||n.mo==='none')return st;const P=MOT[n.mo];if(!P)return st;
+  if(P.pos){const [rw,rh]=arrRef(n,P),x=Math.max(1,Math.round(rw*P.pos[0]*sc)),y=Math.round(rh*P.pos[1]*sc);
+    Object.assign(st,{follow_type:I(0),pos_x_min:F(-x),pos_x_max:F(x),pos_y_min:F(-y),pos_y_max:F(y)})}
+  if(P.rot)Object.assign(st,{follow_type2:I(0),rot_min:F(P.rot[0]),rot_max:F(P.rot[1])});
+  if(P.drag){const r=rows.find(q=>q.key===n.key);st.rdragStr=F(+(P.drag*(r?arrSide(r):1)).toFixed(2))}
+  if(P.stretch)st.stretchAmount=F(P.stretch);
   return st}
 function arrNodeOfKey(key){const id=arrIdOf(key);return id!=null?(arrFind(id)||{}).n:null}
+// PNGTuber+: only the rotation drag carries over
+function arrPlusDrag(key){const n=arrNodeOfKey(key),P=n&&MOT[n.mo];if(!P||!P.drag)return 0;const r=rows.find(q=>q.key===key);return +(P.drag*(r?arrSide(r):1)).toFixed(2)}
 
 // ---- Test view ----
 const MO={on:false,raf:0,mx:0,my:0,tx:0,ty:0,vol:0,talk:false,talkT:0,blinkT:0,blink:false,bounce:0,bv:0,src:null,audio:null,an:null,sway:new Map(),last:0};
@@ -471,9 +519,10 @@ function arrTick(ts){MO.raf=requestAnimationFrame(arrTick);const dt=Math.min(.05
   const fol=$('#tFollow').checked;const a=1-Math.exp(-dt*8);MO.tx+=((fol?MO.mx:0)-MO.tx)*a;MO.ty+=((fol?MO.my:0)-MO.ty)*a;
   // voice level
   if(MO.an){const d=new Uint8Array(MO.an.fftSize);MO.an.getByteTimeDomainData(d);let s=0;for(const v of d)s+=(v-128)*(v-128);const rms=Math.sqrt(s/d.length)/128;MO.vol+=(Math.min(1,rms*4)-MO.vol)*.5}else MO.vol*=.8;
-  const talkNow=MO.vol>.08;if(talkNow){MO.talkT=.18;if(!MO.talk&&$('#tBounce').checked)MO.bv=-Math.max(220,H*.06)}else MO.talkT-=dt;MO.talk=MO.talkT>0;
-  // bounce: a jump when talking starts, pulled back by a spring
-  MO.bv+=(-MO.bounce*90-MO.bv*12)*dt;MO.bounce+=MO.bv*dt;
+  const talkNow=MO.vol>.08;if(talkNow)MO.talkT=.18;else MO.talkT-=dt;MO.talk=MO.talkT>0;
+  // bounce like Remix "Bouncy" (gravity 575.5, jump 250 px/s in his model, whose torso is 833 px tall): a jump whenever it lands while talking
+  {const b=rows.find(q=>arrClass(q)==='body'),s=b?b.crop.h/833:H/5000*2.4;if(MO.talk&&MO.bounce>=0&&$('#tBounce').checked)MO.bv=-250*s;
+   MO.bv+=575.5*s*dt;MO.bounce+=MO.bv*dt;if(MO.bounce>0){MO.bounce=0;MO.bv=0}}
   // blink every 3-5 s for 0.15 s
   if($('#tBlink').checked){MO.blinkT-=dt;if(MO.blinkT<=0){MO.blink=!MO.blink;MO.blinkT=MO.blink?.15:3+Math.random()*2}}else MO.blink=false;
   arrDrawTest(dt)}
@@ -489,21 +538,25 @@ function arrDrawTest(dt){
   const M=new Map(),vis=new Map(),mul=(a,b)=>[a[0]*b[0]+a[2]*b[1],a[1]*b[0]+a[3]*b[1],a[0]*b[2]+a[2]*b[3],a[1]*b[2]+a[3]*b[3],a[0]*b[4]+a[2]*b[5]+a[4],a[1]*b[4]+a[3]*b[5]+a[5]];
   const rotAt=(ang,p)=>{const c=Math.cos(ang),s=Math.sin(ang);return [c,s,-s,c,p[0]-c*p[0]+s*p[1],p[1]-s*p[0]-c*p[1]]};
   const root=[1,0,0,1,0,MO.bounce];
-  const walk=(n,P,on,pmove)=>{const r=n.t==='part'?byKey.get(n.key):null;let m=P;
-    let dx=0,dy=0;if(n.fol){const f=FOL[n.fol]*(n.fol<0?-1:1);dx=MO.tx*hw*f;dy=MO.ty*hh*f*.7}
-    if(r&&r.clipOfKey&&(r.eyeRole==='pupil')){const s=byKey.get(r.clipOfKey);if(s){dx=MO.tx*s.crop.w*.06;dy=MO.ty*s.crop.h*.09}}
+  // Remix-like: follow (move toward the mouse within its range), turn (rotation range by mouse x), rotation drag
+  // (lags behind the sideways speed of its anchor), auto wag for tails, squash/stretch of the body on the bounce
+  const lerp=(a,b,t)=>a+(b-a)*t,ux=(MO.tx+1)/2;
+  const walk=(n,P,on)=>{const r=n.t==='part'?byKey.get(n.key):null;let m=P;const T=MOT[n.mo]||MOT.none;
+    let dx=0,dy=0;if(T.pos){const [rw,rh]=arrRef(n,T);dx=MO.tx*rw*T.pos[0];dy=MO.ty*rh*T.pos[1]}
     m=mul(m,[1,0,0,1,dx,dy]);
     const piv=n.t==='part'?(r&&(r.append&&r.app?r.app.origin:r.pivot))||[W/2,H/2]:arrFolderPivot(n);
-    let ang=0;if(n.head)ang+=MO.tx*.05;
-    // sway: a spring that lags behind the movement of its parent
-    const move=pmove+dx*0.002;
-    if(n.sway||(r&&r.append)){const s=MO.sway.get(n.id)||{a:0,v:0,p:move};const target=wig?-(move-s.p)/Math.max(dt,1e-3)*(r&&r.append?.8:n.sway===2?.5:.25):0;
-      s.v+=((target-s.a)*60-s.v*9)*dt;s.a+=s.v*dt;s.p=move;MO.sway.set(n.id,s);ang+=Math.max(-.35,Math.min(.35,s.a));
-      if(r&&r.append&&wig)ang+=Math.sin(performance.now()/420+n.id)*.05}
+    let ang=0;if(T.rot&&$('#tFollow').checked)ang+=lerp(T.rot[0],T.rot[1],ux)-lerp(T.rot[0],T.rot[1],.5);
+    // rotation drag: a spring toward -(sideways speed) x strength
+    const wx=m[0]*piv[0]+m[2]*piv[1]+m[4],s=MO.sway.get(n.id)||{a:0,v:0,x:wx};const vx=(wx-s.x)/Math.max(dt,1e-3);s.x=wx;
+    let drag=T.drag?T.drag*(r?arrSide(r):1):0;if(r&&r.append)drag=3;
+    if(drag&&wig){const target=Math.max(-.5,Math.min(.5,-vx*drag*.00012));s.v+=((target-s.a)*70-s.v*10)*dt;s.a+=s.v*dt}else{s.a*=.9;s.v=0}
+    MO.sway.set(n.id,s);ang+=s.a;
+    if(r&&r.append&&wig&&/tail|ekor/i.test(r.name))ang+=Math.sin(performance.now()/1000*2*Math.PI*.55+n.id)*.22;
     if(ang)m=mul(m,rotAt(ang,piv));
+    if(T.stretch&&MO.bv){const q=Math.max(-.08,Math.min(.08,-MO.bv*T.stretch*.00002)),sy=1+q,sx=1-q*.5;m=mul(m,[sx,0,0,sy,piv[0]-sx*piv[0],piv[1]-sy*piv[1]])}
     M.set(n.id,m);const v=on&&(!r||r.on)&&arrNodeVisible(n,r);vis.set(n.id,v);
-    for(const kd of n.kids)walk(kd,m,v,move)};
-  for(const n of ARR.root.kids)walk(n,root,true,MO.tx);for(const n of ARR.unk)walk(n,root,true,0);
+    for(const kd of n.kids)walk(kd,m,v)};
+  for(const n of ARR.root.kids)walk(n,root,true);for(const n of ARR.unk)walk(n,root,true);
   // draw in the Remix order; a part that clips its children (sclera) is drawn with them on its own layer
   const order=arrDrawOrder(),done=new Set();
   const drawPart=(ctx,n,r)=>{const m=M.get(n.id);ctx.setTransform(k*m[0],k*m[1],k*m[2],k*m[3],k*m[4],k*m[5]);
@@ -538,3 +591,6 @@ async function arrMic(){if(MO.stream){arrStopVoice();return}arrStopVoice();try{c
   addEventListener('pointermove',e=>{if(!MO.on)return;const b=$('#apvw').getBoundingClientRect();MO.mx=Math.max(-1,Math.min(1,(e.clientX-(b.left+b.width/2))/(b.width/2)));MO.my=Math.max(-1,Math.min(1,(e.clientY-(b.top+b.height/2))/(b.height/2)))});
   $('#tSay').addEventListener('click',arrSay);$('#tMic').addEventListener('click',arrMic);
 })();
+
+// Motion role picked in the strip or the menu: applies to every picked row
+for(const el of [$('#arr'),$('#amenu')])el.addEventListener('change',e=>{const sel=e.target.closest('select[data-mo]');if(!sel)return;for(const n of arrPicked())n.mo=sel.value;arrMotionRows();arrInsp();if(!$('#amenu').hidden)arrMenu()});
