@@ -471,7 +471,7 @@ function arrParentMark(){document.querySelectorAll('.anode.pk').forEach(e=>e.cla
 // min > max means it turns the other way. drag = rotation drag (Remix rdragStr, PNGTuber+ rotDrag), signed by side.
 const MOT={
   none:{label:'None'},
-  body:{label:'Body',pos:[.0168,0],of:'self',rot:[-.05,.05],stretch:6.33},
+  body:{label:'Body',pos:[.0168,0],of:'self',rot:[-.05,.05],stretch:2},
   arms:{label:'Arms folder',rot:[.05,-.05]},
   arm:{label:'Arm / hand',drag:2.28},
   sleeve:{label:'Sleeve (on arm)',drag:4.56,rot:[.1,-.1]},
