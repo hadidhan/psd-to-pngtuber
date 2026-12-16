@@ -5,8 +5,13 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>PSD to PNGTuber+ / Remix</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 64 64%22%3E%3Cdefs%3E%3ClinearGradient id=%22g%22 x1=%220%22 y1=%220%22 x2=%221%22 y2=%221%22%3E%3Cstop offset=%220%22 stop-color=%22%237c6cff%22/%3E%3Cstop offset=%221%22 stop-color=%22%233fb8ff%22/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width=%2264%22 height=%2264%22 rx=%2216%22 fill=%22url(%23g)%22/%3E%3Cpath d=%22M32 12 52 23 32 34 12 23z%22 fill=%22%23fff%22/%3E%3Cpath d=%22m12 32 20 11 20-11M12 41l20 11 20-11%22 stroke=%22%23fff%22 stroke-width=%225%22 fill=%22none%22 stroke-linejoin=%22round%22 stroke-linecap=%22round%22/%3E%3C/svg%3E">
+<script>
+// theme shared with the other Hadi Works tools (localStorage "hw-theme": dark | light | auto), dark by default
+try{const t=localStorage.getItem('hw-theme');document.documentElement.dataset.theme=t==='light'||t==='auto'?t:'dark'}catch(e){document.documentElement.dataset.theme='dark'}
+</script>
 <style>
-/* Soft pastel theme: lavender, pink, mint, peach, sky. Light by default, a soft dark version follows the system. */
+/* Soft pastel theme: lavender, pink, mint, peach, sky. Dark by default; Light, or Auto (follows the system). */
+:root[data-theme=dark]{color-scheme:dark}:root[data-theme=light]{color-scheme:light}
 :root{color-scheme:light dark;
   --bg:light-dark(#fbf7ff,#1b1726);--card:light-dark(#ffffffd9,#26203599);--solid:light-dark(#fff,#262035);
   --ink:light-dark(#3d3552,#f1ecff);--mute:light-dark(#857b9c,#b5abcc);--line:light-dark(#ebe3f7,#3b3350);
@@ -16,6 +21,7 @@
   --shadow:0 10px 30px light-dark(#b9a3e633,#0006),0 2px 6px light-dark(#b9a3e622,#0004);
   --r:22px}
 *{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
 body{margin:0;color:var(--ink);font:16px/1.6 ui-rounded,"Nunito","Quicksand","Varela Round","Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;
   background:var(--bg);
   background-image:radial-gradient(40vw 40vw at 8% 4%,light-dark(#ffd9ec,#3a2440) 0,transparent 70%),
@@ -126,12 +132,47 @@ input[type=checkbox]{width:22px;height:22px;accent-color:var(--acc);cursor:point
 code{background:light-dark(#f3edff,#332b47);color:light-dark(#6a4fc2,#d9ccff);padding:1px 7px;border-radius:8px;overflow-wrap:anywhere;font-size:.92em}
 footer{text-align:center;color:var(--mute);font-size:13px;margin-top:34px}
 @media(max-width:640px){#tbl td:nth-child(2){display:none}.hero{padding:22px 20px;border-radius:26px}ol.how li{padding-left:54px}}
+/* theme switch */
+nav.tools{justify-content:flex-start}.themes{margin-left:auto;display:inline-flex;gap:2px;padding:3px;border-radius:999px;background:var(--card);border:2px solid var(--solid)}
+.themes button{min-height:32px;padding:4px 12px;font-size:13px;font-weight:800;border-radius:999px;background:transparent;color:var(--mute);box-shadow:none}
+.themes button:hover:not(:disabled){transform:none;box-shadow:none;color:var(--ink)}
+.themes button[aria-pressed=true]{background:var(--lav);color:light-dark(#3d3552,#1b1726)}
+/* step cards: what to make */
+.choose{margin-top:18px;background:var(--card);backdrop-filter:blur(8px);border:2px solid var(--solid);border-radius:26px;padding:18px 20px;box-shadow:var(--shadow)}
+.choose h2{margin:0 0 10px;font-size:18px;font-weight:900}.choose h2 small{font-weight:700;color:var(--mute);font-size:13px;margin-left:6px}
+.choose .step+.step{margin-top:16px;padding-top:14px;border-top:2px dashed var(--line)}
+.choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}
+button.choice{display:block;text-align:left;min-height:0;padding:14px 16px;border-radius:20px;background:var(--solid);border:2px solid var(--line);color:var(--ink);box-shadow:none;font-weight:600;font-size:13.5px;line-height:1.45}
+button.choice b{display:block;font-size:16px;font-weight:900;margin-bottom:2px}
+button.choice span{color:var(--mute)}
+button.choice:hover:not(:disabled){border-color:var(--lav);box-shadow:0 6px 16px light-dark(#c59cff44,#0005)}
+button.choice[aria-pressed=true]{border-color:transparent;background:linear-gradient(135deg,light-dark(#efe6ff,#3a2f55),light-dark(#ffe6f2,#4a2a40));box-shadow:0 0 0 3px var(--lav)}
+button.choice .ico{float:right;font-size:22px;line-height:1}
+.need{margin-top:12px;display:flex;flex-wrap:wrap;align-items:center;gap:10px;font-size:14px}.need small{color:var(--mute);flex-basis:100%}
+/* update art + merge panels */
+.panel{margin-top:22px}
+.panel .bar{margin-top:0}
+.seg{display:inline-flex;gap:2px;padding:3px;border-radius:999px;background:var(--solid);border:2px solid var(--line)}
+.seg button{min-height:34px;padding:4px 14px;font-size:13px;background:transparent;color:var(--mute);box-shadow:none}
+.seg button:hover:not(:disabled){transform:none;box-shadow:none;color:var(--ink)}
+.seg button[aria-pressed=true]{background:var(--mint);color:light-dark(#24503f,#13261f)}
+.pv{width:96px;height:96px;object-fit:contain;display:block;border-radius:16px;border:2px solid var(--solid);background:repeating-conic-gradient(light-dark(#f1e9ff,#332b47) 0 25%,light-dark(#fff,#262035) 0 50%) 0 0/14px 14px;cursor:zoom-in}
+.pv.diff{background:#000}
+.badge2{display:inline-block;padding:2px 10px;border-radius:999px;font-size:12px;font-weight:800;white-space:nowrap}
+.b-good{background:var(--mint);color:light-dark(#24503f,#13261f)}.b-check{background:var(--lemon);color:light-dark(#6b5a1e,#2b2410)}.b-keep{background:var(--line);color:var(--mute)}
+td select.pick{max-width:260px}
+.tree{list-style:none;margin:0;padding:0}.tree ul{list-style:none;margin:0;padding-left:22px;border-left:2px dashed var(--line)}
+.tree li{margin:2px 0}.tree label.chk{min-height:30px;font-weight:600}.tree .kind{color:var(--mute);font-size:12px;margin-left:4px}
+dialog#big{border:0;border-radius:24px;padding:14px;background:var(--solid);color:var(--ink);box-shadow:var(--shadow);max-width:92vw}
+dialog#big::backdrop{background:#0008}dialog#big img{max-width:86vw;max-height:78vh;display:block;background:repeating-conic-gradient(light-dark(#f1e9ff,#332b47) 0 25%,light-dark(#fff,#262035) 0 50%) 0 0/18px 18px;border-radius:14px}
+dialog#big .row{display:flex;gap:10px;align-items:center;justify-content:space-between;margin-bottom:10px}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
 <main>
-<nav class="tools" aria-label="Other tools"><span>More tools:</span><a href="magenta-patch/">Magenta Patch</a><a href="part-cutter/">Part Cutter</a></nav>
+<nav class="tools" aria-label="Other tools"><span>More tools:</span><a href="magenta-patch/">Magenta Patch</a><a href="part-cutter/">Part Cutter</a>
+<span class="themes" role="group" aria-label="Theme"><button data-theme="dark" title="Dark">☾ Dark</button><button data-theme="light" title="Light">☀ Light</button><button data-theme="auto" title="Follow the system">Auto</button></span></nav>
 <header class="hero">
 <span class="badge">✦ PNGTuber helper</span>
 <h1><span class="grad">PSD → PNGTuber+</span> and <span class="grad">PNGTube Remix</span> avatars <span class="spark" aria-hidden="true">✨</span></h1>
@@ -141,7 +182,7 @@ footer{text-align:center;color:var(--mute);font-size:13px;margin-top:34px}
 <ol class="how">
 <li>In Clip Studio Paint, <b>make every layer you want to use visible</b>, including closed eyes and open mouth. Hidden layers and folders are skipped.</li>
 <li>Save with <b>File › Save duplicate › .psd</b>. Do not use Export (Single Layer), which flattens the image.</li>
-<li>Drop the PSD into the box below.</li>
+<li>Drop the PSD into the box below and pick <b>PNGTuber+</b> or <b>PNGTube Remix</b>. For Remix you can make a new model, <b>update the art</b> of a model you already rigged, or <b>add new layers</b> to it. Dropping a <code>.pngRemix</code> instead lets you <b>merge</b> it with a second model (another outfit) or update its art from a PSD.</li>
 <li>Animated mouth: put one mouth shape per layer (or folder) in a folder named <b>Animated Mouth</b>, numbered closed to open (<code>1_closed</code>, <code>2_…</code>). Hidden shapes are used too. It becomes one strip sprite (default order <code>2,1,3,1,4,1,5,2,5,5,3,1,4,4</code>), shown while talking: in PNGTuber+ it loops at the mouth fps, in Remix it uses <b>Advanced Lip Sync</b> (the 14 frames are picked from your voice; record your samples in Remix under File › Lipsync Configuration). Change order, fps and padding above the table.</li>
 <li>Parents are found automatically (<b>Auto parents, no merge</b>, the default). Nothing is merged: every visible layer is its own part, so merge in CSP what should be one part. Clipping layers stay inside the layer they clip unless you tick <b>Keep clipping layers separate</b>. Parents, strongest first: a layer named <code>base</code> (or named like its folder) is the parent of everything in that folder; then the layer name (eyes, hair, hand…); then the folder names (a layer inside a <i>Head</i> folder is a head part); then the part that covers it most.</li>
 <li>Review the parts. Names are translated to English automatically and can be edited; correct any mouth or eye settings the auto-detection got wrong, then download the ZIP.</li>
@@ -186,9 +227,32 @@ footer{text-align:center;color:var(--mute);font-size:13px;margin-top:34px}
 </div>
 </div>
 </details>
-<label id="drop" for="file"><div class="bubble" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V5"/><path d="m7 9 5-5 5 5"/><path d="M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3"/></svg></div><strong>Drop your PSD here</strong><span>or click to choose a file (.psd / .psb)</span>
-<input id="file" type="file" accept=".psd,.psb"></label>
-<p class="rxadd"><label>Add new layers to an existing PNGTube Remix model (optional): <input id="rxfile" type="file" accept=".pngRemix,.pngremix"></label><br><small id="rxinfo">Load your edited .pngRemix together with the PSD: only layers it does not have yet are added, next to their PSD neighbours; everything already in it stays as it is.</small></p>
+<label id="drop" for="file"><div class="bubble" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V5"/><path d="m7 9 5-5 5 5"/><path d="M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3"/></svg></div><strong>Drop your PSD or .pngRemix here</strong><span>or click to choose a file (.psd / .psb / .pngRemix)</span>
+<input id="file" type="file" accept=".psd,.psb,.pngRemix,.pngremix"></label>
+<section class="choose" id="choose" hidden>
+<div class="step" id="stepTarget"><h2>Export for <small id="fileName"></small></h2>
+<div class="choices">
+<button class="choice" data-target="pt"><span class="ico">🎞</span><b>PNGTuber+</b><span>A <code>.save</code> with full-canvas PNGs, in a ZIP.</span></button>
+<button class="choice" data-target="remix"><span class="ico">🪄</span><b>PNGTube Remix</b><span>A <code>.pngRemix</code>: make a new model, or update one you already rigged.</span></button>
+</div></div>
+<div class="step" id="stepMode" hidden><h2>PNGTube Remix: what do you want to do?</h2>
+<div class="choices">
+<button class="choice" data-mode="new"><span class="ico">✨</span><b>New model</b><span>Make a new .pngRemix from this PSD.</span></button>
+<button class="choice" data-mode="update"><span class="ico">🎨</span><b>Update art in a rigged model</b><span>Swap the pictures in your .pngRemix for this PSD's art. Rig and settings stay as they are.</span></button>
+<button class="choice" data-mode="add"><span class="ico">➕</span><b>Add new layers to a model</b><span>Add the PSD's layers your .pngRemix does not have yet, next to their PSD neighbours.</span></button>
+</div>
+<div class="need" id="needRx" hidden><label>Your rigged model: <input id="rxfile" type="file" accept=".pngRemix,.pngremix"></label><small id="rxinfo">Load your edited .pngRemix: only layers it does not have yet are added, next to their PSD neighbours; everything already in it stays as it is.</small></div>
+<div class="need" id="needUp" hidden><label>Your rigged model: <input id="upfile" type="file" accept=".pngRemix,.pngremix"></label><small id="upinfo">Load the .pngRemix whose pictures should be replaced with this PSD's art.</small></div>
+</div>
+<div class="step" id="stepRemix" hidden><h2>This is a PNGTube Remix model <small id="rxName"></small></h2>
+<div class="choices">
+<button class="choice" data-rmode="merge"><span class="ico">🧩</span><b>Merge with another model</b><span>Add parts of a second .pngRemix (another outfit) into this one, in a new folder.</span></button>
+<button class="choice" data-rmode="update"><span class="ico">🎨</span><b>Update art from a PSD</b><span>Swap this model's pictures for a PSD's art. Rig and settings stay as they are.</span></button>
+</div>
+<div class="need" id="needB" hidden><label>Second model (its parts are added): <input id="mfile" type="file" accept=".pngRemix,.pngremix"></label></div>
+<div class="need" id="needPsd" hidden><label>PSD with the new art: <input id="uppsd" type="file" accept=".psd,.psb"></label></div>
+</div>
+</section>
 <div id="status" aria-live="polite"></div><div id="meta"></div>
 <ul id="notes" hidden></ul>
 <section id="out" hidden>
@@ -218,6 +282,35 @@ footer{text-align:center;color:var(--mute);font-size:13px;margin-top:34px}
 <li>Mouth open/closed and closed eyes are set from the Mouth and Eyes columns. The model looks toward the mouse as a front-facing character: the head shifts and tilts a little, face parts shift a bit more for depth, back hair moves the other way. Fine-tune and save in Remix.</li>
 </ol></div>
 </section>
+<section class="panel" id="upd" hidden>
+<div class="bar">
+<span class="seg" role="group" aria-label="Show"><button data-view="old">Old</button><button data-view="new" aria-pressed="true">New</button><button data-view="diff">Difference</button></span>
+<span id="upScale" style="font-size:14px;color:var(--mute);font-weight:700"></span>
+<button id="upGo">Download updated .pngRemix</button>
+<span id="upCount" style="color:var(--mute);font-size:14px;font-weight:700"></span>
+</div>
+<table><thead><tr><th>Use</th><th>Picture</th><th>Sprite in the model</th><th>PSD layer</th><th>Fit</th></tr></thead><tbody id="upList"></tbody></table>
+<div class="after"><h2>How Update art works</h2><ol>
+<li>Each picture in the model is matched to a PSD layer by name (folder names in front are allowed), then placed where the old picture sat by comparing their shapes. Pick another layer in the list if a match is wrong.</li>
+<li><b>Good fit</b> (90%+) and <b>Check it</b> (75–90%) rows are ticked; below that, or with no layer, the old picture is kept. <b>Difference</b> shows what changes: dark = the same, bright = changed (soft edges glow a little, that is normal).</li>
+<li>Only the pictures change. Each new picture has exactly the size of the old one, so nothing moves in Remix; positions, rig, settings, hotkeys and animated GIFs stay as they are. Open the file in Remix to check.</li>
+</ol></div>
+</section>
+<section class="panel" id="mrg" hidden>
+<div class="bar">
+<label>Folder for the added parts<input id="mFolder" type="text" value="Outfit 2"></label>
+<label>Name prefix (optional)<input id="mPrefix" type="text" value="Outfit 2 - "></label>
+<button id="mAll" class="ghost">Tick all</button><button id="mNone" class="ghost">Tick none</button>
+<button id="mGo">Download merged .pngRemix</button>
+<span id="mCount" style="color:var(--mute);font-size:14px;font-weight:700"></span>
+</div>
+<div class="after" style="margin-top:0"><h2 id="mTitle">Parts of the second model</h2><ul class="tree" id="mTree"></ul></div>
+<div class="after"><h2>How Merge works</h2><ol>
+<li>The first model keeps its settings, hotkeys and states. The ticked parts of the second model are added inside one new folder (named above), with their own pictures and settings; unticking a part unticks its children.</li>
+<li>Every added part gets a new id, so nothing clashes. Set up the outfit toggle yourself in Remix (for example a hotkey on the new folder).</li>
+</ol></div>
+</section>
+<dialog id="big"><div class="row"><b id="bigT"></b><button class="ghost" id="bigX">Close</button></div><img id="bigI" alt=""></dialog>
 <footer>Made with ♡ for PNGtuber artists · runs fully in your browser</footer>
 </main>
 <script type="text/plain" id="w-parse">/*WPARSE*/</script>
@@ -231,6 +324,7 @@ footer{text-align:center;color:var(--mute);font-size:13px;margin-top:34px}
 /*RIG*/
 /*REMIX*/
 /*MERGE*/
+/*KIT*/
 /*APP*/
 }
 </script>

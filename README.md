@@ -68,6 +68,19 @@ Folders that contain an eye folder are always opened so the eye parts stay separ
 ## Output size
 Use **Output size** to export smaller PNGs (75%, 50%, 37.5%, 25% of the canvas) when the files are too heavy. Downscaling is done in steps for clean edges, and the total PNG size is shown next to the part count.
 
+## One drop zone
+Drop a `.psd/.psb` or a `.pngRemix`. A PSD asks first: **PNGTuber+** or **PNGTube Remix** (it is read and its parts are built while you choose, and switching later is instant). For Remix pick **New model**, **Update art in a rigged model** or **Add new layers to a model**. A `.pngRemix` offers **Merge with another model** or **Update art from a PSD**. Dark / Light / Auto theme (shared with the other Hadi Works tools, `hw-theme`).
+
+### Update art in a rigged model
+Swaps the pictures inside your `.pngRemix` for the PSD's art, keeping the rig: only the picture bytes change, and every new picture has exactly the size of the old one, so nothing moves in Remix.
+- Each picture is matched to a PSD layer by name (folder names in front are fine); when the name gives no good fit, every layer is tried by shape. You can pick another layer per row.
+- The import scale is found from the matches (e.g. a model exported at 50%), then each picture is placed by comparing shapes; layers with clipping layers are tried with and without them.
+- Rows are ticked when the fit is 90%+ (good) or 75-90% (check it); otherwise the old picture is kept. Shape-only matches are ticked only from 90%. Old / New / Difference previews.
+- Animated mouth strips: each frame cell gets the mouth shape that fits it. Appendages: the new art is turned like the old picture. Animated GIF/APNG pictures are kept.
+
+### Merge two models
+Adds the ticked parts of a second `.pngRemix` into the first, inside one new folder (default: the second file's name), with fresh ids (parents, pictures, normal maps and IK targets remapped). The first model's settings, hotkeys and states are kept; extra states of the second model are cut. The result is checked (unique ids, every parent and picture present) before download.
+
 ## Wiggly tails and hair (Remix appendages)
 Add `(Appendage)` to a layer name in Clip Studio Paint (`Tail (Appendage)`, `Hair strand (Appendage)`). In the PNGTube Remix export that part becomes an appendage (Remix's Wiggle Appendage), which swings with the model's movement:
 - The base is the end nearest the rest of the character, the tip the point farthest from the base. The picture is turned so it lies flat (base left, tip right, as Remix needs) and **Angle** is set so it points the way it was drawn. Width and Length come from the picture.

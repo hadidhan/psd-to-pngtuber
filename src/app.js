@@ -375,6 +375,7 @@ async function build(){
   for(const r of rows)if(r.kept){r.parentKey=r.oldParent;r.motion=r.oldMotion}
   globalThis.__rows=rows;
   if(RXF)matchRemix(rows);
+  UP=null;  // the parts changed: Update art matches again
   render();
   status(rows.length+' parts ready. Review the table, then download (PNGs are made at download, at the chosen size).');
 }
@@ -580,7 +581,7 @@ function render(){
   const order=rows.map((r,i)=>i).reverse();
   $('#list').innerHTML=order.map(i=>{const r=rows[i];return `<tr class="${r.on?'':'off'}">
   <td><input type="checkbox" data-i="${i}" data-k="on" ${r.on?'checked':''} aria-label="Include ${esc(r.name)}"></td>
-  <td><img src="${r.thumb}" alt=""></td>
+  <td><img ${r.thumb?`src="${r.thumb}"`:''} alt=""></td>
   <td><input type="text" data-i="${i}" data-k="name" value="${esc(r.name)}" aria-label="Part name">
     <small>${r.name!==r.orig?'From: '+esc(r.orig)+(r.path.length?' · ':''):''}${esc(r.path.join(' › '))}${r.nclip?` · <b>includes ${r.nclip} clipped layer${r.nclip>1?'s':''}</b>`:''}${r.clipOfKey?' · clipped to the layer below':''}${RXF?(r.rx?' · already in the .pngRemix':' · <b>new: will be added</b>'):''}${r.anim?' · <b>'+r.frames.length+' mouth shapes → strip of '+mouthOrder(r.frames.length).length+' frames</b>':''}${r.append?(r.app?' · <b class="app">〰 Appendage, '+Math.round(r.app.L)+' px long ('+appFeel(r).word+')'+($('#target').value==='pt'?'; wiggles in Remix only, a normal part in PNGTuber+':'')+'</b>':' · <b>Appendage: no pixels found</b>'):''}</small></td>
   <td><select data-i="${i}" data-k="talk" aria-label="Mouth"><option value="0">Always</option><option value="1">When silent</option><option value="2">When talking</option></select></td>
@@ -588,7 +589,7 @@ function render(){
   ${r.eyeFolder?`<td><small class="fixed">${r.eyeRole==='pupil'?'Sclera · follows mouse':'Eye folder “'+esc(r.eyeFolder.name)+'”'+(r.eyeRole==='sclera'?' · clips pupil':'')}</small></td>`:`<td><select data-i="${i}" data-k="parentKey" aria-label="Parent"><option value="">None</option>${order.filter(j=>j!==i).map(j=>`<option value="${esc(rows[j].key)}">${esc(rows[j].name)}</option>`).join('')}</select></td>`}
   <td><select data-i="${i}" data-k="motion" aria-label="Motion"><option value="rigid">Rigid</option><option value="light">Light sway</option><option value="sway">Sway</option><option value="breath">Breathing (PNGTuber+)</option></select></td></tr>`}).join('');
   for(const s of document.querySelectorAll('#list select'))s.value=rows[s.dataset.i][s.dataset.k]??'';
-  $('#out').hidden=!rows.length;
+  showViews();
   $('#count').textContent=countText();
 }
 $('#list').addEventListener('change',e=>{const t=e.target,i=t.dataset.i,k=t.dataset.k;if(i==null)return;
@@ -609,7 +610,7 @@ let again=false;
 function rebuild(reset){if(!doc)return;if(reset)rows=[];if(busy){again=true;return}
   busy=true;lock(true);build().catch(e=>{console.error(e);status('Failed: '+e.message)}).finally(()=>{busy=false;lock(false);if(again){again=false;rebuild()}})}
 function lock(on){for(const id of ['zipAll','zipPng'])$('#'+id).disabled=on}
-$('#target').addEventListener('change',()=>{targetUI();if(rows.length)render()});
+$('#target').addEventListener('change',()=>{FLOW.target=$('#target').value;if(FLOW.target==='remix'&&!FLOW.mode)FLOW.mode='new';chooserUI();targetUI();if(rows.length)render()});
 function targetUI(){const rx=$('#target').value==='remix';$('#zipAll').textContent=rx?(RXF?'Download updated .pngRemix':'Download .pngRemix'):'Download ZIP for PNGTuber+';
   $('#afterPT').hidden=rx;$('#afterRX').hidden=!rx}
 try{for(const id of ['mode','target','rig','morder','mfps','mpad']){const el=$('#'+id),v=localStorage.getItem('p2p_'+id);if(v!==null&&(el.tagName!=='SELECT'||[...el.options].some(o=>o.value===v)))el.value=v;
@@ -674,15 +675,276 @@ async function exportPng(){
   dl(zip(fr.map(r=>({name:model+'/'+r.file,data:r.png}))),model+'_PNG.zip');status('Done. The ZIP contains '+fr.length+' PNGs.');
 }
 $('#rxfile').addEventListener('change',async e=>{const f=e.target.files[0];if(!f)return;
-  try{loadRemix(await f.arrayBuffer(),f.name);$('#target').value='remix';
+  try{loadRemix(await f.arrayBuffer(),f.name);$('#target').value='remix';FLOW.target='remix';FLOW.mode='add';
     $('#rxinfo').textContent=f.name+': '+RXF.sprites.length+' sprites. Parts of the PSD that are not in it yet are ticked; only those are added.';
-    if(rows.length){matchRemix(rows);render();$('#rxinfo').textContent+=' Matched '+rows.filter(r=>r.rx).length+' of '+rows.length+' parts.'}targetUI()}
+    if(rows.length){matchRemix(rows);render();$('#rxinfo').textContent+=' Matched '+rows.filter(r=>r.rx).length+' of '+rows.length+' parts.'}targetUI();showViews()}
   catch(err){console.error(err);RXF=null;$('#rxinfo').textContent='Could not read '+f.name+': '+err.message;targetUI()}
   e.target.value=''});
 const drop=$('#drop');
-$('#file').addEventListener('change',e=>{if(e.target.files[0])load(e.target.files[0])});
+$('#file').addEventListener('change',e=>{if(e.target.files[0])openFile(e.target.files[0]);e.target.value=''});
 ['dragenter','dragover'].forEach(t=>drop.addEventListener(t,e=>{e.preventDefault();drop.classList.add('hot')}));
 ['dragleave','drop'].forEach(t=>drop.addEventListener(t,e=>{e.preventDefault();drop.classList.remove('hot')}));
-drop.addEventListener('drop',e=>{const f=e.dataTransfer.files[0];if(f)load(f)});
+drop.addEventListener('drop',e=>{const f=e.dataTransfer.files[0];if(f)openFile(f)});
 // "How to use" steps: folded by default so the drop box is near the top; open/closed is remembered
 for(const [id,k] of [['#how','p2p_how'],['#appguide','p2p_appguide']])try{const how=$(id);how.open=localStorage.getItem(k)==='1';how.addEventListener('toggle',()=>{try{localStorage.setItem(k,how.open?'1':'0')}catch(e){}})}catch(e){}
+
+// ===== One drop zone: what to make =====
+// PSD -> Export for PNGTuber+ or PNGTube Remix; Remix -> New model / Update art / Add new layers.
+// .pngRemix -> Merge with another model / Update art from a PSD. The PSD is read and its parts built while
+// the choice is made (parts do not depend on the target), so nothing waits after a click.
+const FLOW={target:null,mode:null,psd:null};
+let UPM=null,UP=null,MA=null,MB=null;
+function pressed(sel,attr,val){for(const b of document.querySelectorAll(sel))b.setAttribute('aria-pressed',String(b.dataset[attr]===val))}
+function chooserUI(){
+  pressed('#stepTarget .choice','target',FLOW.target);pressed('#stepMode .choice','mode',FLOW.mode);
+  $('#stepMode').hidden=FLOW.target!=='remix';
+  $('#needRx').hidden=!(FLOW.target==='remix'&&FLOW.mode==='add');
+  $('#needUp').hidden=!(FLOW.target==='remix'&&FLOW.mode==='update')||!!(UPM&&UPM.fromDrop);
+}
+// which result area is shown
+function showViews(){
+  const ready=!!(doc&&rows.length),t=FLOW.target,m=FLOW.mode;
+  $('#out').hidden=!(ready&&(t==='pt'||(t==='remix'&&(m==='new'||(m==='add'&&RXF)))));
+  const up=t==='remix'&&m==='update';
+  $('#upd').hidden=!(up&&ready&&UPM&&UP);
+  if(up&&ready&&UPM&&!UP&&!busy)runUpdate();
+  $('#mrg').hidden=!(FLOW.mode==='merge'&&MA&&MB);
+}
+function resetFlow(){FLOW.target=FLOW.mode=null;RXF=null;UPM=null;UP=null;MA=MB=null;
+  for(const id of ['#out','#upd','#mrg','#stepRemix','#needB','#needPsd'])$(id).hidden=true}
+async function openFile(f){
+  if(busy)return status('Still working on the last file, try again in a moment.');
+  if(/\.pngremix$/i.test(f.name)){
+    resetFlow();freeLayers();doc=null;rows=[];
+    try{MA=KIT.loadModel(await f.arrayBuffer(),f.name)}catch(e){MA=null;status('Failed: '+e.message);return}
+    $('#choose').hidden=false;$('#stepTarget').hidden=true;$('#stepMode').hidden=true;$('#stepRemix').hidden=false;
+    $('#rxName').textContent=f.name+' · '+MA.sprites.filter(s=>!s.folder).length+' parts';pressed('#stepRemix .choice','rmode','');
+    $('#meta').textContent='';status('Pick what to do with '+f.name+'.');return}
+  if(!/\.(psd|psb)$/i.test(f.name))return status('Please drop a .psd, .psb or .pngRemix file.');
+  // a model dropped first, then "Update art from a PSD": keep the model and go straight to updating
+  const keepUpd=FLOW.mode==='update'&&UPM&&UPM.fromDrop;
+  if(!keepUpd){resetFlow();const t=null;FLOW.target=t}
+  else{FLOW.target='remix';UP=null}
+  $('#choose').hidden=false;$('#stepTarget').hidden=keepUpd;$('#stepRemix').hidden=!keepUpd;$('#fileName').textContent='· '+f.name;
+  chooserUI();
+  await load(f);
+  showViews();
+}
+for(const b of document.querySelectorAll('#stepTarget .choice'))b.addEventListener('click',()=>{
+  FLOW.target=b.dataset.target;$('#target').value=FLOW.target;try{localStorage.setItem('p2p_target',FLOW.target)}catch(e){}
+  if(FLOW.target==='pt'){FLOW.mode='new';RXF=null}else if(!FLOW.mode)FLOW.mode=null;
+  chooserUI();targetUI();if(rows.length)render();showViews();
+  if(FLOW.target==='remix'&&!FLOW.mode)$('#stepMode').scrollIntoView({block:'nearest',behavior:'smooth'})});
+for(const b of document.querySelectorAll('#stepMode .choice'))b.addEventListener('click',()=>{
+  FLOW.mode=b.dataset.mode;if(FLOW.mode!=='add')RXF=null;if(FLOW.mode!=='update'){UPM=null;UP=null}
+  chooserUI();targetUI();if(rows.length)render();showViews()});
+$('#upfile').addEventListener('change',async e=>{const f=e.target.files[0];if(!f)return;e.target.value='';
+  try{UPM=KIT.loadModel(await f.arrayBuffer(),f.name);UP=null;$('#upinfo').textContent=f.name+': '+UPM.sprites.filter(s=>s.imgId).length+' sprites with pictures.';showViews()}
+  catch(err){UPM=null;$('#upinfo').textContent='Could not read '+f.name+': '+err.message}});
+// started from a dropped .pngRemix
+for(const b of document.querySelectorAll('#stepRemix .choice'))b.addEventListener('click',()=>{
+  const m=b.dataset.rmode;pressed('#stepRemix .choice','rmode',m);
+  $('#needB').hidden=m!=='merge';$('#needPsd').hidden=m!=='update';
+  if(m==='update'){FLOW.mode='update';FLOW.target='remix';UPM=MA;UPM.fromDrop=true;UP=null;$('#mrg').hidden=true}
+  else{FLOW.mode='merge';UPM=null;$('#upd').hidden=true;showViews()}});
+$('#uppsd').addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';if(f){FLOW.mode='update';openFile(f)}});
+$('#mfile').addEventListener('change',async e=>{const f=e.target.files[0];if(!f)return;e.target.value='';
+  try{MB=KIT.loadModel(await f.arrayBuffer(),f.name);FLOW.mode='merge';mergeTree();showViews()}catch(err){MB=null;status('Failed: '+err.message)}});
+
+// ===== Update art in a rigged model =====
+async function decodePng(bytes){
+  const bm=await createImageBitmap(new Blob([bytes],{type:'image/png'})),c=cnv(bm.width,bm.height);c.getContext('2d').drawImage(bm,0,0);bm.close();
+  const rgba=c.getContext('2d').getImageData(0,0,c.width,c.height).data,a=new Uint8Array(c.width*c.height);for(let i=0;i<a.length;i++)a[i]=rgba[i*4+3];
+  return {cv:c,w:c.width,h:c.height,rgba,a}}
+function pixels(c){const rgba=c.getContext('2d').getImageData(0,0,c.width,c.height).data,a=new Uint8Array(c.width*c.height);for(let i=0;i<a.length;i++)a[i]=rgba[i*4+3];return {rgba,a}}
+// a part (canvas img covering doc rect crop) at scale s, on whole pixels; theta (radians): turned like appImage
+function raster(img,crop,s,theta,fx=0,fy=0){
+  let c,x,y;
+  if(theta){const cs=Math.cos(theta),sn=Math.sin(theta),pts=[[crop.x,crop.y],[crop.x+crop.w,crop.y],[crop.x,crop.y+crop.h],[crop.x+crop.w,crop.y+crop.h]].map(([X,Y])=>[s*(cs*X+sn*Y),s*(-sn*X+cs*Y)]);
+    const X0=Math.floor(Math.min(...pts.map(p=>p[0]))),Y0=Math.floor(Math.min(...pts.map(p=>p[1]))),X1=Math.ceil(Math.max(...pts.map(p=>p[0]))),Y1=Math.ceil(Math.max(...pts.map(p=>p[1])));
+    c=cnv(Math.max(1,X1-X0),Math.max(1,Y1-Y0));const g=c.getContext('2d');g.imageSmoothingQuality='high';
+    g.setTransform(s*cs,-s*sn,s*sn,s*cs,s*(cs*crop.x+sn*crop.y)-X0+fx,s*(-sn*crop.x+cs*crop.y)-Y0+fy);g.drawImage(img,0,0);x=X0;y=Y0}
+  else if(Math.abs(s-1)<1e-6){c=img;x=crop.x;y=crop.y}
+  else{const w=Math.max(1,Math.round(crop.w*s)),h=Math.max(1,Math.round(crop.h*s));
+    if(s<1)c=shrink(img,w,h);else{c=cnv(w,h);const g=c.getContext('2d');g.imageSmoothingQuality='high';g.drawImage(img,0,0,w,h)}
+    x=Math.round(crop.x*s);y=Math.round(crop.y*s)}
+  return Object.assign({cv:c,x,y,w:c.width,h:c.height},pixels(c))}
+// the part drawn without (or with) its clipping layers, full size: {img,crop}
+function variantOf(r,withClips){const p=r.partRef;if(!p||!p.clips)return null;const vis=p.clips.filter(c=>!c.hidden);if(!vis.length)return null;
+  setArea([p.node,...vis]);const cv=mk();drawNode(p.node,withClips?vis:[],cv.getContext('2d'));dropLayerCanvases();return {img:cv,crop:{x:OX,y:OY,w:cv.width,h:cv.height}}}
+const rowNames=r=>[r.orig,r.name,r.partRef?r.partRef.name:'',r.path.concat(r.orig).join(' '),r.path.concat(r.partRef?r.partRef.name:r.orig).join(' ')];
+// best place and variant for one picture, from one PSD row
+function fitRow(old,r,s,theta){
+  const tries=[];
+  if(r.anim)return null;
+  tries.push({img:r.img,crop:r.crop,label:''});
+  // the same layer with/without its clipping layers: the one whose colours match the old picture wins
+  if(r.nclip&&!$('#clipsep').checked){const v=variantOf(r,false);if(v)tries.push({...v,label:'without its clipping layers'})}
+  let best=null;const made=[];
+  // an appendage made by this tool from the same drawing: make its picture exactly as the export did
+  if(theta&&r.append&&r.app&&Math.abs(r.app.theta-theta)<.001){const c=appImage(r,s);
+    if(c.width===old.w&&c.height===old.h){const ra=Object.assign({cv:c,x:0,y:0,w:c.width,h:c.height},pixels(c)),al=KIT.align(old,ra);
+      if(al&&al.x0===0&&al.y0===0&&al.sim>.98)return {ra,al,cd:KIT.colourDiff(old,ra,0,0),score:al.sim,label:'',fit:al.sim}}
+    free(c)}
+  for(const t of tries){const ra=raster(t.img,t.crop,s,theta);made.push(ra.cv,t.img);const al=KIT.align(old,ra);if(!al)continue;
+    const cd=KIT.colourDiff(old,ra,al.x0,al.y0);const sc=al.sim-Math.min(cd,60)/600;
+    if(!best||sc>best.score)best={ra,al,cd,score:sc,label:t.label,fit:al.sim,t}}
+  // a turned picture lands between pixels: try quarter-pixel shifts around the best place
+  if(theta&&best){const t=best.t;
+    for(const fy of [-.5,-.25,0,.25,.5])for(const fx of [-.5,-.25,0,.25,.5]){if(!fx&&!fy)continue;
+      const ra=raster(t.img,t.crop,s,theta,fx,fy);made.push(ra.cv);
+      for(const dy of [-1,0,1])for(const dx of [-1,0,1]){const x0=best.al.x0+dx,y0=best.al.y0+dy,sm=KIT.simAt(old,ra,x0,y0);
+        if(sm>best.al.sim+1e-6)best={...best,ra,al:{x0,y0,sim:sm},fit:sm}}}}
+  // canvases made here (scaled or turned copies, variants) are freed, except the one the best fit uses
+  for(const c of new Set(made))if(c!==r.img&&(!best||c!==best.ra.cv))free(c);
+  return best}
+// animated mouth strip: each frame cell gets the mouth shape that fits it best
+function fitMouth(old,hf,r,s){
+  const cw=Math.floor(old.w/hf),cands=r.frames.map(f=>raster(f.cv,r.crop,s,0));const cells=[];let sum=0;
+  for(let k=0;k<hf;k++){
+    const a=new Uint8Array(cw*old.h),rgba=new Uint8ClampedArray(cw*old.h*4);
+    for(let y=0;y<old.h;y++){a.set(old.a.subarray(y*old.w+k*cw,y*old.w+k*cw+cw),y*cw);rgba.set(old.rgba.subarray((y*old.w+k*cw)*4,(y*old.w+k*cw+cw)*4),y*cw*4)}
+    const cell={w:cw,h:old.h,a,rgba};let best=null;
+    if(!a.some(v=>v>8)){cells.push(null);sum+=1;continue}  // an empty cell stays empty
+    cands.forEach((ra,j)=>{const al=KIT.align(cell,ra);if(!al)return;const cd=KIT.colourDiff(cell,ra,al.x0,al.y0),sc=al.sim-Math.min(cd,60)/600;
+      if(!best||sc>best.score)best={j,ra,al,score:sc,fit:al.sim}});
+    cells.push(best);sum+=best?best.fit:0}
+  return {cells,cw,fit:sum/hf,cands}}
+function composeEntry(E){
+  const c=cnv(E.old.w,E.old.h),g=c.getContext('2d');
+  if(E.mouth){E.mouth.cells.forEach((b,k)=>{if(!b)return;g.save();g.beginPath();g.rect(k*E.mouth.cw,0,E.mouth.cw,E.old.h);g.clip();
+      g.drawImage(b.ra.cv,k*E.mouth.cw+b.ra.x-b.al.x0,b.ra.y-b.al.y0);g.restore()})}
+  else g.drawImage(E.best.ra.cv,E.best.ra.x-E.best.al.x0,E.best.ra.y-E.best.al.y0);
+  return c}
+function diffCanvas(a,b){const w=a.width,h=a.height,A=a.getContext('2d').getImageData(0,0,w,h).data,B=b.getContext('2d').getImageData(0,0,w,h).data;
+  const c=cnv(w,h),g=c.getContext('2d'),D=g.createImageData(w,h);
+  for(let i=0;i<w*h*4;i+=4){const d=Math.max(Math.abs(A[i]*A[i+3]-B[i]*B[i+3]),Math.abs(A[i+1]*A[i+3]-B[i+1]*B[i+3]),Math.abs(A[i+2]*A[i+3]-B[i+2]*B[i+3]))/255,v=Math.min(255,Math.max(d,Math.abs(A[i+3]-B[i+3]))*4);
+    D.data[i]=v;D.data[i+1]=v*.75;D.data[i+2]=v;D.data[i+3]=255}
+  g.putImageData(D,0,0);return c}
+function thumbUrl(c,side=96){const k=Math.min(1,side/Math.max(c.width,c.height)),t=cnv(Math.max(1,Math.round(c.width*k)),Math.max(1,Math.round(c.height*k)));
+  const g=t.getContext('2d');g.imageSmoothingQuality='high';g.drawImage(c,0,0,t.width,t.height);const u=t.toDataURL();free(t);return u}
+// the global import scale (the art may have been made smaller in Remix or with Output size)
+function guessScale(list){
+  const v=[];
+  for(const E of list){if(E.kind!=='plain'||!E.cands.length||E.cands[0].score<3)continue;const r=E.cands[0].row,o=E.old;
+    const rw=o.w/r.crop.w,rh=o.h/r.crop.h;if(Math.abs(rw-rh)/Math.max(rw,rh)<.03)v.push((rw+rh)/2);
+    const fw=o.w/W,fh=o.h/H;if(Math.abs(fw-fh)/Math.max(fw,fh)<.005&&fw<=1.01)v.push((fw+fh)/2)}
+  if(!v.length)return 1;v.sort((a,b)=>a-b);const m=v[v.length>>1];if(Math.abs(m-1)<.03)return 1;
+  // this tool's output sizes (and common import sizes): small parts round their size, so snap when close
+  for(const f of [.75,.5,.375,.25,1/3,2/3])if(Math.abs(m-f)/f<.015)return f;
+  return m}
+async function runUpdate(){
+  if(busy)return;busy=true;lock(true);$('#upGo').disabled=true;
+  try{
+    status('Matching the pictures of '+UPM.fileName+' to the PSD …');
+    const byImg=new Map();
+    for(const s of UPM.sprites){if(!s.imgId||!UPM.images.has(s.imgId))continue;if(!byImg.has(s.imgId))byImg.set(s.imgId,[]);byImg.get(s.imgId).push(s)}
+    const list=[];
+    for(const [id,sps] of byImg){const s=sps[0],img=UPM.images.get(id),bytes=KIT.get(img,'runtime_texture');
+      if(!bytes||bytes[0]!=='bytes'||!bytes[1].length)continue;
+      const kind=s.gif?'gif':s.hframes>1||s.lipsync?'mouth':s.type==='WiggleApp'?'app':'plain';
+      const old=await decodePng(bytes[1]);
+      const pool=rows.filter(r=>kind==='mouth'?!!r.anim:!r.anim);
+      const cands=pool.map(r=>({row:r,score:KIT.nameScore(sps.flatMap(x=>[x.name,x.path?x.path.split(' / ').pop()+' '+x.name:'']).concat(s.imgName),rowNames(r))})).filter(c=>c.score>0).sort((a,b)=>b.score-a.score);
+      if(kind==='mouth'&&!cands.length&&pool.length===1)cands.push({row:pool[0],score:1});
+      list.push({id,sprites:sps,kind,old,cands,row:null,on:false})}
+    const s=guessScale(list);UP={list,scale:s};
+    let i=0;
+    for(const E of list){status('Placing picture '+(++i)+' of '+list.length+' …');await new Promise(r=>setTimeout(r,0));
+      if(E.kind==='gif'){E.note='Animated GIF/APNG: kept';continue}
+      const top=E.cands.length?E.cands[0].score:0;fitEntry(E,E.cands.filter(c=>c.score===top).map(c=>c.row));
+      // the name gave no good fit (CSP names like "Layer 3 Copy" repeat): try every layer by shape
+      if(E.fit<.9){const was=E.row,wasFit=E.fit,pool=rows.filter(r=>E.kind==='mouth'?!!r.anim:!r.anim&&r!==was);
+        const b=bestByShape(E,pool);if(b&&b.fit>wasFit+.02){fitEntry(E,[b.row]);E.byShape=true;
+          // found by shape only (the names differ): ticked only when it fits really well
+          if(E.fit<.9)E.on=false}else if(was)fitEntry(E,[was])}}
+    renderUpdate();
+    const n=list.filter(E=>E.on).length;status(n+' of '+list.length+' pictures will be replaced. Check the list, then download.');
+  }catch(e){console.error(e);status('Failed: '+e.message)}
+  finally{busy=false;lock(false);$('#upGo').disabled=false;showViews()}
+}
+// fit one entry from the given rows (first the best)
+function fitEntry(E,rowsToTry){
+  E.best=null;E.mouth=null;E.row=null;E.fit=0;E.label='';if(E.newCv){free(E.newCv);E.newCv=null}
+  const s=UP.scale;
+  for(const r of rowsToTry){
+    if(E.kind==='mouth'){if(!r.anim)continue;const m=fitMouth(E.old,E.sprites[0].hframes,r,s);if(!E.mouth||m.fit>E.mouth.fit){E.mouth=m;E.row=r;E.fit=m.fit}continue}
+    const b=fitRow(E.old,r,s,E.kind==='app'?E.sprites[0].angle*Math.PI/180:0);
+    if(b&&(!E.best||b.score>E.best.score)){E.best=b;E.row=r;E.fit=b.fit;E.label=b.label}}
+  E.on=!!E.row&&E.fit>=.75;E.status=!E.row?'keep':E.fit>=.9?'good':E.fit>=.75?'check':'keep';
+  if(E.row){E.newCv=composeEntry(E);const d=diffCanvas(E.old.cv,E.newCv);E.diffUrl=thumbUrl(d);free(d);E.newUrl=thumbUrl(E.newCv);
+    // the copies used for placing are not needed any more
+    const keep=new Set(rows.flatMap(r=>[r.img,...(r.frames||[]).map(f=>f.cv)]));
+    const used=E.mouth?E.mouth.cands.map(c=>c.cv):[E.best.ra.cv];for(const c of used)if(!keep.has(c))free(c);
+    E.best=E.best&&{al:E.best.al,fit:E.best.fit,label:E.best.label};if(E.mouth)E.mouth={fit:E.mouth.fit,cw:E.mouth.cw,cells:E.mouth.cells.map(b=>b&&{j:b.j,fit:b.fit})}}
+  E.oldUrl=E.oldUrl||thumbUrl(E.old.cv)}
+// quick shape-only pick among many layers (alpha at a small size first), then the full fit on the winner
+function bestByShape(E,pool){let best=null;
+  for(const r of pool){if(E.kind==='mouth')continue;
+    const ra=raster(r.img,r.crop,UP.scale,E.kind==='app'?E.sprites[0].angle*Math.PI/180:0),al=KIT.align(E.old,ra);if(ra.cv!==r.img)free(ra.cv);
+    if(al&&(!best||al.sim>best.fit))best={row:r,fit:al.sim}}
+  return best}
+let upView="new";
+function renderUpdate(){
+  const L=UP.list,S=UP.scale;
+  $('#upScale').textContent=S===1?'Same size as the PSD':'Pictures were imported at '+Math.round(S*1000)/10+'% of the PSD';
+  $('#upList').innerHTML=L.map((E,i)=>{
+    const names=E.sprites.map(s=>esc(s.name)).join(', '),path=E.sprites[0].path?esc(E.sprites[0].path)+' › ':'';
+    const pool=rows.map((r,j)=>({r,j})).filter(({r})=>E.kind==='mouth'?!!r.anim:!r.anim);
+    const opts=`<option value="">Keep the old picture</option>`+pool.map(({r,j})=>`<option value="${j}" ${E.row===r?'selected':''}>${esc(r.orig)}${r.path.length?' ('+esc(r.path.join(' › '))+')':''}</option>`).join('');
+    const pct=E.row?Math.round(E.fit*100)+'%':'';
+    const badge=E.kind==='gif'?'<span class="badge2 b-keep">GIF kept</span>':E.status==='good'?`<span class="badge2 b-good">Good fit ${pct}</span>`:E.status==='check'?`<span class="badge2 b-check">Check it ${pct}</span>`:`<span class="badge2 b-keep">${E.row?'Low fit '+pct+' · old kept':'No layer · old kept'}</span>`;
+    const url=upView==='old'||!E.row?E.oldUrl:upView==='diff'?E.diffUrl:E.newUrl;
+    const kind=(E.kind==='mouth'?' · animated mouth, '+E.sprites[0].hframes+' frames':E.kind==='app'?' · appendage':'')+(E.byShape&&E.row?' · <b>matched by shape</b>':'');
+    return `<tr class="${E.on?'':'off'}"><td><input type="checkbox" data-u="${i}" ${E.on?'checked':''} ${E.row?'':'disabled'} aria-label="Replace ${names}"></td>
+      <td><img class="pv${upView==='diff'&&E.row?' diff':''}" src="${url}" data-big="${i}" alt=""></td>
+      <td><b>${names}</b><small>${path}${E.old.w} × ${E.old.h} px${kind}${E.label?' · <b>'+E.label+'</b>':''}</small></td>
+      <td>${E.kind==='gif'?'<small>Not in the PSD</small>':`<select class="pick" data-p="${i}" aria-label="PSD layer for ${names}">${opts}</select>`}</td><td>${badge}</td></tr>`}).join('');
+  const n=L.filter(E=>E.on).length;$('#upCount').textContent=n+' of '+L.length+' pictures will be replaced';
+  showViews()}
+for(const b of document.querySelectorAll('#upd .seg button'))b.addEventListener('click',()=>{upView=b.dataset.view;pressed('#upd .seg button','view',upView);if(UP)renderUpdate()});
+$('#upList').addEventListener('change',e=>{const t=e.target;
+  if(t.dataset.u!=null){UP.list[+t.dataset.u].on=t.checked;renderUpdate();return}
+  if(t.dataset.p!=null){const E=UP.list[+t.dataset.p];
+    E.byShape=false;if(t.value===''){fitEntry(E,[]);E.on=false}else{status('Placing …');fitEntry(E,[rows[+t.value]]);status('')}
+    renderUpdate()}});
+$('#upList').addEventListener('click',e=>{const i=e.target.dataset&&e.target.dataset.big;if(i==null)return;const E=UP.list[+i];
+  const c=upView==='old'||!E.row?E.old.cv:upView==='diff'?diffCanvas(E.old.cv,E.newCv):E.newCv;
+  $('#bigI').src=c.toDataURL();$('#bigT').textContent=E.sprites[0].name+' · '+(upView==='old'?'Old':upView==='diff'?'Difference':'New');$('#bigI').style.background=upView==='diff'?'#000':'';$('#big').showModal()});
+$('#bigX').addEventListener('click',()=>$('#big').close());
+$('#upGo').addEventListener('click',()=>guard(async()=>{
+  const sel=UP.list.filter(E=>E.on&&E.newCv);if(!sel.length)return status('No pictures ticked.');
+  status('Making '+sel.length+' pictures …');const repl=new Map();
+  const ps=[];for(const E of sel)ps.push((await pngOf(E.newCv)).p.then(b=>repl.set(E.id,b)));await Promise.all(ps);
+  const {root,replaced}=KIT.swapImages(UPM,repl);
+  dl(gdEncode(root),UPM.fileName);
+  status('Done. '+UPM.fileName+': '+replaced+' pictures replaced; everything else is unchanged.')}));
+
+// ===== Merge two models =====
+function mergeTree(){
+  const B=MB,kids=new Map();for(const s of B.sprites){const p=B.byId.has(s.pid)?s.pid:0;if(!kids.has(p))kids.set(p,[]);kids.get(p).push(s)}
+  const li=s=>`<li><label class="chk"><input type="checkbox" data-m="${s.id}" checked> ${esc(s.name)}<span class="kind">${s.folder?'folder':s.type==='WiggleApp'?'appendage':s.hframes>1?'animated':''}</span></label>${kids.has(s.id)?'<ul>'+kids.get(s.id).map(li).join('')+'</ul>':''}</li>`;
+  $('#mTree').innerHTML=(kids.get(0)||[]).map(li).join('');
+  $('#mTitle').textContent='Parts of '+B.fileName+' (added to '+MA.fileName+')';
+  // folder and name prefix follow the second model's file name unless they were typed in
+  const base=MB.fileName.replace(/\.pngremix$/i,'');if(!$('#mFolder').dataset.typed)$('#mFolder').value=base;if(!$('#mPrefix').dataset.typed)$('#mPrefix').value=base+' - ';
+  mergeCount()}
+function mergeCount(){const n=document.querySelectorAll('#mTree input:checked').length;$('#mCount').textContent=n+' of '+MB.sprites.length+' parts will be added'}
+$('#mTree').addEventListener('change',e=>{const t=e.target;if(!t.dataset.m)return;
+  if(!t.checked)for(const c of t.closest('li').querySelectorAll('input'))c.checked=false;
+  else{let p=t.closest('ul').closest('li');while(p){const c=p.querySelector(':scope>label input');if(c)c.checked=true;p=p.parentElement.closest('li')}}
+  mergeCount()});
+for(const id of ['#mFolder','#mPrefix'])$(id).addEventListener('input',e=>e.target.dataset.typed='1');
+$('#mAll').addEventListener('click',()=>{for(const c of document.querySelectorAll('#mTree input'))c.checked=true;mergeCount()});
+$('#mNone').addEventListener('click',()=>{for(const c of document.querySelectorAll('#mTree input'))c.checked=false;mergeCount()});
+$('#mGo').addEventListener('click',()=>guard(async()=>{
+  const inc=[...document.querySelectorAll('#mTree input:checked')].map(c=>+c.dataset.m);if(!inc.length)return status('No parts ticked.');
+  const r=KIT.mergeModels(MA,MB,{include:inc,prefix:$('#mPrefix').value,folder:$('#mFolder').value.trim()||'Outfit 2'});
+  const bad=KIT.check(r.root);if(bad.length)throw new Error('The merged file did not pass the check: '+bad.slice(0,3).join(', '));
+  const name=MA.fileName.replace(/\.pngremix$/i,'')+'_merged.pngRemix';dl(gdEncode(r.root),name);
+  status('Done. '+name+': '+r.added+' parts and '+r.images+' pictures added in the folder "'+($('#mFolder').value.trim()||'Outfit 2')+'".'+(r.droppedStates?' '+r.droppedStates+' extra state(s) of the second model were left out: the first model has fewer states.':''))}));
+
+// ===== theme (shared with the other Hadi Works tools) =====
+function themeUI(){pressed('.themes button','theme',document.documentElement.dataset.theme)}
+for(const b of document.querySelectorAll('.themes button'))b.addEventListener('click',()=>{document.documentElement.dataset.theme=b.dataset.theme;try{localStorage.setItem('hw-theme',b.dataset.theme)}catch(e){}themeUI()});
+themeUI();
