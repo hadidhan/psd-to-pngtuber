@@ -145,7 +145,12 @@ body.editing :is(nav.tools,.hero,#how,#appguide,#drop,#choose,#meta,#tbl,.after)
 body.editing .bar{margin:0 0 10px;padding:8px 12px;gap:8px 12px;border-radius:18px}
 body.editing #status:not(:empty){font-size:13px;padding:4px 12px;margin:0 0 8px;display:inline-block}
 body.editing #arr{grid-template-columns:minmax(300px,.85fr) minmax(0,1.5fr);margin:0}
-.acar{all:unset;width:16px;text-align:center;cursor:pointer;color:var(--mute);font-size:12px;flex:none}.acar:hover{color:var(--ink)}.acar.none{visibility:hidden}
+.acar{all:unset;width:16px;text-align:center;cursor:pointer;color:var(--mute);font-size:12px;flex:none}.acar::before{content:"▾"}.anode.shut>.arow .acar::before{content:"▸"}
+.anode.shut>.akids{display:none}.arow .cnt{display:none}.anode.shut>.arow .cnt{display:inline}
+#ainsp{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;border-top:2px solid var(--line);margin-top:8px;padding-top:8px;font-size:13px}
+#ainsp .iname{flex:1 1 100%;font-size:14px}#ainsp .ilab{color:var(--mute)}
+#ainsp .seg{display:inline-flex;border:2px solid var(--line);border-radius:999px;overflow:hidden}#ainsp .seg button{all:unset;cursor:pointer;padding:2px 10px;font-size:12.5px;font-weight:700;color:var(--ink);background:none;box-shadow:none;min-height:0}
+#ainsp .seg button[aria-pressed=true]{background:var(--acc);color:var(--accInk)}#ainsp .seg button:hover:not([aria-pressed=true]){background:var(--line)}.acar:hover{color:var(--ink)}.acar.none{visibility:hidden}
 .aeye{all:unset;margin-left:auto;cursor:pointer;opacity:.75;font-size:14px;padding:0 4px}.aeye:hover{opacity:1}.arow.offp .an,.arow.offp .aic{opacity:.35}
 .arow.dragging{opacity:.35}
 #adrop{position:absolute;left:0;right:0;pointer-events:none;display:none;z-index:2}#adrop.line{height:0;border-top:3px solid var(--acc)}#adrop.box{border:2px solid var(--acc);border-radius:10px;background:light-dark(#9b7cf21a,#c4b2ff1a)}
@@ -306,9 +311,10 @@ dialog#big .row{display:flex;gap:10px;align-items:center;justify-content:space-b
 <div id="arr" hidden>
 <div class="acol">
 <div class="atools"><b>Rig tree</b><span class="amute">Drag onto a row: edge = before/after, middle = inside.</span>
-<span class="abtns"><button id="aNew" class="ghost" type="button">+ Folder</button><button id="aBlink" class="ghost" type="button" title="A blinking folder hides while the eyes are closed">Blink on/off</button><button id="aDel" class="ghost" type="button" title="Remove the picked folder; its parts move up one level">Remove folder</button><button id="aAuto" class="ghost" type="button" title="Sort every part again from the names">Auto again</button></span></div>
+<span class="abtns"><button id="aNew" class="ghost" type="button">+ Folder</button><button id="aDel" class="ghost" type="button" title="Remove the picked folder; its parts move up one level">Remove folder</button><button id="aAuto" class="ghost" type="button" title="Sort every part again from the names">Auto again</button></span></div>
 <div id="aunk" class="unk"><b>Not recognised <span id="aunkn"></span></b><small>Parts the tool could not place. Drag them into the tree; parts left here export without a parent.</small><div id="aunkl"></div></div>
 <div id="atree"></div>
+<div id="ainsp"></div>
 </div>
 <div class="acol aprev"><div id="apvw"><canvas id="apv" title="Click a part to find it in the tree"></canvas></div><details id="acheckd"><summary id="acheckh">Model check</summary><div id="acheck"></div></details></div>
 </div>

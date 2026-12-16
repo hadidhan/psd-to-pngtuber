@@ -491,7 +491,7 @@ async function remixFile(sel){
     nodes.push({key:r.key,name:r.name,parentKey:pk,anchor:world(pivotOf(r,all)),center,png,state:st,ord:idx.get(r.key)});
   }
   if(tree)for(const n of tree.nodes.values()){const c=world(n.pivot);
-    nodes.push({key:n.key,name:nameFor(n.name),parentKey:n.parentKey,anchor:c,center:c,state:n.eye?{folder:true,should_blink:true}:{folder:true},ord:n.ord})}
+    nodes.push({key:n.key,name:nameFor(n.name),parentKey:n.parentKey,anchor:c,center:c,state:n.state||(n.eye?{folder:true,should_blink:true}:{folder:true}),ord:n.ord})}
   else for(const id of used){const Fd=folders.get(id),kids=nodes.filter(n=>{const r=all.get(n.key);return r&&r.eyeFolder&&r.eyeFolder.id===id});if(!kids.length)continue;
     const sclera=kids.find(n=>all.get(n.key).eyeRole==='sclera')||kids[0];
     nodes.push({key:'@'+id,name:nameFor(Fd.name),parentKey:rigOn?resolve(Fd.parentKey):null,anchor:sclera.center,center:sclera.center,
@@ -682,9 +682,10 @@ async function finalRows(){
     let f=String(i+1).padStart(2,'0')+'_'+safe(r.name)+'.png';while(names.has(f))f=f.replace(/\.png$/,'_.png');names.add(f);
     // PNGTuber+ has no folders: parts of an eye folder hide while blinking
     if(r.anim){const {sc,OW,OH}=sizeNow(),st=mouthStrip(r,sc);
-      out.push({file:f,png:prog((await pngOf(st.cv)).p),talk:r.talk,blink:r.blink,z:i,row:r,frames:st.n,
+      out.push({file:f,png:prog((await pngOf(st.cv)).p),talk:r.talk||(arrOn()&&r.arrTalk)||0,blink:r.blink||(arrOn()&&r.arrBlink)||0,z:i,row:r,frames:st.n,
         center:[(r.crop.x+r.crop.w/2)*sc-OW/2,(r.crop.y+r.crop.h/2)*sc-OH/2]});free(st.cv);continue}
-    out.push({file:f,png:prog((await fullPng(r)).p),talk:r.talk,blink:(r.eyeFolder||r.arrEye)&&!r.blink?1:r.blink,z:i,row:r});}
+    // a part inside a folder that shows only with eyes open/closed or silent/talking gets that setting itself
+    const A=arrOn();out.push({file:f,png:prog((await fullPng(r)).p),talk:r.talk||(A&&r.arrTalk)||0,blink:r.blink||(r.eyeFolder?1:0)||(A&&r.arrBlink)||0,z:i,row:r});}
   }finally{freeOut()}
   // PNGs are encoded in parallel by the workers
   for(const o of out)o.png=await o.png;

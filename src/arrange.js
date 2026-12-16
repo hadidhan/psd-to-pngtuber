@@ -35,7 +35,8 @@ function arrClass(r){
   return null;
 }
 const arrPart=r=>({id:++ARR_ID,t:'part',key:r.key,kids:[]});
-const arrFolder=(name,eye,closed)=>({id:++ARR_ID,t:'folder',name,kids:[],eye:!!eye,closed:!!closed});
+// a folder can hide while blinking / talking like a part: blink 1 = shown when eyes are open, 2 = only when closed; talk 1 = silent, 2 = talking
+const arrFolder=(name,eye,closed)=>({id:++ARR_ID,t:'folder',name,kids:[],blink:eye?1:0,talk:0,closed:!!closed});
 // automatic tree from the names
 function arrAuto(list){
   const idx=new Map(list.map((r,i)=>[r.key,i])),area=r=>r.crop?r.crop.w*r.crop.h:0;
@@ -61,7 +62,7 @@ function arrAuto(list){
       if(closed){faceF().kids.push(n);continue}
       const fid=r.eyeFolder?r.eyeFolder.id:'_eyes';
       if(!eyeF.has(fid)){const f=arrFolder(r.eyeFolder?r.eyeFolder.name:'Eyes',true);eyeF.set(fid,f);faceF().kids.push(f)}
-      eyeF.get(fid).kids.push(n);r.arrEye=true;continue}
+      eyeF.get(fid).kids.push(n);continue}
     if(['brow','nose','mouth','blush'].includes(c)){faceF().kids.push(n);continue}
     if(c==='fronthair'||c==='hair'){frontF().kids.push(n);continue}
     if(['backhair','ear','horn','headwear','headbase'].includes(c)){headN.kids.push(n);continue}
@@ -70,7 +71,8 @@ function arrAuto(list){
     unk.push(n);
   }
   arrSort(root,idx);arrSort({kids:unk},idx);
-  return {root,unk};
+  ARR={root,unk};arrMarkEyes();
+  return ARR;
 }
 // top of the PSD first, like the CSP layer palette (a folder sorts by its topmost part)
 function arrTop(n,idx){if(n.t==='part')return Math.max(idx.get(n.key)??-1,...n.kids.map(k=>arrTop(k,idx)));return Math.max(-1,...n.kids.map(k=>arrTop(k,idx)))}
@@ -78,10 +80,9 @@ function arrSort(n,idx){n.kids.sort((a,b)=>arrTop(b,idx)-arrTop(a,idx));n.kids.f
 function arrOn(){return $('#rig').value==='arrange'}
 // keep the hand-made tree when the parts are rebuilt with the same layers
 function arrUpdate(list){
-  for(const r of list)r.arrEye=false;
   const keys=new Set(list.map(r=>r.key));
   if(ARR){const had=new Set();const walk=n=>{if(n.t==='part')had.add(n.key);n.kids.forEach(walk)};walk(ARR.root);ARR.unk.forEach(walk);
-    if(had.size===keys.size&&[...had].every(k=>keys.has(k))){const mark=(n,eye)=>{if(n.t==='part'&&eye){const r=list.find(x=>x.key===n.key);if(r)r.arrEye=true}n.kids.forEach(k=>mark(k,eye||(n.t==='folder'&&n.eye)))};mark(ARR.root,false);return}}
+    if(had.size===keys.size&&[...had].every(k=>keys.has(k))){arrMarkEyes();return}}
   ARR=arrAuto(list);ARR_SEL=null;
 }
 function arrFind(id,n=ARR.root,parent=null){if(n.id===id)return {n,parent};for(const k of n.kids){const f=arrFind(id,k,n);if(f)return f}
@@ -93,7 +94,8 @@ function arrTree(sel){
   const on=new Set(sel.map(r=>r.key)),idx=new Map(rows.map((r,i)=>[r.key,i])),byKey=new Map(rows.map(r=>[r.key,r]));
   const nodes=new Map(),parentOfRow=new Map();
   const walk=(n,pk,depth)=>{
-    if(n.t==='folder'&&n!==ARR.root){const k='@A'+n.id,f={key:k,name:n.name,parentKey:pk,depth,eye:n.eye,box:null,first:Infinity};nodes.set(k,f);pk=k}
+    if(n.t==='folder'&&n!==ARR.root){const k='@A'+n.id,st={folder:true};if(n.blink){st.should_blink=true;if(n.blink===2)st.open_eyes=false}if(n.talk){st.should_talk=true;if(n.talk===2)st.open_mouth=true}
+      const f={key:k,name:n.name,parentKey:pk,depth,eye:n.blink===1,state:st,box:null,first:Infinity};nodes.set(k,f);pk=k}
     else if(n.t==='part'){if(on.has(n.key)){parentOfRow.set(n.key,pk);pk=n.key}}
     for(const c of n.kids)walk(c,pk,depth+(n.t==='folder'&&n!==ARR.root?1:0));
   };
@@ -115,44 +117,62 @@ function arrTree(sel){
 function arrEditing(){const on=!$('#out').hidden&&arrOn();document.body.classList.toggle('editing',on);if(on)requestAnimationFrame(arrFit)}
 function arrFit(){const a=$('#arr');if(a.hidden)return;const top=a.getBoundingClientRect().top+scrollY;a.style.height=Math.max(380,innerHeight-top-10)+'px';arrPreview()}
 addEventListener('resize',()=>{if(document.body.classList.contains('editing'))arrFit()});
+function arrRowHtml(n,lvl,byKey){
+  const r=n.t==='part'?byKey.get(n.key):null,clip=r&&r.clipOfKey,sel=ARR_SEL===n.id,has=n.kids.length>0;
+  const icon=n.t==='folder'?'<span class="aic" aria-hidden="true">📁</span>':`<img class="aic" ${r?`src="${arrThumb(r)}"`:''} alt="" loading="lazy">`;
+  const b=n.t==='folder'?n.blink:r&&r.blink,t=n.t==='folder'?n.talk:r&&r.talk;
+  const tag=(b===1?'<i>eyes open</i>':b===2?'<i>eyes closed</i>':'')+(t===1?'<i>silent</i>':t===2?'<i>talking</i>':'')+(clip?'<i>clipped</i>':'')+(r&&r.anim?'<i>mouth strip</i>':'')+(r&&r.append?'<i>appendage</i>':'')+(has?`<i class="off cnt">${arrCount(n)}</i>`:'');
+  const name=`<span class="an" data-ren="${n.id}" title="Double-click to rename">${esc(n.t==='folder'?n.name:(r?r.name:'?'))}</span>`;
+  const eye=r?`<button class="aeye" data-eye="${n.id}" title="${r.on?'Used (click to leave it out)':'Left out (click to use)'}">${r.on?'👁':'—'}</button>`:'';
+  return `<div class="anode${n.closed?' shut':''}" data-n="${n.id}"><div class="arow${sel?' sel':''}${n.t==='folder'?' fold':''}${r&&!r.on?' offp':''}" data-id="${n.id}" style="--l:${lvl}"><button class="acar${has?'':' none'}" data-car="${n.id}" aria-label="Fold"></button>${icon}${name}${tag}${eye}</div>`+
+    (has?`<div class="akids">${n.kids.map(k=>arrRowHtml(k,lvl+1,byKey)).join('')}</div>`:'')+'</div>';
+}
 function arrRender(){
   const box=$('#arr');box.hidden=!arrOn()||!ARR;arrEditing();if(box.hidden)return;
   const byKey=new Map(rows.map(r=>[r.key,r]));
-  const html=(n,lvl)=>{
-    const r=n.t==='part'?byKey.get(n.key):null,clip=r&&r.clipOfKey,sel=ARR_SEL===n.id,has=n.kids.length>0;
-    const icon=n.t==='folder'?'<span class="aic" aria-hidden="true">📁</span>':`<img class="aic" ${r?`src="${arrThumb(r)}"`:''} alt="">`;
-    const tag=(n.t==='folder'&&n.eye?'<i>blinks</i>':'')+(clip?'<i>clipped</i>':'')+(r&&r.anim?'<i>mouth strip</i>':'')+(r&&r.append?'<i>appendage</i>':'')+(n.closed&&has?`<i class="off">${arrCount(n)}</i>`:'');
-    const name=`<span class="an" data-ren="${n.id}" title="Double-click to rename">${esc(n.t==='folder'?n.name:(r?r.name:'?'))}</span>`;
-    const eye=r?`<button class="aeye" data-eye="${n.id}" title="${r.on?'Used (click to leave it out)':'Left out (click to use)'}">${r.on?'👁':'—'}</button>`:'';
-    return `<div class="arow${sel?' sel':''}${n.t==='folder'?' fold':''}${r&&!r.on?' offp':''}" data-id="${n.id}" style="--l:${lvl}"><button class="acar${has?'':' none'}" data-car="${n.id}" aria-label="Fold">${n.closed?'▸':'▾'}</button>${icon}${name}${tag}${eye}</div>`+(n.closed?'':n.kids.map(k=>html(k,lvl+1)).join(''));
-  };
   const st=$('#atree').scrollTop;
-  $('#atree').innerHTML='<div id="adrop"></div>'+(ARR.root.kids.map(k=>html(k,0)).join('')||'<p class="aempty">Drop parts here</p>');$('#atree').scrollTop=st;
-  $('#aunkl').innerHTML=ARR.unk.map(k=>html(k,0)).join('');
+  $('#atree').innerHTML='<div id="adrop"></div>'+(ARR.root.kids.map(k=>arrRowHtml(k,0,byKey)).join('')||'<p class="aempty">Drop parts here</p>');$('#atree').scrollTop=st;
+  $('#aunkl').innerHTML=ARR.unk.map(k=>arrRowHtml(k,0,byKey)).join('');
   $('#aunk').classList.toggle('none',!ARR.unk.length);
   $('#aunkn').textContent=ARR.unk.length?'('+ARR.unk.length+')':'';
-  arrPreview();
+  arrInsp();arrPreview();
 }
+// only the picked row changes: no rebuild of the list
+function arrSelect(id){ARR_SEL=id;document.querySelectorAll('.arow.sel').forEach(e=>e.classList.remove('sel'));const el=id==null?null:document.querySelector(`.arow[data-id="${id}"]`);if(el){el.classList.add('sel');el.scrollIntoView({block:'nearest'})}arrInsp();arrPreview()}
+// when the picked part or folder shows: eyes open/closed, silent/talking (folders hide their whole content)
+function arrInsp(){const box=$('#ainsp');if(!box)return;const f=ARR_SEL!=null?arrFind(ARR_SEL):null;if(!f){box.innerHTML='<span class="amute">Pick a part or folder to set when it shows.</span>';return}
+  const n=f.n,r=n.t==='part'?rows.find(x=>x.key===n.key):null,b=r?r.blink||0:n.blink||0,t=r?r.talk||0:n.talk||0;
+  const seg=(k,v,opts)=>`<span class="seg">${opts.map(([val,lab])=>`<button type="button" data-set="${k}" data-v="${val}" aria-pressed="${v===val}">${lab}</button>`).join('')}</span>`;
+  box.innerHTML=`<b class="iname">${esc(r?r.name:n.name)}</b><span class="ilab">Eyes</span>${seg('blink',b,[[0,'Always'],[1,'Open'],[2,'Closed']])}<span class="ilab">Mouth</span>${seg('talk',t,[[0,'Always'],[1,'Silent'],[2,'Talking']])}`}
 function arrCount(n){let c=0;const w=x=>{if(x.t==='part')c++;x.kids.forEach(w)};n.kids.forEach(w);return c}
 // small picture of the part itself (the table thumbnail is the whole canvas)
 function arrThumb(r){const img=r.img||(r.frames&&r.frames[0]&&r.frames[0].cv);if(!img)return '';if(r._at&&r._atImg===img)return r._at;r._atImg=img;return r._at=thumbUrl(img,48)}
 function arrSubtreeKeys(n,out=new Set()){if(n.t==='part')out.add(n.key);n.kids.forEach(k=>arrSubtreeKeys(k,out));return out}
 let APV=null;
-function arrPreview(){
+// each part is drawn once at preview size and kept; a redraw only pastes these small copies
+const APC=new Map();
+function arrSmall(r,k){const img=r.img||(r.frames&&r.frames[0]&&r.frames[0].cv);if(!img)return null;const c=APC.get(r.key);
+  if(c&&c.img===img&&c.k>=k*.98&&c.k<=k*1.6)return c;if(c&&c.cv!==c.img)free(c.cv);
+  const w=Math.max(1,Math.round(img.width*k)),h=Math.max(1,Math.round(img.height*k));let cv=shrink(img,w,h);
+  if(cv===img){cv=cnv(w,h);cv.getContext('2d').drawImage(img,0,0,w,h)}
+  const v={cv,img,k};APC.set(r.key,v);return v}
+let apvRaf=0;function arrPreview(){if(!apvRaf)apvRaf=requestAnimationFrame(()=>{apvRaf=0;arrDraw()})}
+function arrDraw(){
   const cv=$('#apv'),wr=$('#apvw');if(!wr||$('#arr').hidden||!W)return;
-  const k=Math.min((wr.clientWidth||500)/W,(wr.clientHeight||600)/H);if(!(k>0))return;
-  cv.width=Math.max(1,Math.round(W*k));cv.height=Math.max(1,Math.round(H*k));const x=cv.getContext('2d');x.imageSmoothingQuality='high';
+  const dpr=Math.min(2,devicePixelRatio||1),cw=wr.clientWidth||500,ch=wr.clientHeight||600,k=Math.min(cw/W,ch/H)*dpr;if(!(k>0))return;
+  const w=Math.max(1,Math.round(W*k)),h=Math.max(1,Math.round(H*k));if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}
+  cv.style.width=w/dpr+'px';cv.style.height=h/dpr+'px';
+  const x=cv.getContext('2d');x.clearRect(0,0,w,h);
   const f=ARR_SEL!=null?arrFind(ARR_SEL):null,hi=f?arrSubtreeKeys(f.n):null;
   APV={k};
-  for(const r of rows){if(!r.on)continue;const img=r.img||(r.frames&&r.frames[0]&&r.frames[0].cv);if(!img)continue;
-    x.globalAlpha=hi&&hi.size&&!hi.has(r.key)?.2:1;const c=r.crop;x.drawImage(img,c.x*k,c.y*k,img.width*k,img.height*k)}
+  for(const r of rows){if(!r.on)continue;const sm=arrSmall(r,k);if(!sm)continue;
+    x.globalAlpha=hi&&hi.size&&!hi.has(r.key)?.2:1;const c=r.crop;x.drawImage(sm.cv,c.x*k,c.y*k,sm.img.width*k,sm.img.height*k)}
   x.globalAlpha=1;
-  // one outline around the picked part or folder
   if(hi&&hi.size){let b=null;for(const r of rows)if(hi.has(r.key)&&r.on){const c=r.crop;b=b?[Math.min(b[0],c.x),Math.min(b[1],c.y),Math.max(b[2],c.x+c.w),Math.max(b[3],c.y+c.h)]:[c.x,c.y,c.x+c.w,c.y+c.h]}
-    if(b){x.strokeStyle='#9b7cf2';x.lineWidth=2;x.setLineDash([6,4]);x.strokeRect(b[0]*k+1,b[1]*k+1,(b[2]-b[0])*k-2,(b[3]-b[1])*k-2);x.setLineDash([])}}
+    if(b){x.strokeStyle='#9b7cf2';x.lineWidth=2*dpr;x.setLineDash([6*dpr,4*dpr]);x.strokeRect(b[0]*k+1,b[1]*k+1,(b[2]-b[0])*k-2,(b[3]-b[1])*k-2);x.setLineDash([])}}
 }
 (function arrWire(){
-  const pick=id=>{ARR_SEL=id;arrRender();const el=document.querySelector(`.arow[data-id="${id}"]`);if(el)el.scrollIntoView({block:'nearest'})};
+  const pick=id=>arrSelect(id);
   const area=$('#arr');
   // ---- drag with the pointer: nothing in the list moves while dragging; a line (before/after) or a box (inside) shows where it goes
   let D=null;
@@ -186,8 +206,10 @@ function arrPreview(){
     if(!e||e.type!=='pointerup'||!d.t)return;arrMove(d.id,d.t)};
   addEventListener('pointerup',end);addEventListener('pointercancel',end);
   addEventListener('keydown',e=>{if(e.key==='Escape'&&D){D=null;ghost.style.display='none';clearMarks()}});
-  area.addEventListener('click',e=>{const car=e.target.closest('[data-car]');if(car){const f=arrFind(+car.dataset.car);if(f){f.n.closed=!f.n.closed;arrRender()}return}
-    const eye=e.target.closest('[data-eye]');if(eye){const f=arrFind(+eye.dataset.eye),r=f&&rows.find(x=>x.key===f.n.key);if(r){r.on=!r.on;$('#count').textContent=countText();arrRender();arrCheckSoon()}}});
+  area.addEventListener('click',e=>{const car=e.target.closest('[data-car]');if(car){const f=arrFind(+car.dataset.car);if(f){f.n.closed=!f.n.closed;car.closest('.anode').classList.toggle('shut',f.n.closed)}return}
+    const set=e.target.closest('[data-set]');if(set){const f=ARR_SEL!=null?arrFind(ARR_SEL):null;if(!f)return;const k=set.dataset.set,v=+set.dataset.v,r=f.n.t==='part'?rows.find(x=>x.key===f.n.key):null;
+      if(r){r[k]=v;r.auto=false}else f.n[k]=v;arrMarkEyes();arrRender();return}
+    const eye=e.target.closest('[data-eye]');if(eye){const f=arrFind(+eye.dataset.eye),r=f&&rows.find(x=>x.key===f.n.key);if(r){r.on=!r.on;$('#count').textContent=countText();const row=eye.closest('.arow');row.classList.toggle('offp',!r.on);eye.textContent=r.on?'👁':'—';eye.title=r.on?'Used (click to leave it out)':'Left out (click to use)';arrPreview()}}});
   area.addEventListener('dblclick',e=>{const s=e.target.closest('[data-ren]');if(!s)return;const f=arrFind(+s.dataset.ren);if(!f)return;
     const r=f.n.t==='part'?rows.find(x=>x.key===f.n.key):null;
     const inp=document.createElement('input');inp.value=r?r.name:f.n.name;inp.className='aren';s.replaceWith(inp);inp.focus();inp.select();
@@ -196,13 +218,14 @@ function arrPreview(){
   $('#apv').addEventListener('click',e=>{if(!APV)return;const b=e.target.getBoundingClientRect(),k=APV.k,px=(e.clientX-b.left)*(e.target.width/b.width)/k,py=(e.clientY-b.top)*(e.target.height/b.height)/k;
     for(let i=rows.length-1;i>=0;i--){const r=rows[i];if(!r.on||!r.img)continue;const c=r.crop,lx=Math.floor(px-c.x),ly=Math.floor(py-c.y);
       if(lx<0||ly<0||lx>=r.img.width||ly>=r.img.height)continue;
-      if(r.img.getContext('2d').getImageData(lx,ly,1,1).data[3]>20){const id=arrIdOf(r.key);if(id!=null){arrOpenTo(id);pick(id)}return}}
-    ARR_SEL=null;arrRender()});
+      // hit test on the small copy (fast)
+      const sm=APC.get(r.key);const a=sm?sm.cv.getContext('2d').getImageData(Math.min(sm.cv.width-1,Math.floor(lx*sm.cv.width/r.img.width)),Math.min(sm.cv.height-1,Math.floor(ly*sm.cv.height/r.img.height)),1,1).data[3]:r.img.getContext('2d').getImageData(lx,ly,1,1).data[3];
+      if(a>20){const id=arrIdOf(r.key);if(id!=null){if(arrOpenTo(id))arrRender();pick(id)}return}}
+    arrSelect(null)});
   $('#aNew').addEventListener('click',()=>{if(!ARR)return;const f=arrFolder('New Folder');const s=ARR_SEL!=null?arrFind(ARR_SEL):null;
     if(s&&!s.unk&&s.parent)s.parent.kids.splice(s.parent.kids.indexOf(s.n),0,f);else ARR.root.kids.unshift(f);pick(f.id)});
   $('#aDel').addEventListener('click',()=>{const s=ARR_SEL!=null?arrFind(ARR_SEL):null;if(!s||s.n.t!=='folder')return status('Pick a folder first. Its parts move up one level.');
     const list=s.unk?ARR.unk:s.parent.kids;list.splice(list.indexOf(s.n),1,...s.n.kids);ARR_SEL=null;arrMarkEyes();arrRender()});
-  $('#aBlink').addEventListener('click',()=>{const s=ARR_SEL!=null?arrFind(ARR_SEL):null;if(!s||s.n.t!=='folder')return status('Pick a folder first.');s.n.eye=!s.n.eye;arrMarkEyes();arrRender()});
   $('#aAuto').addEventListener('click',()=>{if(!rows.length)return;ARR=arrAuto(rows);ARR_SEL=null;arrRender();arrCheckSoon()});
   $('#reopen').addEventListener('click',()=>{resetFlow();document.body.classList.remove('editing');$('#choose').hidden=true;status('');scrollTo(0,0)});
 })();
@@ -214,13 +237,14 @@ function arrMove(id,t){
     else{const t2=arrFind(t.id),list=t2.unk?ARR.unk:t2.parent.kids,i=list.indexOf(t2.n);list.splice(t.z==='before'?i:i+1,0,n)}}
   else if(t.unk)ARR.unk.push(arrDetach(id));
   else if(t.end)ARR.root.kids.push(arrDetach(id));
-  arrMarkEyes();ARR_SEL=id;arrRender();arrCheckSoon()}
+  arrMarkEyes();ARR_SEL=id;arrRender()}
 // open the folds above a part so it can be seen
-function arrOpenTo(id){const w=(n,path)=>{if(n.id===id){path.forEach(p=>p.closed=false);return true}return n.kids.some(k=>w(k,path.concat(n)))};w(ARR.root,[]);ARR.unk.forEach(u=>w(u,[]))}
+function arrOpenTo(id){let ch=false;const w=(n,path)=>{if(n.id===id){path.forEach(p=>{if(p.closed){p.closed=false;ch=true}});return true}return n.kids.some(k=>w(k,path.concat(n)))};w(ARR.root,[]);ARR.unk.forEach(u=>w(u,[]));return ch}
 function arrIdOf(key){let id=null;const w=n=>{if(n.t==='part'&&n.key===key)id=n.id;n.kids.forEach(w)};w(ARR.root);ARR.unk.forEach(w);return id}
 // parts inside a blinking folder hide on blink in PNGTuber+ (no folders there)
-function arrMarkEyes(){const byKey=new Map(rows.map(r=>[r.key,r]));for(const r of rows)r.arrEye=false;
-  const w=(n,eye)=>{if(n.t==='part'&&eye){const r=byKey.get(n.key);if(r)r.arrEye=true}n.kids.forEach(k=>w(k,eye||(n.t==='folder'&&n.eye)))};w(ARR.root,false)}
+function arrMarkEyes(){const byKey=new Map(rows.map(r=>[r.key,r]));for(const r of rows){r.arrEye=false;r.arrBlink=0;r.arrTalk=0}
+  const w=(n,b,t)=>{if(n.t==='folder'){b=n.blink||b;t=n.talk||t}else{const r=byKey.get(n.key);if(r){r.arrBlink=b;r.arrTalk=t;r.arrEye=b===1}}n.kids.forEach(k=>w(k,b,t))};
+  w(ARR.root,0,0);ARR.unk.forEach(u=>w(u,0,0))}
 
 // ---- Model check ----
 // 1) the same lines drawn in two parts (e.g. an Eyelash layer that also holds the nose and mouth lines):
@@ -271,10 +295,8 @@ async function arrCheck(){
     if(both>=15&&ratio>=.5)issues.push({kind:'dup',keys:[big.key,small.key],text:`“${big.name}” also has the lines of “${small.name}” (${Math.round(ratio*100)}% of them, same place). In the app they show twice and look doubled when parts move. Erase them from one of the two layers in the PSD.`})}
   const sp=list.filter(r=>M.get(r.key).specks);
   if(sp.length)issues.push({kind:'speck',keys:[sp[0].key],text:'Tiny loose specks (a few pixels away from the rest of the part), usually leftover brush dust: '+sp.map(r=>r.name+' ('+M.get(r.key).specks+')').join(', ')+'.'})
-  const unk=ARR?ARR.unk.length:0;
-  if(unk)issues.unshift({kind:'unk',keys:[],text:unk+' part'+(unk>1?'s are':' is')+' not placed yet: drag '+(unk>1?'them':'it')+' from “Not recognised” into the tree, or leave '+(unk>1?'them':'it')+' there to export without a parent.'});
   $('#acheckh').textContent=issues.length?'Model check: '+issues.length+' thing'+(issues.length>1?'s':'')+' to look at':'Model check: nothing found ✓';
   if(issues.some(x=>x.kind==='dup'))$('#acheckd').open=true;
   out.innerHTML=issues.length?'<ul>'+issues.map((s,i)=>`<li class="k-${s.kind}" data-i="${i}">${esc(s.text)}</li>`).join('')+'</ul>':'';
-  out.onclick=e=>{const li=e.target.closest('li');if(!li)return;const s=issues[+li.dataset.i];if(s&&s.keys[0]){const id=arrIdOf(s.keys[0]);if(id!=null){arrOpenTo(id);ARR_SEL=id;arrRender()}}};
+  out.onclick=e=>{const li=e.target.closest('li');if(!li)return;const s=issues[+li.dataset.i];if(s&&s.keys[0]){const id=arrIdOf(s.keys[0]);if(id!=null){if(arrOpenTo(id))arrRender();arrSelect(id)}}};
 }
