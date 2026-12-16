@@ -105,3 +105,13 @@ Test: `python3 tests/make_test_psd.py test.psd && node tests/parse_test.js test.
 
 ### Fill gaps under soft edges
 Tick **Fill gaps under soft edges** (in the export bar, or in Update art) when thin light lines show between parts in PNGTuber+ or Remix. Each part gets its colours pulled a few pixels under the soft edges of the parts in front of it, so nothing shows through the gaps. Off by default.
+
+
+## Rig editor (new model)
+After you open a PSD and choose PNGTuber+ or PNGTube Remix, the page becomes an editor: the rig tree on the left, the preview on the right.
+- The tool sorts every layer into a rig tree from its name (template: Torso > Arms, Legs, Neck > Head Base > Ears, Face, Hair, Hoodie, Horns). Layers it cannot place wait in "Not recognised".
+- Drag rows (edge = before/after, middle = inside), Ctrl/Shift+click or swipe right to pick several, Ctrl+G to group, right-click for all settings.
+- Per part or folder: when it shows (eyes open/closed, silent/talking), Z (like Remix: +/- from its parent), motion role.
+- Anchors: drag the dots in the preview; Ctrl+click sets the anchor of every picked row.
+- Model check: lines drawn twice in two layers, loose specks.
+- Test: follow the mouse, bounce, wiggle, blink, a sample sentence or your microphone.
