@@ -480,6 +480,7 @@ async function remixFile(sel){
         else if(r.cat==='face'&&r.parentKey===head.key)px(.02);
         else if(r.cat==='hair'&&r.parentKey===head.key)/(back|belakang)/i.test(r.orig+' '+r.name)?px(.01,true):px(.01);}}
     if(r.eyeRole==='sclera'||sel.some(x=>x.clipOfKey===r.key))st.clip=I(2);
+    if(arrOn())st.z_index=I(arrNodeZ(r.key));  // Arrange: its own Z, as set in the tree (Remix counts it from the parent)
     // Remix: Advanced Lip Sync picks the frame from the voice (the 14 frames follow the mouth order), not a loop
     if(anim)Object.assign(st,{hframes:F(anim.n),vframes:I(1),frame:I(0),animation_speed:F(mouthFps()),advanced_lipsync:true});
     if(r.eyeRole==='pupil'){const s2=all.get(r.clipOfKey)||r;
@@ -499,7 +500,7 @@ async function remixFile(sel){
   // the PNGs are made in parallel by the workers; wait for all of them
   status('Making images …');for(const n of nodes)if(n.png)n.png=await n.png;
   nodes.sort((a,b)=>a.ord-b.ord).forEach((n,i)=>n.abs=i);
-  return makeRemix(nodes,{relZ:arrOn()});
+  return makeRemix(nodes);
 }
 // ---- PSD folders kept as folders (Rig: Eyes and mouth only) ----
 // Every visible PSD folder that holds a selected part becomes a folder in the app, in the same order;
@@ -682,10 +683,10 @@ async function finalRows(){
     let f=String(i+1).padStart(2,'0')+'_'+safe(r.name)+'.png';while(names.has(f))f=f.replace(/\.png$/,'_.png');names.add(f);
     // PNGTuber+ has no folders: parts of an eye folder hide while blinking
     if(r.anim){const {sc,OW,OH}=sizeNow(),st=mouthStrip(r,sc);
-      out.push({file:f,png:prog((await pngOf(st.cv)).p),talk:r.talk||(arrOn()&&r.arrTalk)||0,blink:r.blink||(arrOn()&&r.arrBlink)||0,z:arrOn()?arrZIdx().get(r.key):i,row:r,frames:st.n,
+      out.push({file:f,png:prog((await pngOf(st.cv)).p),talk:r.talk||(arrOn()&&r.arrTalk)||0,blink:r.blink||(arrOn()&&r.arrBlink)||0,z:arrOn()?arrNodeZ(r.key):i,ord:arrOn()?arrZIdx().get(r.key):i,row:r,frames:st.n,
         center:[(r.crop.x+r.crop.w/2)*sc-OW/2,(r.crop.y+r.crop.h/2)*sc-OH/2]});free(st.cv);continue}
     // a part inside a folder that shows only with eyes open/closed or silent/talking gets that setting itself
-    const A=arrOn();out.push({file:f,png:prog((await fullPng(r)).p),talk:r.talk||(A&&r.arrTalk)||0,blink:r.blink||(r.eyeFolder?1:0)||(A&&r.arrBlink)||0,z:A?arrZIdx().get(r.key):i,row:r});}
+    const A=arrOn();out.push({file:f,png:prog((await fullPng(r)).p),talk:r.talk||(A&&r.arrTalk)||0,blink:r.blink||(r.eyeFolder?1:0)||(A&&r.arrBlink)||0,z:A?arrNodeZ(r.key):i,ord:A?arrZIdx().get(r.key):i,row:r});}
   }finally{freeOut()}
   // PNGs are encoded in parallel by the workers
   for(const o of out)o.png=await o.png;
@@ -706,7 +707,9 @@ async function exportMain(){
   const model=safe($('#model').value);const fr=await finalRows();if(!fr.length)return status('No parts selected.');
   if(!rigFull()){const T=arrOn()?arrTree(fr.map(r=>r.row)):folderTree(fr.map(r=>r.row)),png=await blank();globalThis.__tree=T;
     for(const n of T.nodes.values())fr.push({file:'folder_'+safe(nameFor(n.name))+'_'+n.key.replace(/\W/g,'')+'.png',png,talk:0,blink:0,
-      z:Math.max(0,Math.ceil(n.ord)),row:{key:n.key,pivot:n.pivot,parentKey:n.parentKey,name:nameFor(n.name)},folder:true})}
+      z:arrOn()?n.zrel||0:Math.max(0,Math.ceil(n.ord)),ord:n.ord,row:{key:n.key,pivot:n.pivot,parentKey:n.parentKey,name:nameFor(n.name)},folder:true})
+    // Arrange: sprites in tree order (parents first), so equal Z keeps the tree order
+    if(arrOn())fr.sort((a,b)=>a.ord-b.ord)}
   else globalThis.__tree=null;
   status('Creating ZIP …');
   const files=fr.map(r=>({name:model+'/'+r.file,data:r.png}));

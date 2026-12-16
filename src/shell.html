@@ -159,7 +159,10 @@ body.editing #arr{grid-template-columns:minmax(300px,.85fr) minmax(0,1.5fr);marg
 .aseg{display:inline-flex;border:2px solid var(--line);border-radius:999px;overflow:hidden}.aseg button{all:unset;cursor:pointer;padding:2px 10px;font-size:12.5px;font-weight:700;color:var(--ink);background:none;box-shadow:none;min-height:0}
 .aseg button[aria-pressed=true]{background:var(--acc);color:var(--accInk)}.aseg button:hover:not([aria-pressed=true]){background:var(--line)}.acar:hover{color:var(--ink)}.acar.none{visibility:hidden}
 .aeye{all:unset;margin-left:auto;cursor:pointer;opacity:.75;font-size:14px;padding:0 4px}.aeye:hover{opacity:1}.arow.offp .an,.arow.offp .aic{opacity:.35}
-.arow.dragging{opacity:.35}.zn{min-width:24px;text-align:right;color:var(--mute);font-size:12px;font-weight:800}
+.arow.dragging{opacity:.35}.zv{margin-left:auto;color:var(--mute);font-size:12px;font-weight:800;padding-right:6px}.zval{padding:2px 8px;font-size:12.5px;min-width:34px;text-align:center}
+.akids{position:relative}.akids::before{content:"";position:absolute;left:calc(12px + var(--pl)*18px);top:0;bottom:14px;border-left:2px solid var(--line)}
+.akids>.anode>.arow::after{content:"";position:absolute;left:calc(12px + (var(--l) - 1)*18px);width:9px;top:50%;border-top:2px solid var(--line)}
+.anode.pk>.akids::before,.anode.pk>.akids>.anode>.arow.sel::after{border-color:var(--acc)}
 #adrop{position:absolute;left:0;right:0;pointer-events:none;display:none;z-index:2}#adrop.line{height:0;border-top:3px solid var(--acc)}#adrop.box{border:2px solid var(--acc);border-radius:10px;background:light-dark(#9b7cf21a,#c4b2ff1a)}
 #aghost{position:fixed;z-index:50;pointer-events:none;padding:4px 12px;border-radius:999px;background:var(--acc);color:var(--accInk);font-size:13px;font-weight:800;box-shadow:var(--shadow);display:none}
 .aempty{color:var(--mute);font-size:13px;padding:10px}
@@ -317,8 +320,8 @@ dialog#big .row{display:flex;gap:10px;align-items:center;justify-content:space-b
 </div>
 <div id="arr" hidden>
 <div class="acol">
-<div class="atools"><span class="aseg" id="aview"><button type="button" data-view="tree" aria-pressed="true">Tree</button><button type="button" data-view="depth" title="All parts front to back; drag to change which is in front">Depth</button></span><button class="q" type="button" title="Drag a row onto another: top or bottom edge = put it before or after, middle = put it inside. Right-click a row for all its settings. Ctrl+click or Shift+click (swipe right on a tablet) picks several rows. Ctrl+] / Ctrl+[ = forward / backward in depth; the Depth tab shows all parts front to back.">?</button>
-<span class="abtns"><button id="aNew" class="ghost" type="button" title="New folder">+ Folder</button><button id="aDel" class="ghost" type="button" title="Remove the picked folder; its parts move up one level">− Folder</button><button id="aAuto" class="ghost" type="button" title="Sort every part again from the names">Auto</button></span></div>
+<div class="atools"><span class="aseg" id="aview"><button type="button" data-view="tree" aria-pressed="true">Tree</button><button type="button" data-view="depth" title="All parts front to back, as drawn, with each one's Z">Depth</button></span><button class="q" type="button" title="Drag a row onto another: top or bottom edge = put it before or after, middle = put it inside. Right-click a row for all its settings. Ctrl+click or Shift+click (swipe right on a tablet) picks several rows. Ctrl+G = group the picked rows. Z works like Remix: each part starts at 0, + / − (Ctrl+] / Ctrl+[) moves it in front of or behind others; a child counts from its parent's Z. The Depth tab lists all parts front to back.">?</button>
+<span class="abtns"><button id="aNew" class="ghost" type="button" title="New folder">+ Folder</button><button id="aGroup" class="ghost" type="button" title="Put the picked rows in a new folder (Ctrl+G)">Group</button><button id="aDel" class="ghost" type="button" title="Remove the picked folder; its parts move up one level">− Folder</button><button id="aAuto" class="ghost" type="button" title="Sort every part again from the names">Auto</button></span></div>
 <div id="ainsp"></div>
 <div id="aunk" class="unk"><b>Not recognised <span id="aunkn"></span></b><button class="q" type="button" title="Parts the tool could not place. Drag them into the tree; parts left here export without a parent.">?</button><div id="aunkl"></div></div>
 <div id="atree"></div>
