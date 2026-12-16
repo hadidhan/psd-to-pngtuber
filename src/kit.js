@@ -137,10 +137,10 @@ const KIT=(()=>{
     // a picture much smaller (or bigger) than the part's shape is not the same part: scale the fit by
     // how alike the two shapes' boxes are
     const ob=old.bb||(old.bb=bbox(old.a,old.w,old.h))||{x0:0,y0:0,x1:1,y1:1};
-    best.size=Math.min(ob.x1-ob.x0,bb.x1-bb.x0)/Math.max(ob.x1-ob.x0,bb.x1-bb.x0)*Math.min(ob.y1-ob.y0,bb.y1-bb.y0)/Math.max(ob.y1-ob.y0,bb.y1-bb.y0);
+    const size=Math.min(ob.x1-ob.x0,bb.x1-bb.x0)/Math.max(ob.x1-ob.x0,bb.x1-bb.x0)*Math.min(ob.y1-ob.y0,bb.y1-bb.y0)/Math.max(ob.y1-ob.y0,bb.y1-bb.y0);
     if(step>1){let st=step;while(st>1){st=Math.max(1,Math.floor(st/2));const cx=best.x0,cy=best.y0;
       for(let y=cy-2*st;y<=cy+2*st;y+=st)for(let x=cx-2*st;x<=cx+2*st;x+=st){const s=sim(pts,part,x,y);if(s>best.sim)best={x0:x,y0:y,sim:s}}}}
-    best.sim*=best.size;return best}
+    best.size=size;best.sim*=size;return best}
   // mean colour difference (0..255) where both are opaque
   function colourDiff(old,part,x0,y0){
     let d=0,n=0;const st=Math.max(1,Math.ceil(Math.sqrt(old.w*old.h/8000)));

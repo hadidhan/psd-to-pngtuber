@@ -101,3 +101,7 @@ Test: `python3 tests/make_test_psd.py test.psd && node tests/parse_test.js test.
 ## Also in this repo
 - **[Part Cutter](part-cutter/)**: open a PSD, select a part, cut it to its own layer and patch what was behind it, then save the PSD. See `part-cutter/README.md`.
 - **[Magenta Patch](magenta-patch/)**: paint the hidden area behind each cut part with #FF00FF, open the PSD, and the patches are filled for you. See `magenta-patch/README.md`.
+
+
+### Fill gaps under soft edges
+Tick **Fill gaps under soft edges** (in the export bar, or in Update art) when thin light lines show between parts in PNGTuber+ or Remix. Each part gets its colours pulled a few pixels under the soft edges of the parts in front of it, so nothing shows through the gaps. Off by default.
