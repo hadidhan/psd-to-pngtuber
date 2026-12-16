@@ -455,7 +455,7 @@ async function remixFile(sel){
   const resolve=k=>{let g=0;while(k&&g++<99){if(k[0]==='@'){const id=k.slice(1);if(used.has(id))return k;k=(folders.get(id)||{}).parentKey}
     else{if(on.has(k))return k;k=(all.get(k)||{}).parentKey}}return null};
   const world=pv=>[Math.floor((pv[0]+.5)*sc)-OW/2,Math.floor((pv[1]+.5)*sc)-OH/2];
-  const nodes=[];const idx=new Map(rows.map((r,i)=>[r.key,i]));
+  const nodes=[];const idx=arrOn()?arrZIdx():new Map(rows.map((r,i)=>[r.key,i]));
   const tree=rigOn?null:arrOn()?arrTree(sel):folderTree(sel);
   const head=rigOn?sel.find(r=>r.isMainHead):null,hw=head?head.crop.w*sc:0,hh=head?head.crop.h*sc:0;
   let n0=0;
@@ -682,10 +682,10 @@ async function finalRows(){
     let f=String(i+1).padStart(2,'0')+'_'+safe(r.name)+'.png';while(names.has(f))f=f.replace(/\.png$/,'_.png');names.add(f);
     // PNGTuber+ has no folders: parts of an eye folder hide while blinking
     if(r.anim){const {sc,OW,OH}=sizeNow(),st=mouthStrip(r,sc);
-      out.push({file:f,png:prog((await pngOf(st.cv)).p),talk:r.talk||(arrOn()&&r.arrTalk)||0,blink:r.blink||(arrOn()&&r.arrBlink)||0,z:i,row:r,frames:st.n,
+      out.push({file:f,png:prog((await pngOf(st.cv)).p),talk:r.talk||(arrOn()&&r.arrTalk)||0,blink:r.blink||(arrOn()&&r.arrBlink)||0,z:arrOn()?arrZIdx().get(r.key):i,row:r,frames:st.n,
         center:[(r.crop.x+r.crop.w/2)*sc-OW/2,(r.crop.y+r.crop.h/2)*sc-OH/2]});free(st.cv);continue}
     // a part inside a folder that shows only with eyes open/closed or silent/talking gets that setting itself
-    const A=arrOn();out.push({file:f,png:prog((await fullPng(r)).p),talk:r.talk||(A&&r.arrTalk)||0,blink:r.blink||(r.eyeFolder?1:0)||(A&&r.arrBlink)||0,z:i,row:r});}
+    const A=arrOn();out.push({file:f,png:prog((await fullPng(r)).p),talk:r.talk||(A&&r.arrTalk)||0,blink:r.blink||(r.eyeFolder?1:0)||(A&&r.arrBlink)||0,z:A?arrZIdx().get(r.key):i,row:r});}
   }finally{freeOut()}
   // PNGs are encoded in parallel by the workers
   for(const o of out)o.png=await o.png;
