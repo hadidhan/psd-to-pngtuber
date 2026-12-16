@@ -444,7 +444,8 @@ function arrDots(x,k,dpr,f){const L=arrDotList(f);APV.dots=L;
   const at=e=>{const b=cv.getBoundingClientRect(),sx=cv.width/b.width;return [(e.clientX-b.left)*sx,(e.clientY-b.top)*sx,sx]};
   cv.addEventListener('pointerdown',e=>{if(MO.on||!APV||e.button!==0)return;
     if((e.ctrlKey||e.metaKey)&&ARR_MULTI.size){e.preventDefault();const [px,py]=at(e),k=APV.k,p=[Math.round(px/k),Math.round(py/k)];
-      for(const n of arrPicked()){if(n.t==='folder'){n.pivot=p.slice();n.pivotMan=true}else{const r=rows.find(q=>q.key===n.key);if(r){r.pivot=p.slice();r.pivotMan=true}}}
+      // every picked row, also one that sits inside another picked row (Hand and its Hand Copy)
+      for(const id of ARR_MULTI){const f=arrFind(id);if(!f)continue;const n=f.n;if(n.t==='folder'){n.pivot=p.slice();n.pivotMan=true}else{const r=rows.find(q=>q.key===n.key);if(r){r.pivot=p.slice();r.pivotMan=true}}}
       ADOT.justDragged=true;arrPreview();return}
     if(!APV.dots)return;const [px,py,sx]=at(e),k=APV.k;let best=null,bd=14*sx;
     for(const d of APV.dots){const v=Math.hypot(d.p[0]*k-px,d.p[1]*k-py)-(d.big?4*sx:0);if(v<bd){bd=v;best=d}}
