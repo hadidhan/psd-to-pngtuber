@@ -378,7 +378,7 @@ async function build(){
   if(RXF)matchRemix(rows);
   UP=null;  // the parts changed: Update art matches again
   render();if(arrOn())arrCheckSoon();
-  status(rows.length+' parts ready. Review the table, then download (PNGs are made at download, at the chosen size).');
+  status(rows.length+' parts ready. Check the tree, then download.');
 }
 // exact opaque bounds (document px) of a part drawn on canvas c that sits at OX,OY.
 // Also returns the pixels it looked at (px, at x,y w*h), used for the thumbnail.
