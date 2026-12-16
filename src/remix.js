@@ -70,7 +70,7 @@ function dget(d,key){return d[1].find(([k])=>k&&k[1]===key)[1]}
 const F=x=>['f',x],I=x=>['i',Math.round(x)],V2=(x,y)=>['Vector2',[x,y]];
 function rid(used){let id;do{id=Math.floor(Math.random()*4e9)+1e8}while(used.has(id));used.add(id);return id}
 // nodes: [{key,name,parentKey,anchor:[x,y],center:[x,y],png?,folder?,state:{...overrides}}], anchor/center in world px
-function makeRemix(nodes){
+function makeRemix(nodes,opt={}){
   const used=new Set(),byKey=new Map(nodes.map(n=>[n.key,n]));
   // children of a clipping sprite keep z 0 so the clip still applies to them
   for(const n of nodes)n.clipKids=!!(n.state&&n.state.clip);
@@ -82,7 +82,7 @@ function makeRemix(nodes){
   for(const n of order){
     const s=clone(REMIX_T.sprite),st=dget(s,'states')[1][0];
     const C=n.center,A=n.anchor,PC=n.p?n.p.center:[0,0];
-    const ov=Object.assign({position:V2(A[0]-PC[0],A[1]-PC[1]),offset:V2(C[0]-A[0],C[1]-A[1]),z_index:I(0)},n.state||{});  // z order is left to the artist; the tree keeps the PSD order
+    const ov=Object.assign({position:V2(A[0]-PC[0],A[1]-PC[1]),offset:V2(C[0]-A[0],C[1]-A[1]),z_index:I(opt.relZ?(n.p&&n.p.clipKids?0:n.abs-(n.p?n.p.abs:0)):0)},n.state||{});  // z order is left to the artist; the tree keeps the PSD order
     for(const [k,v] of Object.entries(ov))dset(st,k,v);
     // keys the template does not have (appendage settings) are added
     if(n.extra)for(const [k,v] of Object.entries(n.extra)){const e=st[1].find(([kk])=>kk[1]===k);if(e)e[1]=v;else st[1].push([['sn',k],v])}

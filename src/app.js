@@ -245,7 +245,7 @@ function makeSave(rows,model){
       identification:ids.get(r.row.key),ignoreBounce:false,imageData:b64(r.png),offset:`Vector2(${off[0]}, ${off[1]})`,parentId:p?ids.get(p.row.key):null,
       path:'user://Model/'+model+'/'+r.file,pos:`Vector2(${g[0]-pg[0]}, ${g[1]-pg[1]})`,rLimitMax:180,rLimitMin:-180,rotDrag:(m.rot||0)*sign,
       showBlink:r.blink,showTalk:r.talk,stretchAmount:m.stretch||0,toggle:'null',type:'sprite',xAmp:0,xFrq:0,
-      yAmp:m.breath?Math.max(4,Math.round(H*sc*.007)):0,yFrq:m.breath?0.025:0,zindex:0};
+      yAmp:m.breath?Math.max(4,Math.round(H*sc*.007)):0,yFrq:m.breath?0.025:0,zindex:arrOn()?r.z:0};
   });
   return JSON.stringify(out);
 }
@@ -377,7 +377,7 @@ async function build(){
   globalThis.__rows=rows;
   if(RXF)matchRemix(rows);
   UP=null;  // the parts changed: Update art matches again
-  render();
+  render();if(arrOn())arrCheckSoon();
   status(rows.length+' parts ready. Review the table, then download (PNGs are made at download, at the chosen size).');
 }
 // exact opaque bounds (document px) of a part drawn on canvas c that sits at OX,OY.
@@ -456,7 +456,7 @@ async function remixFile(sel){
     else{if(on.has(k))return k;k=(all.get(k)||{}).parentKey}}return null};
   const world=pv=>[Math.floor((pv[0]+.5)*sc)-OW/2,Math.floor((pv[1]+.5)*sc)-OH/2];
   const nodes=[];const idx=new Map(rows.map((r,i)=>[r.key,i]));
-  const tree=rigOn?null:folderTree(sel);
+  const tree=rigOn?null:arrOn()?arrTree(sel):folderTree(sel);
   const head=rigOn?sel.find(r=>r.isMainHead):null,hw=head?head.crop.w*sc:0,hh=head?head.crop.h*sc:0;
   let n0=0;
   for(const r of sel){
@@ -499,7 +499,7 @@ async function remixFile(sel){
   // the PNGs are made in parallel by the workers; wait for all of them
   status('Making images …');for(const n of nodes)if(n.png)n.png=await n.png;
   nodes.sort((a,b)=>a.ord-b.ord).forEach((n,i)=>n.abs=i);
-  return makeRemix(nodes);
+  return makeRemix(nodes,{relZ:arrOn()});
 }
 // ---- PSD folders kept as folders (Rig: Eyes and mouth only) ----
 // Every visible PSD folder that holds a selected part becomes a folder in the app, in the same order;
@@ -628,6 +628,7 @@ function render(){
   for(const s of document.querySelectorAll('#list select'))s.value=rows[s.dataset.i][s.dataset.k]??'';
   showViews();
   $('#count').textContent=countText();
+  arrRender();
 }
 $('#list').addEventListener('change',e=>{const t=e.target,i=t.dataset.i,k=t.dataset.k;if(i==null)return;
   const r=rows[i];if(!r)return;if(k==='on'){r.on=t.checked;t.closest('tr').classList.toggle('off',!r.on);$('#count').textContent=countText()}
@@ -638,7 +639,7 @@ $('#list').addEventListener('change',e=>{const t=e.target,i=t.dataset.i,k=t.data
     if(loop){t.value=r.parentKey||'';status('That would make a loop: "'+r.name+'" is already above that part.');return}
     r.parentKey=v}
   else if(k==='motion')r.motion=t.value;else r[k]=+t.value});
-$('#rig').addEventListener('change',()=>{rig();render()});
+$('#rig').addEventListener('change',()=>{rig();render();if(arrOn())arrCheckSoon()});
 try{if(localStorage.getItem('p2p_v')!=='3'){localStorage.removeItem('p2p_mode');localStorage.setItem('p2p_v','3')}}catch(e){}
 $('#clipsep').addEventListener('change',()=>rebuild(true));
 // "Fill gaps under soft edges": one setting, shown in the export bar and in Update art
@@ -658,7 +659,7 @@ try{for(const id of ['mode','target','rig','morder','mfps','mpad']){const el=$('
   $('#'+id).addEventListener('change',()=>{try{localStorage.setItem('p2p_'+id,$('#'+id).value)}catch(e){}})}}catch(e){}
 targetUI();
 function rigFull(){return $('#rig').value==='full'}
-function rig(){if(rigFull())autoRig(rows,$('#mode').value==='rig');else eyesOnly(rows);for(const r of rows)if(r.pivotFix)r.pivot=r.pivotFix;$('#tbl').classList.toggle('norig',!rigFull())}
+function rig(){if(rigFull())autoRig(rows,$('#mode').value==='rig');else{eyesOnly(rows);if(arrOn())arrUpdate(rows);else for(const r of rows)r.arrEye=false}for(const r of rows)if(r.pivotFix)r.pivot=r.pivotFix;$('#tbl').classList.toggle('norig',!rigFull())}
 // "Eyes and mouth only": no parents except iris/pupil -> its sclera (which clips it); each part's anchor at its own centre
 function eyesOnly(rows){
   const folders=new Map();
@@ -683,7 +684,7 @@ async function finalRows(){
     if(r.anim){const {sc,OW,OH}=sizeNow(),st=mouthStrip(r,sc);
       out.push({file:f,png:prog((await pngOf(st.cv)).p),talk:r.talk,blink:r.blink,z:i,row:r,frames:st.n,
         center:[(r.crop.x+r.crop.w/2)*sc-OW/2,(r.crop.y+r.crop.h/2)*sc-OH/2]});free(st.cv);continue}
-    out.push({file:f,png:prog((await fullPng(r)).p),talk:r.talk,blink:r.eyeFolder&&!r.blink?1:r.blink,z:i,row:r});}
+    out.push({file:f,png:prog((await fullPng(r)).p),talk:r.talk,blink:(r.eyeFolder||r.arrEye)&&!r.blink?1:r.blink,z:i,row:r});}
   }finally{freeOut()}
   // PNGs are encoded in parallel by the workers
   for(const o of out)o.png=await o.png;
@@ -702,7 +703,7 @@ async function exportMain(){
   if($('#target').value==='remix'){const model=safe($('#model').value);const sel=rows.filter(r=>r.on);if(!sel.length)return status('No parts selected.');
     status('Creating .pngRemix …');dl(await remixFile(sel),model+'.pngRemix');status('Done. '+model+'.pngRemix holds '+sel.length+' parts.');return}
   const model=safe($('#model').value);const fr=await finalRows();if(!fr.length)return status('No parts selected.');
-  if(!rigFull()){const T=folderTree(fr.map(r=>r.row)),png=await blank();globalThis.__tree=T;
+  if(!rigFull()){const T=arrOn()?arrTree(fr.map(r=>r.row)):folderTree(fr.map(r=>r.row)),png=await blank();globalThis.__tree=T;
     for(const n of T.nodes.values())fr.push({file:'folder_'+safe(nameFor(n.name))+'_'+n.key.replace(/\W/g,'')+'.png',png,talk:0,blink:0,
       z:Math.max(0,Math.ceil(n.ord)),row:{key:n.key,pivot:n.pivot,parentKey:n.parentKey,name:nameFor(n.name)},folder:true})}
   else globalThis.__tree=null;
