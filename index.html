@@ -328,7 +328,7 @@ dialog#big .row{display:flex;gap:10px;align-items:center;justify-content:space-b
 <div id="atree"></div>
 </div>
 <div class="acol aprev"><div class="ptools"><span class="aseg" id="amode"><button type="button" data-mode="edit" aria-pressed="true">Edit</button><button type="button" data-mode="test" title="Try the rig: move the mouse over the page, make it talk">▶ Test</button></span>
-<span id="aDotsL"><label class="chk"><input id="aDots" type="checkbox" checked> Anchors</label><button class="q" type="button" title="Each dot is a part's anchor (the point it turns and moves around). Drag a dot to move it. The big dot is the picked part. Click a part to pick it.">?</button></span>
+<span id="aDotsL"><label class="chk"><input id="aDots" type="checkbox" checked> Anchors</label><label class="chk" title="Fade the parts that are not picked (not in the Depth tab, and not for 2 s after a Z change)"><input id="aFade" type="checkbox" checked> Fade others</label><button class="q" type="button" title="Each dot is a part's anchor (the point it turns and moves around). Drag a dot to move it. Ctrl+click: every picked part and folder gets its anchor where you click. The big dot is the picked part. Click a part to pick it.">?</button></span>
 <span id="atest" hidden><label class="chk"><input id="tFollow" type="checkbox" checked> Follow</label><label class="chk"><input id="tBounce" type="checkbox" checked> Bounce</label><label class="chk"><input id="tWiggle" type="checkbox" checked> Wiggle</label><label class="chk"><input id="tBlink" type="checkbox" checked> Blink</label>
 <button id="tSay" class="ghost" type="button">▶ Say a sentence</button><button id="tMic" class="ghost" type="button">🎤 Mic</button><span class="vol"><span id="tVol"></span></span><button class="q" type="button" title="An approximation of PNGTube Remix: the real movement is worked out by Remix (PNGTuber+ has no mouse follow, only sway and bounce). Mouth strip: the frame follows the voice.">?</button></span></div><div id="apvw"><canvas id="apv"></canvas></div><details id="acheckd"><summary id="acheckh">Model check</summary><div id="acheck"></div></details></div>
 </div>
@@ -2733,7 +2733,7 @@ function arrAuto(list){
     unk.push(n);
   }
   arrSort(root,idx);arrSort({kids:unk},idx);
-  ARR={root,unk};arrAutoZ();arrMarkEyes();arrAnchors();arrAutoMotion();
+  ARR={root,unk};arrAutoZ();arrMarkEyes();arrAutoMotion();arrAnchors();
   return ARR;
 }
 // top of the PSD first, like the CSP layer palette (a folder sorts by its topmost part)
@@ -2852,10 +2852,10 @@ function arrDraw(){if(MO.on)return;
   cv.style.width=w/dpr+'px';cv.style.height=h/dpr+'px';
   const x=cv.getContext('2d');x.clearRect(0,0,w,h);
   const f=ARR_SEL!=null?arrFind(ARR_SEL):null,hi=ARR_MULTI.size||f?arrPickedKeys():null;
-  APV={k};
+  APV={k};const fade=$('#aFade').checked&&ARR_VIEW!=='depth'&&Date.now()>(ARR_ZT||0);
   const byK=new Map(rows.map(r=>[r.key,r]));
   for(const e of arrDrawOrder()){const r=byK.get(e.n.key);if(!r||!r.on)continue;const sm=arrSmall(r,k);if(!sm)continue;
-    x.globalAlpha=hi&&hi.size&&!hi.has(r.key)?.35:1;const c=r.crop;x.drawImage(sm.cv,c.x*k,c.y*k,sm.img.width*k,sm.img.height*k)}
+    x.globalAlpha=fade&&hi&&hi.size&&!hi.has(r.key)?.35:1;const c=r.crop;x.drawImage(sm.cv,c.x*k,c.y*k,sm.img.width*k,sm.img.height*k)}
   x.globalAlpha=1;
   if(hi&&hi.size){let b=null;for(const r of rows)if(hi.has(r.key)&&r.on){const c=r.crop;b=b?[Math.min(b[0],c.x),Math.min(b[1],c.y),Math.max(b[2],c.x+c.w),Math.max(b[3],c.y+c.h)]:[c.x,c.y,c.x+c.w,c.y+c.h]}
     if(b){x.strokeStyle='#9b7cf2';x.lineWidth=2*dpr;x.setLineDash([6*dpr,4*dpr]);x.strokeRect(b[0]*k+1,b[1]*k+1,(b[2]-b[0])*k-2,(b[3]-b[1])*k-2);x.setLineDash([])}}
@@ -3009,7 +3009,7 @@ function arrAct(t){const set=t.closest('[data-set]'),z=t.closest('[data-z]'),cmd
     if(c==='del'&&n.t==='folder'){const list=f.unk?ARR.unk:f.parent.kids;list.splice(list.indexOf(n),1,...n.kids);ARR_SEL=null;arrMarkEyes();arrRender()}
     if(c==='group')arrGroup();
     if(c==='autoz'){arrAutoZ();arrRender()}
-    if(c==='anchor'){for(const k of arrPickedKeys()){const x=rows.find(q=>q.key===k);if(x)x.pivotMan=null}if(n.t==='folder')n.pivot=null;arrAnchors();arrPreview()}}
+    if(c==='anchor'){for(const k of arrPickedKeys()){const x=rows.find(q=>q.key===k);if(x)x.pivotMan=null}for(const m of arrPicked())if(m.t==='folder'){m.pivot=null;m.pivotMan=false}arrAnchors();arrPreview()}}
   return true}
 // ---- depth, like Remix: every part and folder has its own Z (0 by default, steps of 1), counted from its parent.
 // What is in front = Z added up along the parents; with equal Z the tree order decides (a child over its parent,
@@ -3023,7 +3023,7 @@ function arrDrawOrder(){return arrWalk().map((e,i)=>({...e,i})).sort((a,b)=>a.ab
 function arrZIdx(){const m=new Map();if(!ARR){rows.forEach((r,i)=>m.set(r.key,i));return m}arrWalk().forEach((e,i)=>{if(e.n.t==='part')m.set(e.n.key,i)});return m}
 function arrTIdxOfNode(id){const L=arrWalk();for(let i=0;i<L.length;i++)if(L[i].n.id===id)return i;return 0}
 function arrNodeZ(key){const id=arrIdOf(key),f=id!=null?arrFind(id):null;return f?f.n.z||0:0}
-function arrDepth(dir){const P=arrPicked();if(!P.length)return;for(const n of P)n.z=(n.z||0)+(dir==='up'?1:-1);
+let ARR_ZT=0;function arrDepth(dir){const P=arrPicked();if(!P.length)return;for(const n of P)n.z=(n.z||0)+(dir==='up'?1:-1);ARR_ZT=Date.now()+2000;setTimeout(arrPreview,2050);
   if(ARR_VIEW==='depth')arrRender();else{arrInsp();arrPreview()}if(!$('#amenu').hidden)arrMenu()}
 // starting Z values: the smallest whole numbers that keep the PSD look (only parts that overlap are compared)
 function arrAutoZ(){if(!ARR)return;const byKey=new Map(rows.map(r=>[r.key,r])),idx=new Map(rows.map((r,i)=>[r.key,i]));
@@ -3062,17 +3062,20 @@ addEventListener('keydown',e=>{if(e.key==='Escape')arrMenuClose()});
 function arrAnchors(){if(!ARR)return;const byKey=new Map(rows.map(r=>[r.key,r])),head=rows.filter(r=>arrClass(r)==='headbase').sort((a,b)=>b.crop.w*b.crop.h-a.crop.w*a.crop.h)[0];
   // (a part inside a folder turns around its own centre, like the face parts in Hadi's rig; a joint sits a quarter of
   // the way in from the edge it shares with the parent, as in his rig: head base at the chin, not at its lowest pixel)
-  const w=(n,parentPart)=>{if(n.t==='part'){const r=byKey.get(n.key);
+  const w=(n,parentPart,inFolder)=>{if(n.t==='part'){const r=byKey.get(n.key);
       if(r&&!r.pivotMan&&r.geo&&r.geo.n){const p=parentPart&&!r.clipOfKey?byKey.get(parentPart.key):null,c=arrClass(r),g=r.geo,hb=head&&head.geo&&head.geo.n?head.geo.box:null;
         // from his rig: hair turns around its root on the scalp (top, toward the head), ears around the side that meets the head,
         // the torso low in its middle (74% down)
         if(hb&&r!==head&&['hair','fronthair','backhair'].includes(c))r.pivot=attach(g,(hb[0]+hb[2])/2,hb[1]+(hb[3]-hb[1])*.2,null);
         else if(hb&&c==='ear')r.pivot=attach(g,head.geo.cx,g.cy,null);
         else if(c==='body'&&!p)r.pivot=attach(g,g.cx,g.box[1]+(g.box[3]-g.box[1])*.74,null);
-        else if(p&&p.geo&&p.geo.n){const j=attach(r.geo,p.geo.cx,p.geo.cy,p.geo),t=[j[0]+(r.geo.cx-j[0])*.25,j[1]+(r.geo.cy-j[1])*.25];r.pivot=attach(r.geo,t[0],t[1],null)}
+        else if(p&&p.geo&&p.geo.n&&!['brow','nose','mouth','blush','eye'].includes(c)&&(inFolder?['arm','leg','tail','wing','cloth','horn','headwear'].includes(c):true)){const j=c==='arm'?attach(r.geo,p.geo.cx,r.geo.box[1],p.geo):attach(r.geo,p.geo.cx,p.geo.cy,p.geo),t=[j[0]+(r.geo.cx-j[0])*.25,j[1]+(r.geo.cy-j[1])*.25];r.pivot=attach(r.geo,t[0],t[1],null)}
         else r.pivot=[Math.round(r.crop.x+r.crop.w/2),Math.round(r.crop.y+r.crop.h/2)]}  // middle of its box (eyes: between the two eyes)
-      n.kids.forEach(k=>w(k,n))}else n.kids.forEach(k=>w(k,null))};
-  ARR.root.kids.forEach(k=>w(k,null));ARR.unk.forEach(k=>w(k,null))}
+      n.kids.forEach(k=>w(k,n,false))}else n.kids.forEach(k=>w(k,parentPart,true))};
+  ARR.root.kids.forEach(k=>w(k,null,false));ARR.unk.forEach(k=>w(k,null,false));
+  // Arms folder: turns around the middle of the shoulders (in his rig the Arm folder sits on the shoulder line)
+  const fw=n=>{if(n.t==='folder'&&n.mo==='arms'&&!n.pivotMan){const ps=n.kids.map(k=>k.t==='part'&&byKey.get(k.key)).filter(r=>r&&r.pivot);
+      if(ps.length)n.pivot=[Math.round(ps.reduce((a,r)=>a+r.pivot[0],0)/ps.length),Math.round(ps.reduce((a,r)=>a+r.pivot[1],0)/ps.length)]}n.kids.forEach(fw)};ARR.root.kids.forEach(fw)}
 const ADOT={drag:null,justDragged:false};
 function arrDotList(f){const out=[];if(!ARR)return out;const show=$('#aDots').checked,byKey=new Map(rows.map(r=>[r.key,r])),sel=f?f.n:null;
   const kids=new Set(sel?sel.kids.map(k=>k.id):[]);
@@ -3085,14 +3088,18 @@ function arrDots(x,k,dpr,f){const L=arrDotList(f);APV.dots=L;
   for(const d of L.filter(d=>d.big)){x.beginPath();x.arc(d.p[0]*k,d.p[1]*k,9*dpr,0,7);x.fillStyle=d.folder?'#9b7cf2':'#ff7aa8';x.fill();x.lineWidth=3*dpr;x.strokeStyle='#fff';x.stroke()}}
 (function arrDotWire(){const cv=$('#apv');
   const at=e=>{const b=cv.getBoundingClientRect(),sx=cv.width/b.width;return [(e.clientX-b.left)*sx,(e.clientY-b.top)*sx,sx]};
-  cv.addEventListener('pointerdown',e=>{if(MO.on||!APV||!APV.dots||e.button!==0)return;const [px,py,sx]=at(e),k=APV.k;let best=null,bd=14*sx;
+  cv.addEventListener('pointerdown',e=>{if(MO.on||!APV||e.button!==0)return;
+    if((e.ctrlKey||e.metaKey)&&ARR_MULTI.size){e.preventDefault();const [px,py]=at(e),k=APV.k,p=[Math.round(px/k),Math.round(py/k)];
+      for(const n of arrPicked()){if(n.t==='folder'){n.pivot=p.slice();n.pivotMan=true}else{const r=rows.find(q=>q.key===n.key);if(r){r.pivot=p.slice();r.pivotMan=true}}}
+      ADOT.justDragged=true;arrPreview();return}
+    if(!APV.dots)return;const [px,py,sx]=at(e),k=APV.k;let best=null,bd=14*sx;
     for(const d of APV.dots){const v=Math.hypot(d.p[0]*k-px,d.p[1]*k-py)-(d.big?4*sx:0);if(v<bd){bd=v;best=d}}
     if(!best)return;e.preventDefault();cv.setPointerCapture(e.pointerId);ADOT.drag={d:best,id:e.pointerId,moved:false};if(!best.big)arrSelect(best.n.id)});
   cv.addEventListener('pointermove',e=>{const g=ADOT.drag;if(!g||e.pointerId!==g.id)return;const [px,py]=at(e),k=APV.k,p=[Math.round(px/k),Math.round(py/k)];
-    g.moved=true;if(g.d.folder)g.d.n.pivot=p;else{g.d.r.pivot=p;g.d.r.pivotMan=true}arrPreview()});
+    g.moved=true;if(g.d.folder){g.d.n.pivot=p;g.d.n.pivotMan=true}else{g.d.r.pivot=p;g.d.r.pivotMan=true}arrPreview()});
   const up=e=>{const g=ADOT.drag;if(!g||e.pointerId!==g.id)return;ADOT.drag=null;ADOT.justDragged=g.moved};
   cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
-  $('#aDots').addEventListener('change',arrPreview);
+  $('#aDots').addEventListener('change',arrPreview);$('#aFade').addEventListener('change',arrPreview);
   $('#aview').addEventListener('click',e=>{const b=e.target.closest('[data-view]');if(!b)return;ARR_VIEW=b.dataset.view;arrRender()})})();
 globalThis.__arr=()=>({APV,ARR,rows});  // for tests
 
